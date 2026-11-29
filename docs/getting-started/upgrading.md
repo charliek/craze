@@ -44,14 +44,15 @@ end `it exits when idle`.
 
 ## Since v0.6.0
 
-### User-scope `~/.agents/skills` and symlinked skill discovery
+### User-scope `~/.agents/skills`, symlinked skill discovery, and `craze skill install`
 
 Native sessions now scan `~/.agents/skills/<name>/SKILL.md` (after
 `~/.claude/skills`) in addition to project `.agents/skills`. Under user skill
-roots, top-level symlinked skill directories (such as `~/.claude/skills/<name>`
-linking to `~/.agents/skills/<name>`, or symlinks installed by `npx skills add
--g`, `nocturn`, or `parcel`) are now followed to read their direct regular
-`SKILL.md` and deduplicated by inode (`os.SameFile`), rather than skipped.
+roots in native sessions — and in the Cursor and Grok slash menus — top-level
+symlinked skill directories (such as `~/.claude/skills/<name>` linking to
+`~/.agents/skills/<name>`, or symlinks installed by `npx skills add -g`,
+`nocturn`, or `parcel`) are now followed to read their direct regular `SKILL.md`
+and deduplicated by inode (`os.SameFile`), rather than skipped.
 
 - Distinct skill directories with the same name under both `~/.claude/skills`
   and `~/.agents/skills` still resolve in favor of `~/.claude/skills`.
@@ -59,6 +60,9 @@ linking to `~/.agents/skills/<name>`, or symlinks installed by `npx skills add
   `~/.agents/skills`.
 - Nested symlinks, symlinked `SKILL.md` files, project-level skill symlinks,
   and targets under `~/.claude/skills/synced` remain skipped.
+- `craze skill install` installs the bundled `craze` skill directly into
+  `~/.agents/skills/craze/` with a relative symlink at `~/.claude/skills/craze`
+  (or `--no-claude` / `--project`); see [Claude Code sub-agents](claude-code.md#standalone-skill-craze-skill-install).
 
 ## Since v0.5.0
 

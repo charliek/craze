@@ -20,8 +20,8 @@ is too old; the plugin needs craze ≥ 0.2.0`.
 ### Standalone skill (`craze skill install`)
 
 To install the provider-neutral `craze` skill once across Codex, Cursor,
-Antigravity (`agy` via `~/.gemini/config/skills.json`), `craze` native sessions,
-and Claude Code without duplicating files on disk:
+Antigravity (`agy`, when configured to read `~/.agents/skills`), `craze` native
+sessions, and Claude Code without duplicating files on disk:
 
 ```bash
 craze skill install

@@ -300,6 +300,43 @@ func TestDiscoverSkillsUserSymlinks(t *testing.T) {
 			t.Fatalf("cursor skills = %v, want [foo bar]", got)
 		}
 	})
+
+	t.Run("follows symlinked user root, excludes symlinked cursor plugin cache, and aligns nameless Grok alias fallback", func(t *testing.T) {
+		base := t.TempDir()
+		ws := filepath.Join(base, "ws")
+		home := filepath.Join(base, "home")
+		dotfilesAgents := filepath.Join(base, "dotfiles", "agents-skills")
+		dotfilesCursorPlugins := filepath.Join(base, "dotfiles", "cursor-cache")
+		writeSkill(t, filepath.Join(dotfilesAgents, "real-target", "SKILL.md"), "---\ndescription: nameless\n---\n")
+		writeSkill(t, filepath.Join(dotfilesCursorPlugins, "p", "skills", "plug", "SKILL.md"), "---\nname: plug\ndescription: plugin\n---\n")
+		if err := os.MkdirAll(filepath.Join(home, ".agents"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".cursor", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".grok", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mustLink := func(target, link string) {
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
+		}
+		mustLink(dotfilesAgents, filepath.Join(home, ".agents", "skills"))
+		mustLink(dotfilesCursorPlugins, filepath.Join(home, ".cursor", "plugins"))
+		mustLink(filepath.Join(dotfilesCursorPlugins, "p", "skills", "plug"), filepath.Join(home, ".cursor", "skills", "plug-escape"))
+		mustLink(filepath.Join(dotfilesAgents, "real-target"), filepath.Join(home, ".grok", "skills", "alias-name"))
+
+		cursorGot := DiscoverSkills(CursorProvider(), ws, home)
+		if len(cursorGot) != 1 || cursorGot[0].Name != "real-target" {
+			t.Fatalf("cursor skills = %v, want [real-target] (symlinked plugin cache must be excluded)", cursorGot)
+		}
+		grokGot := DiscoverSkills(GrokProvider(), ws, home)
+		if len(grokGot) != 1 || grokGot[0].Name != "real-target" {
+			t.Fatalf("grok skills = %v, want [real-target] (nameless fallback uses resolved dir)", grokGot)
+		}
+	})
 }
 
 func writeSkill(t *testing.T, path, body string) {

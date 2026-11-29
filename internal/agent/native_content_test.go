@@ -920,6 +920,24 @@ func TestNativeUserAgentsSkills(t *testing.T) {
 		wantNoLines(t, lines)
 		wantNames(t, got)
 	})
+
+	t.Run("follows symlinked user ~/.agents/skills root (dotfiles)", func(t *testing.T) {
+		base := t.TempDir()
+		dotfilesSkills := filepath.Join(base, "dotfiles", "agents-skills")
+		writeTree(t, dotfilesSkills, map[string]string{
+			"craze/SKILL.md": skillDoc("craze", "from dotfiles"),
+		})
+		f := contentTree(t, nil, nil)
+		if err := os.MkdirAll(filepath.Join(f.home, ".agents"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dotfilesSkills, filepath.Join(f.home, ".agents", "skills")); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:craze")
+	})
 }
 
 func TestNativeRelocatedUserRoot(t *testing.T) {

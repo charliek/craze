@@ -84,6 +84,12 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 		bases = append(bases, abs)
 		baseInfos = append(baseInfos, fi)
 	}
+	var cursorPluginsInfo os.FileInfo
+	if scan.SkipCursorPlugins && absHome != "" {
+		if ci, err := os.Stat(filepath.Join(absHome, ".cursor", "plugins")); err == nil && ci.IsDir() {
+			cursorPluginsInfo = ci
+		}
+	}
 	var out []Skill
 	seenName := make(map[string]struct{})
 	var seenFiles []os.FileInfo
@@ -94,18 +100,31 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 			if nFiles >= maxSkillFiles || ctx.Err() != nil {
 				return out
 			}
-			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, scan, &nFiles, seenName, &seenFiles, &out)
+			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, scan, cursorPluginsInfo, &nFiles, seenName, &seenFiles, &out)
 		}
 	}
 	return out
 }
 
-func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
+func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan, cursorPluginsInfo os.FileInfo, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+	if info.Mode()&os.ModeSymlink != 0 {
+		if !isUser {
+			return
+		}
+		resolvedRoot, rerr := filepath.EvalSymlinks(root)
+		if rerr != nil {
+			return
+		}
+		rinfo, serr := os.Stat(resolvedRoot)
+		if serr != nil || !rinfo.IsDir() {
+			return
+		}
+		root = resolvedRoot
+	} else if !info.IsDir() {
 		return
 	}
 	readAndAdd := func(dir, identityPath string) {
@@ -114,7 +133,6 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 		}
 		f, fi, ok := openRegularFilePinned(dir, "SKILL.md", maxSkillBytes)
 		if !ok {
-			*nFiles++
 			return
 		}
 		defer f.Close()
@@ -153,7 +171,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 		if *nFiles >= maxSkillFiles || ctx.Err() != nil {
 			return fs.SkipAll
 		}
-		if scan.SkipCursorPlugins && isCursorPlugins(path) {
+		if scan.SkipCursorPlugins && (isCursorPlugins(path) || pathWithinDirInfo(path, cursorPluginsInfo)) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -171,10 +189,14 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 			if !ok {
 				return nil
 			}
-			if scan.SkipCursorPlugins && isCursorPlugins(resolved) {
+			if scan.SkipCursorPlugins && (isCursorPlugins(resolved) || pathWithinDirInfo(resolved, cursorPluginsInfo)) {
 				return nil
 			}
-			readAndAdd(resolved, filepath.Join(path, "SKILL.md"))
+			identityPath := filepath.Join(resolved, "SKILL.md")
+			if scan.NameFromDir {
+				identityPath = filepath.Join(path, "SKILL.md")
+			}
+			readAndAdd(resolved, identityPath)
 			return nil
 		}
 		if d.IsDir() {
