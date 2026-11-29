@@ -408,15 +408,20 @@ func TestSkillInstallSafetyGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("emits note when Craze Claude Code plugin is enabled (Q1)", func(t *testing.T) {
+	t.Run("emits note when Craze Claude Code plugin is enabled (Q1), including symlinked settings.json", func(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
+		dotfiles := t.TempDir()
+		settingsTarget := filepath.Join(dotfiles, "settings.json")
+		settings := `{"enabledPlugins":{"craze@craze":true}}`
+		if err := os.WriteFile(settingsTarget, []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		settings := `{"enabledPlugins":{"craze@craze":true}}`
-		if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
-			t.Fatal(err)
+		if err := os.Symlink(settingsTarget, filepath.Join(home, ".claude", "settings.json")); err != nil {
+			t.Skipf("symlink: %v", err)
 		}
 		stdout, stderr, code := runCLIWithStreams(t, "skill", "install")
 		if code != 0 {
@@ -435,6 +440,53 @@ func TestSkillInstallSafetyGuards(t *testing.T) {
 		}
 		if !strings.Contains(res.Note, "--no-claude") {
 			t.Fatalf("expected JSON note mentioning --no-claude, got %+v", res)
+		}
+	})
+
+	t.Run("recovers dangling managed symlink without --force, --force replaces oversized unmanaged SKILL.md, and leaves no temp leftovers", func(t *testing.T) {
+		home := t.TempDir()
+		if _, err := installSkill(skillInstallOpts{Home: home, FS: craze.CrazeSkillFS, Version: "0.6.1"}); err != nil {
+			t.Fatalf("initial install: %v", err)
+		}
+		canon := filepath.Join(home, ".agents", "skills", "craze")
+		if err := os.RemoveAll(canon); err != nil {
+			t.Fatal(err)
+		}
+		// Plain re-run recovers the dangling managed link without --force.
+		res, err := installSkill(skillInstallOpts{Home: home, FS: craze.CrazeSkillFS, Version: "0.6.1"})
+		if err != nil {
+			t.Fatalf("dangling managed link recovery failed: %v", err)
+		}
+		if res.Status != "updated" {
+			t.Fatalf("status = %q, want updated", res.Status)
+		}
+
+		// Oversized (>4 MiB) unmanaged SKILL.md is refused without --force and replaced with --force.
+		if err := os.Remove(filepath.Join(canon, skillManagedMarker)); err != nil {
+			t.Fatal(err)
+		}
+		big := make([]byte, (4<<20)+1024)
+		if err := os.WriteFile(filepath.Join(canon, "SKILL.md"), big, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installSkill(skillInstallOpts{Home: home, FS: craze.CrazeSkillFS}); err == nil {
+			t.Fatal("expected oversized unmanaged SKILL.md to fail without --force")
+		}
+		if _, err := installSkill(skillInstallOpts{Home: home, FS: craze.CrazeSkillFS, Force: true, Version: "0.6.1"}); err != nil {
+			t.Fatalf("--force over oversized unmanaged dir: %v", err)
+		}
+
+		// No temporary staging or backup leftovers under ~/.agents or ~/.claude.
+		for _, parent := range []string{filepath.Join(home, ".agents"), filepath.Join(home, ".claude")} {
+			entries, rerr := os.ReadDir(parent)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".craze-") {
+					t.Fatalf("leftover temp entry %s under %s", e.Name(), parent)
+				}
+			}
 		}
 	})
 }

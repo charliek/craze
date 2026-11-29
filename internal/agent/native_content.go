@@ -245,7 +245,7 @@ func (n *nativeScan) scanUserRoot() {
 	var syncedInfo os.FileInfo
 	if root := n.src.UserRoot; root != "" {
 		n.readCommands(nativeSubdir(root, n.src.Layout.UserCommands), nativeUserID, root)
-		if skillsDir := nativeSubdir(root, n.src.Layout.UserSkills); skillsDir != "" {
+		if skillsDir := userSubdir(root, n.src.Layout.UserSkills); skillsDir != "" {
 			if si, err := os.Stat(filepath.Join(skillsDir, userSyncedSkills)); err == nil && si.IsDir() {
 				syncedInfo = si
 			}
@@ -256,7 +256,7 @@ func (n *nativeScan) scanUserRoot() {
 		}
 	}
 	if agentsRoot := n.src.UserAgentsRoot; agentsRoot != "" {
-		if skillsDir := nativeSubdir(agentsRoot, n.src.Layout.UserSkills); skillsDir != "" {
+		if skillsDir := userSubdir(agentsRoot, n.src.Layout.UserSkills); skillsDir != "" {
 			n.readUserAgentSkills(skillsDir, agentsRoot, syncedInfo)
 		}
 	}
@@ -354,6 +354,25 @@ func (n *nativeScan) readUserAgentSkills(dir, root string, syncedInfo os.FileInf
 			n.readSkillInDir(entryPath, nativeUserID, root)
 		}
 	}
+}
+
+// userSubdir resolves a user-owned skill root (e.g. ~/.claude/skills or
+// ~/.agents/skills), following a symlink at the skills directory itself so
+// dotfiles-managed skill roots work with both discovery and `craze skill install`.
+func userSubdir(root, name string) string {
+	if root == "" || name == "" {
+		return ""
+	}
+	dir := filepath.Join(root, name)
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return ""
+	}
+	return filepath.Clean(resolved)
 }
 
 func pathWithinDirInfo(path string, excludedInfo os.FileInfo) bool {

@@ -181,12 +181,13 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 	default:
 		managed, unchanged, merr := inspectExistingCanonDir(canonDir, files)
 		if merr != nil {
-			return skillInstallResult{}, fmt.Errorf("inspect %s: %w", canonDir, merr)
-		}
-		if !managed && !opts.Force {
+			if !opts.Force {
+				return skillInstallResult{}, fmt.Errorf("inspect %s: %w", canonDir, merr)
+			}
+			canonState = canonReplaceable
+		} else if !managed && !opts.Force {
 			return skillInstallResult{}, fmt.Errorf("%s already exists with unmanaged files; re-run with --force to replace", canonDir)
-		}
-		if managed {
+		} else if managed {
 			canonState = canonManaged
 			canonUnchanged = unchanged
 		} else {
@@ -214,6 +215,10 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 			if canonState == canonManaged && sameResolvedDir(linkPath, canonDir) {
 				linkState = linkValidExisting
 				existingTarget, _ = os.Readlink(linkPath)
+			} else if canonState == canonMissing && symlinkTargetsSlot(linkPath, canonDir) {
+				// Dangling managed link left behind when canonDir was removed:
+				// allow a plain re-run to recreate canonDir and refresh the link.
+				linkState = linkReplaceable
 			} else {
 				if !opts.Force {
 					target, _ := os.Readlink(linkPath)
@@ -310,7 +315,9 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 
 		if rerr := os.Rename(stage, canonDir); rerr != nil {
 			if canonMoved {
-				_ = os.Rename(oldCanon, canonDir)
+				if rberr := os.Rename(oldCanon, canonDir); rberr != nil {
+					return skillInstallResult{}, fmt.Errorf("install %s: %w (rollback failed: %v; backup preserved at %s)", canonDir, rerr, rberr, oldCanon)
+				}
 			}
 			return skillInstallResult{}, fmt.Errorf("install %s: %w", canonDir, rerr)
 		}
@@ -318,24 +325,42 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 		canonCreatedNew = true
 	}
 
-	rollbackCanon := func() {
+	rollbackCanon := func() error {
 		if !canonCreatedNew {
-			return
+			return nil
 		}
-		_ = os.RemoveAll(canonDir)
+		if rmErr := os.RemoveAll(canonDir); rmErr != nil {
+			return fmt.Errorf("remove %s: %w (backup at %s)", canonDir, rmErr, oldCanon)
+		}
 		if canonMoved {
-			_ = os.Rename(oldCanon, canonDir)
+			if rnErr := os.Rename(oldCanon, canonDir); rnErr != nil {
+				return fmt.Errorf("restore %s from %s: %w", canonDir, oldCanon, rnErr)
+			}
 		}
+		return nil
+	}
+
+	var oldLink string
+	wrapWithRollback := func(opErr error, linkRestoreErr error) error {
+		var rbErrs []error
+		if linkRestoreErr != nil {
+			rbErrs = append(rbErrs, fmt.Errorf("restore %s from %s: %w", linkPath, oldLink, linkRestoreErr))
+		}
+		if crb := rollbackCanon(); crb != nil {
+			rbErrs = append(rbErrs, crb)
+		}
+		if len(rbErrs) > 0 {
+			return fmt.Errorf("%w (rollback failed: %v)", opErr, errors.Join(rbErrs...))
+		}
+		return opErr
 	}
 
 	if opts.testHookBeforeLink != nil {
 		if herr := opts.testHookBeforeLink(); herr != nil {
-			rollbackCanon()
-			return skillInstallResult{}, herr
+			return skillInstallResult{}, wrapWithRollback(herr, nil)
 		}
 	}
 
-	var oldLink string
 	linkMoved := false
 	finalTarget := ""
 	if wantClaude {
@@ -345,13 +370,11 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 		} else {
 			realLinkParent, rerr := filepath.EvalSymlinks(claudeSkills)
 			if rerr != nil {
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("resolve %s: %w", claudeSkills, rerr)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("resolve %s: %w", claudeSkills, rerr), nil)
 			}
 			realCanon, rerr := filepath.EvalSymlinks(canonDir)
 			if rerr != nil {
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("resolve %s: %w", canonDir, rerr)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("resolve %s: %w", canonDir, rerr), nil)
 			}
 			target, rerr := filepath.Rel(realLinkParent, realCanon)
 			if rerr != nil {
@@ -361,12 +384,10 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 			claudeStageParent := filepath.Dir(realLinkParent)
 			tmpLink, terr := reserveSiblingPath(claudeStageParent, ".craze-link-")
 			if terr != nil {
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("prepare symlink under %s: %w", claudeStageParent, terr)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("prepare symlink under %s: %w", claudeStageParent, terr), nil)
 			}
 			if serr := os.Symlink(target, tmpLink); serr != nil {
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("create symlink: %w", serr)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("create symlink: %w", serr), nil)
 			}
 			tmpCommitted := false
 			defer func() {
@@ -377,38 +398,35 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 
 			if _, lerr := os.Lstat(linkPath); lerr == nil {
 				if linkState == linkMissing {
-					rollbackCanon()
-					return skillInstallResult{}, fmt.Errorf("%s appeared during install; re-run to inspect", linkPath)
+					return skillInstallResult{}, wrapWithRollback(fmt.Errorf("%s appeared during install; re-run to inspect", linkPath), nil)
 				}
 				var berr error
 				oldLink, berr = reserveSiblingPath(claudeStageParent, ".craze-oldlink-")
 				if berr != nil {
-					rollbackCanon()
-					return skillInstallResult{}, fmt.Errorf("prepare backup under %s: %w", claudeStageParent, berr)
+					return skillInstallResult{}, wrapWithRollback(fmt.Errorf("prepare backup under %s: %w", claudeStageParent, berr), nil)
 				}
 				if rerr := os.Rename(linkPath, oldLink); rerr != nil {
-					rollbackCanon()
-					return skillInstallResult{}, fmt.Errorf("move previous %s aside: %w", linkPath, rerr)
+					return skillInstallResult{}, wrapWithRollback(fmt.Errorf("move previous %s aside: %w", linkPath, rerr), nil)
 				}
 				linkMoved = true
 			}
 
 			if rerr := os.Rename(tmpLink, linkPath); rerr != nil {
+				var lrb error
 				if linkMoved {
-					_ = os.Rename(oldLink, linkPath)
+					lrb = os.Rename(oldLink, linkPath)
 				}
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("install symlink %s: %w", linkPath, rerr)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("install symlink %s: %w", linkPath, rerr), lrb)
 			}
 			tmpCommitted = true
 
 			if !sameResolvedDir(linkPath, canonDir) {
 				_ = os.Remove(linkPath)
+				var lrb error
 				if linkMoved {
-					_ = os.Rename(oldLink, linkPath)
+					lrb = os.Rename(oldLink, linkPath)
 				}
-				rollbackCanon()
-				return skillInstallResult{}, fmt.Errorf("verify symlink %s: does not resolve to %s", linkPath, canonDir)
+				return skillInstallResult{}, wrapWithRollback(fmt.Errorf("verify symlink %s: does not resolve to %s", linkPath, canonDir), lrb)
 			}
 			finalTarget = target
 		}
@@ -646,8 +664,37 @@ func reserveSiblingPath(parentDir, prefix string) (string, error) {
 	return name, nil
 }
 
-func readRegularCapped(p string, maxBytes int64) ([]byte, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+func symlinkTargetsSlot(linkPath, canonDir string) bool {
+	target, err := os.Readlink(linkPath)
+	if err != nil {
+		return false
+	}
+	expectedSlot, err := resolveSlotPhysical(canonDir)
+	if err != nil {
+		return false
+	}
+	var resolvedTarget string
+	if filepath.IsAbs(target) {
+		resolvedTarget, err = resolveSlotPhysical(target)
+	} else {
+		realParent, perr := filepath.EvalSymlinks(filepath.Dir(linkPath))
+		if perr != nil {
+			return false
+		}
+		resolvedTarget, err = resolveSlotPhysical(filepath.Join(realParent, target))
+	}
+	if err != nil {
+		return false
+	}
+	return filepath.Clean(resolvedTarget) == filepath.Clean(expectedSlot)
+}
+
+func readCappedFile(p string, maxBytes int64, followSymlinks bool) ([]byte, error) {
+	flags := os.O_RDONLY | syscall.O_NONBLOCK
+	if !followSymlinks {
+		flags |= syscall.O_NOFOLLOW
+	}
+	f, err := os.OpenFile(p, flags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -672,11 +719,16 @@ func readRegularCapped(p string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
+func readRegularCapped(p string, maxBytes int64) ([]byte, error) {
+	return readCappedFile(p, maxBytes, false)
+}
+
 // hasEnabledCrazeClaudePlugin reports whether ~/.claude/settings.json enables a
-// Claude Code plugin whose id is "craze" (e.g. "craze@craze"). Missing,
-// non-regular, oversized, or malformed settings never fail skill installation.
+// Claude Code plugin whose id is "craze" (e.g. "craze@craze"). Follows symlinks
+// (dotfiles-managed settings.json) while still enforcing regular-file and size
+// checks; missing, non-regular, oversized, or malformed settings never fail.
 func hasEnabledCrazeClaudePlugin(home string) bool {
-	data, err := readRegularCapped(filepath.Join(home, ".claude", "settings.json"), 1<<20)
+	data, err := readCappedFile(filepath.Join(home, ".claude", "settings.json"), 1<<20, true)
 	if err != nil {
 		return false
 	}
