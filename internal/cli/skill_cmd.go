@@ -96,6 +96,7 @@ func runSkillInstall(cmd *cobra.Command, f skillInstallFlags) error {
 	}
 
 	out := cmd.OutOrStdout()
+	ignoreSIGPIPE()
 	if f.json {
 		enc := json.NewEncoder(out)
 		enc.SetEscapeHTML(false)

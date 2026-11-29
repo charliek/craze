@@ -489,6 +489,27 @@ func TestSkillInstallSafetyGuards(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("refuses unmarked dir with empty subdir and non-canonical dangling link without --force", func(t *testing.T) {
+		home := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(home, ".agents", "skills", "craze", "local-notes"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installSkill(skillInstallOpts{Home: home, FS: craze.CrazeSkillFS}); err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Fatalf("expected refusal for unmarked dir with empty subdir, got %v", err)
+		}
+
+		home2 := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(home2, ".claude", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../../.agents/skills/missing/../craze", filepath.Join(home2, ".claude", "skills", "craze")); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		if _, err := installSkill(skillInstallOpts{Home: home2, FS: craze.CrazeSkillFS}); err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Fatalf("expected refusal for non-canonical dangling link, got %v", err)
+		}
+	})
 }
 
 func TestSkillCLIUsageAndArgsContract(t *testing.T) {
