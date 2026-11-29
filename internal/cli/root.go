@@ -104,6 +104,7 @@ func NewRootCmd() *cobra.Command {
 	cmd.AddCommand(newServeCmd())
 	cmd.AddCommand(newHubCmd())
 	cmd.AddCommand(newAuthCmd())
+	cmd.AddCommand(newSkillCmd())
 	// Every subcommand inherits it, but auth's, which sets its own in the
 	// same words (args.go).
 	cmd.SetFlagErrorFunc(usageFlagError)
