@@ -1,6 +1,7 @@
 # Upgrading
 
-Eight sections: [since v0.5.0](#since-v050), v0.6.0's;
+Nine sections: [since v0.6.0](#since-v060), unreleased;
+[since v0.5.0](#since-v050), v0.6.0's;
 [since v0.4.1](#since-v041), v0.5.0's;
 [since v0.4.0](#since-v040), v0.4.1's;
 [since v0.3.0](#since-v030), v0.4.0's; [since v0.2.0](#since-v020), the fifth release's; [since v0.1.1](#since-v011), the third release's; [since
@@ -40,6 +41,28 @@ hub from before titles) now ends its refusal with the same way out: `this hub
 (craze <v>) cannot …; it exits once no session runs and no client is
 connected, or stop it now with kill <pid> (no session ends)`, where it used to
 end `it exits when idle`.
+
+## Since v0.6.0
+
+### User-scope `~/.agents/skills`, symlinked skill discovery, and `craze skill install`
+
+Native sessions now scan `~/.agents/skills/<name>/SKILL.md` (after
+`~/.claude/skills`) in addition to project `.agents/skills`. Under user skill
+roots in native sessions — and in the Cursor and Grok slash menus — top-level
+symlinked skill directories (such as `~/.claude/skills/<name>` linking to
+`~/.agents/skills/<name>`, or symlinks installed by `npx skills add -g`,
+`nocturn`, or `parcel`) are now followed to read their direct regular `SKILL.md`
+and deduplicated by inode (`os.SameFile`), rather than skipped.
+
+- Distinct skill directories with the same name under both `~/.claude/skills`
+  and `~/.agents/skills` still resolve in favor of `~/.claude/skills`.
+- `[compat.claude] skills = false` disables both `~/.claude/skills` and
+  `~/.agents/skills`.
+- Nested symlinks, symlinked `SKILL.md` files, project-level skill symlinks,
+  and targets under `~/.claude/skills/synced` remain skipped.
+- `craze skill install` installs the bundled `craze` skill directly into
+  `~/.agents/skills/craze/` with a relative symlink at `~/.claude/skills/craze`
+  (or `--no-claude` / `--project`); see [Claude Code sub-agents](claude-code.md#standalone-skill-craze-skill-install).
 
 ## Since v0.5.0
 

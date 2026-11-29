@@ -1,0 +1,198 @@
+"""Plan 059: `craze skill` CLI contract and native `~/.agents/skills` discovery."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from sse_fixture import SSEFixture, write_native_config
+
+
+@pytest.fixture
+def fixture_server():
+    server = SSEFixture().start()
+    try:
+        yield server
+    finally:
+        server.close()
+
+
+def _run_craze(
+    craze_bin: Path, *args: str, cwd: Path | None = None, timeout: float = 15
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(craze_bin), *args],
+        cwd=str(cwd) if cwd is not None else None,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=os.environ.copy(),
+        timeout=timeout,
+    )
+
+
+def _system_text(request) -> str:
+    for msg in request.messages:
+        if msg.get("role") != "system":
+            continue
+        content = msg.get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(p.get("text", "") for p in content if isinstance(p, dict))
+    raise AssertionError(f"no system message in {request.messages}")
+
+
+def test_skill_help_and_unknown_subcommand_contract(craze_bin: Path) -> None:
+    proc = _run_craze(craze_bin, "skill")
+    assert proc.returncode == 0, proc.stderr
+    assert "install" in proc.stdout
+
+    secret = "sk-secret-skill-subcmd"
+    bad = _run_craze(craze_bin, "skill", secret)
+    assert bad.returncode == 2
+    assert secret not in bad.stderr
+    assert secret not in bad.stdout
+
+    conflict = _run_craze(craze_bin, "skill", "install", "--claude", "--no-claude", "--json")
+    assert conflict.returncode == 2
+    body = json.loads(conflict.stdout)
+    assert body["error"]["kind"] == "usage"
+
+
+def test_skill_install_user_default_idempotency_and_symlink(craze_bin: Path) -> None:
+    home = Path(os.environ["HOME"])
+
+    first = _run_craze(craze_bin, "skill", "install", "--json")
+    assert first.returncode == 0, first.stderr
+    res1 = json.loads(first.stdout)
+    canon = home / ".agents" / "skills" / "craze"
+    link = home / ".claude" / "skills" / "craze"
+
+    assert res1["skill"] == "craze"
+    assert res1["scope"] == "user"
+    assert res1["status"] == "installed"
+    assert Path(res1["dir"]) == canon
+    assert Path(res1["link"]) == link
+    assert "SKILL.md" in res1["files"]
+    assert (canon / "SKILL.md").is_file()
+    assert link.is_symlink()
+    assert not Path(os.readlink(link)).is_absolute()
+    assert res1["target"] == os.readlink(link)
+    assert link.resolve() == canon.resolve()
+
+    second = _run_craze(craze_bin, "skill", "install", "--json")
+    assert second.returncode == 0, second.stderr
+    res2 = json.loads(second.stdout)
+    assert res2["status"] == "unchanged"
+
+
+def test_skill_install_project_flags_and_force_conflict(craze_bin: Path, tmp_path: Path) -> None:
+    proj = tmp_path / "repo"
+    proj.mkdir()
+
+    # Default --project writes ./.agents/skills/craze only (no ./.claude/skills/craze).
+    p1 = _run_craze(craze_bin, "skill", "install", "--project", "--json", cwd=proj)
+    assert p1.returncode == 0, p1.stderr
+    r1 = json.loads(p1.stdout)
+    assert r1["scope"] == "project"
+    assert r1["status"] == "installed"
+    assert "link" not in r1
+    assert (proj / ".agents" / "skills" / "craze" / "SKILL.md").is_file()
+    assert not (proj / ".claude" / "skills" / "craze").exists()
+
+    # Opt-in --project --claude adds ./.claude/skills/craze symlink.
+    p2 = _run_craze(craze_bin, "skill", "install", "--project", "--claude", "--json", cwd=proj)
+    assert p2.returncode == 0, p2.stderr
+    r2 = json.loads(p2.stdout)
+    proj_link = proj / ".claude" / "skills" / "craze"
+    assert Path(r2["link"]) == proj_link
+    assert proj_link.is_symlink()
+    assert proj_link.resolve() == (proj / ".agents" / "skills" / "craze").resolve()
+
+    # Unmanaged real dir at ~/.claude/skills/craze is refused without --force (exit 1 + JSON error)
+    # and replaced with --force.
+    home = Path(os.environ["HOME"])
+    unmanaged = home / ".claude" / "skills" / "craze"
+    unmanaged.mkdir(parents=True)
+    (unmanaged / "SKILL.md").write_text("custom", encoding="utf-8")
+
+    refused = _run_craze(craze_bin, "skill", "install", "--json")
+    assert refused.returncode == 1
+    err_body = json.loads(refused.stdout)
+    assert err_body["error"]["kind"] == "internal"
+    assert "--force" in err_body["error"]["message"]
+    assert (unmanaged / "SKILL.md").read_text(encoding="utf-8") == "custom"
+
+    forced = _run_craze(craze_bin, "skill", "install", "--force", "--json")
+    assert forced.returncode == 0, forced.stderr
+    assert unmanaged.is_symlink()
+
+
+def test_skill_install_plugin_overlap_note(craze_bin: Path) -> None:
+    home = Path(os.environ["HOME"])
+    claude_dir = home / ".claude"
+    claude_dir.mkdir(parents=True, exist_ok=True)
+    (claude_dir / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {"craze@craze": True}}), encoding="utf-8"
+    )
+
+    proc = _run_craze(craze_bin, "skill", "install")
+    assert proc.returncode == 0, proc.stderr
+    assert "--no-claude" in proc.stderr
+
+    proc_json = _run_craze(craze_bin, "skill", "install", "--json")
+    assert proc_json.returncode == 0, proc_json.stderr
+    res = json.loads(proc_json.stdout)
+    assert "--no-claude" in res.get("note", "")
+
+
+@pytest.mark.parametrize("extra_args", [(), ("--no-claude",)])
+def test_skill_install_discovered_once_by_native_session(
+    craze_bin: Path,
+    tmp_path: Path,
+    fixture_server: SSEFixture,
+    extra_args: tuple[str, ...],
+) -> None:
+    """End-to-end round-trip: `craze skill install` (both default symlinked
+    and `--no-claude`) makes `craze` discoverable exactly once in the native
+    system prompt catalog, pointing at the canonical `~/.agents/skills/craze/SKILL.md`."""
+    home = Path(os.environ["HOME"])
+    install = _run_craze(craze_bin, "skill", "install", *extra_args, "--json")
+    assert install.returncode == 0, install.stderr
+    canon_skill_md = (home / ".agents" / "skills" / "craze" / "SKILL.md").resolve()
+    assert canon_skill_md.is_file()
+
+    if "--no-claude" in extra_args:
+        assert not (home / ".claude" / "skills" / "craze").exists()
+    else:
+        assert (home / ".claude" / "skills" / "craze").is_symlink()
+
+    ws = tmp_path / "ws"
+    (ws / ".git").mkdir(parents=True)
+    craze_home = Path(os.environ["CRAZE_HOME"])
+    write_native_config(craze_home / "native", fixture_server.base_url)
+    fixture_server.set_ok(text_parts=["ok"])
+
+    env = os.environ.copy()
+    env.pop("CRAZE_PROVIDER", None)
+    env.pop("CRAZE_AGENT_BIN", None)
+    proc = subprocess.run(
+        [str(craze_bin), "prompt", "--json", "--provider", "native", "--workspace", str(ws), "hi"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(fixture_server.requests) == 1
+
+    sent = _system_text(fixture_server.requests[0])
+    assert "# Skills and commands" in sent, sent
+    assert sent.count("- craze (skill)") == 1, sent
+    assert f"  Path: {canon_skill_md}" in sent, sent

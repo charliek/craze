@@ -104,7 +104,11 @@ type contentSources struct {
 	// means there is no user content to read at all, which is what a session
 	// with no home gets and what the relocation test asserts against.
 	UserRoot string
-	Layout   contentLayout
+	// UserAgentsRoot is the cross-agent user skill root, <home>/.agents today.
+	// Empty when Home is empty, so a relocated UserRoot with an empty Home
+	// reads nothing from <home>/.agents.
+	UserAgentsRoot string
+	Layout         contentLayout
 	// Plugins is which plugin sources the scan runs: Claude's installed and
 	// enabled plugins today (decision 5 — no --plugin-dir for native).
 	Plugins PluginScan
@@ -152,6 +156,7 @@ func resolveNativeSources(workspace, home string) contentSources {
 	}
 	if home != "" {
 		src.UserRoot = filepath.Join(home, ".claude")
+		src.UserAgentsRoot = filepath.Join(home, ".agents")
 	}
 	return src
 }

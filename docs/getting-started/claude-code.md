@@ -17,6 +17,26 @@ is too old; the plugin needs craze ≥ 0.2.0`.
 
 ## Install
 
+### Standalone skill (`craze skill install`)
+
+To install the provider-neutral `craze` skill once across Codex, Cursor,
+Antigravity (`agy`, when configured to read `~/.agents/skills`), `craze` native
+sessions, and Claude Code without duplicating files on disk:
+
+```bash
+craze skill install
+```
+
+This writes `SKILL.md` and `references/commands.md` to
+`~/.agents/skills/craze/` and links `~/.claude/skills/craze` to it. Run it
+again after upgrading `craze`. If you also install the Claude Code plugin below
+(for the `craze:*` sub-agent shortcuts), pass `craze skill install --no-claude`
+on first install (or remove `~/.claude/skills/craze` if you already ran it
+without `--no-claude`) so Claude Code does not register both `/craze` and
+`/craze:craze`.
+
+### Claude Code plugin
+
 In Claude Code:
 
 ```text

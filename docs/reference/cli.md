@@ -3414,6 +3414,54 @@ route diagnostics, including an empty `routes` array in JSON, and exits 2. A fre
 include the wire model even when a local alias names it. Antigravity Neon
 and Hydrogen accept effort levels up to `xhigh`. The adapter’s Claude Opus and Sonnet 5.5 routes accept up to `high`.
 
+## craze skill
+
+Manage craze's bundled agent skill (`SKILL.md` and `references/commands.md`).
+Bare `craze skill` prints help; an unknown subcommand exits 2 without echoing
+the argument.
+
+## craze skill install
+
+Install or refresh craze's bundled skill in the canonical Agent Skills store
+(`~/.agents/skills/craze/`) and create a per-skill symlink for Claude Code at
+`~/.claude/skills/craze`. Run it again after upgrading craze to refresh the
+files.
+
+```bash
+craze skill install
+craze skill install --no-claude
+craze skill install --project
+craze skill install --project --claude
+craze skill install --json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--no-claude` | `false` | Skip creating the `.claude/skills/craze` symlink for the selected install scope without changing the canonical `.agents/skills/craze/` destination (`~/.agents/skills/craze/` for user scope, `./.agents/skills/craze/` with `--project`). Use this if you already enable the Craze Claude Code plugin to avoid duplicate `/craze` and `/craze:craze` entries. |
+| `--project` | `false` | Install into `./.agents/skills/craze/` in the current directory instead of `$HOME`. Skips creating `./.claude/skills/craze` unless `--claude` is also passed. |
+| `--claude` | `false` | Also create the `.claude/skills/craze` symlink (default for user scope; opt-in for `--project`). Cannot be combined with `--no-claude`. |
+| `--force` | `false` | Replace an existing unmanaged directory, regular file, or foreign/dangling symlink at the destination. |
+| `--json` | `false` | Print one JSON object describing the install (or a structured error object on stdout alongside the stderr line on exit 1 or 2). |
+
+When `~/.claude/skills/craze` already exists as an unmanaged directory, regular
+file, or symlink pointing elsewhere, `craze skill install` refuses (exit 1)
+without modifying disk and suggests `--force`. Unmanaged extra files inside
+`~/.agents/skills/craze/` are protected the same way. If `~/.claude` is a
+dotfiles symlink, the relative link target is computed from physical parent
+directories so it never dangles. If `~/.claude/skills` and `~/.agents/skills`
+alias the same directory, the command refuses and suggests `--no-claude`.
+
+With `--json`, stdout is one object with `skill`, `version`, `scope` (`user` or
+`project`), `status` (`installed`, `updated`, or `unchanged`), `dir`, `files`,
+and, when the invocation requests a Claude symlink (default user scope, or
+`--project --claude`), `link` and `target`. If the Craze Claude
+Code plugin is also enabled in `~/.claude/settings.json` during a user-scope
+install with a Claude symlink, `note` (and a stderr note in human mode) points
+out `--no-claude`.
+
+Exit codes: `0` on success, `1` on conflict or filesystem failure, `2` on
+invalid flags or arguments.
+
 ## craze version
 
 Print the craze version and exit.
