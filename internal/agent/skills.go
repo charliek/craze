@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -40,7 +41,20 @@ func discoverSkills(ctx context.Context, p Provider, cwd, home string) []Skill {
 }
 
 func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home string) []Skill {
+	var absHome string
+	var homeInfo os.FileInfo
+	if strings.TrimSpace(home) != "" {
+		if a, err := filepath.Abs(home); err == nil {
+			absHome = a
+		} else {
+			absHome = home
+		}
+		if hi, err := os.Stat(absHome); err == nil {
+			homeInfo = hi
+		}
+	}
 	var bases []string
+	var baseInfos []os.FileInfo
 	seenBase := make(map[string]struct{})
 	for _, base := range []string{workspace, home} {
 		if strings.TrimSpace(base) == "" {
@@ -53,30 +67,81 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 		if _, ok := seenBase[abs]; ok {
 			continue
 		}
+		fi, statErr := os.Stat(abs)
+		if statErr == nil {
+			dup := false
+			for _, prev := range baseInfos {
+				if prev != nil && os.SameFile(prev, fi) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+		}
 		seenBase[abs] = struct{}{}
 		bases = append(bases, abs)
+		baseInfos = append(baseInfos, fi)
 	}
 	var out []Skill
 	seenName := make(map[string]struct{})
+	var seenFiles []os.FileInfo
 	nFiles := 0
-	for _, base := range bases {
+	for i, base := range bases {
+		isUser := absHome != "" && (base == absHome || (homeInfo != nil && baseInfos[i] != nil && os.SameFile(homeInfo, baseInfos[i])))
 		for _, rel := range scan.RelRoots {
 			if nFiles >= maxSkillFiles || ctx.Err() != nil {
 				return out
 			}
-			walkSkillRoot(ctx, filepath.Join(base, rel), scan, &nFiles, seenName, &out)
+			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, scan, &nFiles, seenName, &seenFiles, &out)
 		}
 	}
 	return out
 }
 
-func walkSkillRoot(ctx context.Context, root string, scan SkillScan, nFiles *int, seen map[string]struct{}, out *[]Skill) {
+func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return
+	}
+	readAndAdd := func(dir, identityPath string) {
+		if *nFiles >= maxSkillFiles || ctx.Err() != nil {
+			return
+		}
+		f, fi, ok := openRegularFilePinned(dir, "SKILL.md", maxSkillBytes)
+		if !ok {
+			*nFiles++
+			return
+		}
+		defer f.Close()
+		for _, prev := range *seenFiles {
+			if os.SameFile(prev, fi) {
+				return
+			}
+		}
+		*nFiles++
+		data, readErr := io.ReadAll(io.LimitReader(f, maxSkillBytes+1))
+		if readErr != nil || len(data) > maxSkillBytes {
+			return
+		}
+		name, desc, invocable, parseErr := parseSkillMarkdown(identityPath, data, scan.NameFromDir)
+		if parseErr != nil || !invocable {
+			return
+		}
+		key := strings.ToLower(name)
+		if key == "" {
+			return
+		}
+		if _, exists := seen[key]; exists {
+			return
+		}
+		*seenFiles = append(*seenFiles, fi)
+		seen[key] = struct{}{}
+		*out = append(*out, Skill{Name: name, Description: desc})
 	}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -94,11 +159,22 @@ func walkSkillRoot(ctx context.Context, root string, scan SkillScan, nFiles *int
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if !isUser || relDepth(rel) != 1 {
+				return nil
+			}
+			resolved, ok := resolveTopLevelSkillDir(path, nil)
+			if !ok {
+				return nil
+			}
+			if scan.SkipCursorPlugins && isCursorPlugins(resolved) {
+				return nil
+			}
+			readAndAdd(resolved, filepath.Join(path, "SKILL.md"))
 			return nil
 		}
 		if d.IsDir() {
@@ -110,31 +186,7 @@ func walkSkillRoot(ctx context.Context, root string, scan SkillScan, nFiles *int
 		if d.Name() != "SKILL.md" {
 			return nil
 		}
-		*nFiles++
-		fi, infoErr := d.Info()
-		if infoErr != nil || !fi.Mode().IsRegular() || fi.Size() > maxSkillBytes {
-			return nil
-		}
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return nil
-		}
-		if len(data) > maxSkillBytes {
-			return nil
-		}
-		name, desc, invocable, parseErr := parseSkillMarkdown(path, data, scan.NameFromDir)
-		if parseErr != nil || !invocable {
-			return nil
-		}
-		key := strings.ToLower(name)
-		if key == "" {
-			return nil
-		}
-		if _, ok := seen[key]; ok {
-			return nil
-		}
-		seen[key] = struct{}{}
-		*out = append(*out, Skill{Name: name, Description: desc})
+		readAndAdd(filepath.Dir(path), path)
 		return nil
 	})
 }
