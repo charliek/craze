@@ -433,11 +433,24 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 	}
 
 	// 4. Finalize: remove backups only after both destinations succeeded.
+	var cleanupNotes []string
 	if canonMoved {
-		_ = os.RemoveAll(oldCanon)
+		if err := os.RemoveAll(oldCanon); err != nil {
+			cleanupNotes = append(cleanupNotes, fmt.Sprintf("previous backup remains at %s (%v)", oldCanon, err))
+		}
 	}
 	if linkMoved {
-		_ = os.RemoveAll(oldLink)
+		if err := os.RemoveAll(oldLink); err != nil {
+			cleanupNotes = append(cleanupNotes, fmt.Sprintf("previous link backup remains at %s (%v)", oldLink, err))
+		}
+	}
+	if len(cleanupNotes) > 0 {
+		msg := strings.Join(cleanupNotes, "; ")
+		if pluginNote != "" {
+			pluginNote = pluginNote + "; " + msg
+		} else {
+			pluginNote = msg
+		}
 	}
 
 	status := "updated"
@@ -560,6 +573,7 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 	}
 	hasMarker := false
 	hasExtra := false
+	hasAnyEntry := false
 	seen := make(map[string][]byte, len(files))
 
 	werr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -569,6 +583,7 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 		if p == dir {
 			return nil
 		}
+		hasAnyEntry = true
 		if d.Type()&os.ModeSymlink != 0 {
 			hasExtra = true
 			return nil
@@ -582,6 +597,10 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 		}
 		rel = filepath.ToSlash(rel)
 		if rel == skillManagedMarker {
+			if !d.Type().IsRegular() {
+				hasExtra = true
+				return nil
+			}
 			hasMarker = true
 			return nil
 		}
@@ -607,9 +626,9 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 		return false, false, nil
 	}
 	if !hasMarker {
-		// Unmarked directory (even if filenames match) may be hand-maintained;
-		// require --force unless it is completely empty.
-		if len(seen) == 0 {
+		// Unmarked directory (even if filenames match or only empty subdirs
+		// exist) may be hand-maintained; require --force unless genuinely empty.
+		if !hasAnyEntry {
 			return true, false, nil
 		}
 		return false, false, nil
@@ -666,8 +685,24 @@ func reserveSiblingPath(parentDir, prefix string) (string, error) {
 
 func symlinkTargetsSlot(linkPath, canonDir string) bool {
 	target, err := os.Readlink(linkPath)
-	if err != nil {
+	if err != nil || target == "" {
 		return false
+	}
+	// Reject non-canonical targets containing ".." after a regular segment
+	// (e.g. "../../.agents/skills/missing/../craze") so filepath.Join cannot
+	// normalize away a nonexistent intermediate directory into our slot.
+	seenNonDotDot := false
+	for _, seg := range strings.Split(filepath.ToSlash(target), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			if seenNonDotDot {
+				return false
+			}
+			continue
+		}
+		seenNonDotDot = true
 	}
 	expectedSlot, err := resolveSlotPhysical(canonDir)
 	if err != nil {

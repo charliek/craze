@@ -3437,7 +3437,7 @@ craze skill install --json
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--no-claude` | `false` | Write canonical files to `~/.agents/skills/craze/` only; do not create `~/.claude/skills/craze`. Use this if you already enable the Craze Claude Code plugin to avoid duplicate `/craze` and `/craze:craze` entries. |
+| `--no-claude` | `false` | Skip creating the `.claude/skills/craze` symlink for the selected install scope without changing the canonical `.agents/skills/craze/` destination (`~/.agents/skills/craze/` for user scope, `./.agents/skills/craze/` with `--project`). Use this if you already enable the Craze Claude Code plugin to avoid duplicate `/craze` and `/craze:craze` entries. |
 | `--project` | `false` | Install into `./.agents/skills/craze/` in the current directory instead of `$HOME`. Skips creating `./.claude/skills/craze` unless `--claude` is also passed. |
 | `--claude` | `false` | Also create the `.claude/skills/craze` symlink (default for user scope; opt-in for `--project`). Cannot be combined with `--no-claude`. |
 | `--force` | `false` | Replace an existing unmanaged directory, regular file, or foreign/dangling symlink at the destination. |
@@ -3453,7 +3453,8 @@ alias the same directory, the command refuses and suggests `--no-claude`.
 
 With `--json`, stdout is one object with `skill`, `version`, `scope` (`user` or
 `project`), `status` (`installed`, `updated`, or `unchanged`), `dir`, `files`,
-and, when a Claude symlink is present, `link` and `target`. If the Craze Claude
+and, when the invocation requests a Claude symlink (default user scope, or
+`--project --claude`), `link` and `target`. If the Craze Claude
 Code plugin is also enabled in `~/.claude/settings.json` during a user-scope
 install with a Claude symlink, `note` (and a stderr note in human mode) points
 out `--no-claude`.

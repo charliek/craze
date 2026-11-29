@@ -938,6 +938,25 @@ func TestNativeUserAgentsSkills(t *testing.T) {
 		wantNoLines(t, lines)
 		wantNames(t, got, "user:craze")
 	})
+
+	t.Run("dotfiles-symlinked ~/.claude/skills preserves vendor denylist for direct entries", func(t *testing.T) {
+		base := t.TempDir()
+		dotfilesClaude := filepath.Join(base, "dotfiles", "my-skills")
+		writeTree(t, dotfilesClaude, map[string]string{
+			"pdf/SKILL.md":    skillDoc("pdf", "vendor pdf"),
+			"custom/SKILL.md": skillDoc("custom", "user custom"),
+		})
+		f := contentTree(t, nil, nil)
+		if err := os.MkdirAll(filepath.Join(f.home, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dotfilesClaude, filepath.Join(f.home, ".claude", "skills")); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:custom")
+	})
 }
 
 func TestNativeRelocatedUserRoot(t *testing.T) {
