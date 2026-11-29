@@ -726,17 +726,45 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 		wantNames(t, got, "project:kept", "project:kept-skill")
 	})
 
-	t.Run("a symlinked user skill directory is skipped", func(t *testing.T) {
+	t.Run("a top-level symlinked user skill directory is followed while nested, file, loop and synced links are skipped", func(t *testing.T) {
 		f := contentTree(t, nil, map[string]string{
-			"outside/linked/SKILL.md":      skillDoc("linked", "linked"),
-			".claude/skills/kept/SKILL.md": skillDoc("kept", "kept"),
+			"outside/linked/SKILL.md":                        skillDoc("linked", "from top-level symlink"),
+			"outside/no-skill/README.md":                     "not a skill",
+			"outside/file.txt":                               "not a directory",
+			"outside/nested-target/SKILL.md":                 skillDoc("nested-linked", "nested symlink must skip"),
+			".claude/skills/kept/SKILL.md":                   skillDoc("kept", "kept"),
+			".claude/skills/topic/keep":                      "",
+			".claude/skills/synced/2026-11-01/snap/SKILL.md": skillDoc("snap", "synced snapshot"),
+			".claude/skills/symlinked-file/sibling.md":       skillDoc("sibling-link", "intra-root symlinked SKILL.md must skip"),
+			".agents/skills/.keep":                           "",
 		})
-		if err := os.Symlink(filepath.Join(f.home, "outside", "linked"),
-			filepath.Join(f.home, ".claude", "skills", "linked")); err != nil {
-			t.Skipf("symlink: %v", err)
+		mustSymlink := func(target, link string) {
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
 		}
-		got, _ := f.discover()
-		wantNames(t, got, "user:kept")
+		mustSymlink(filepath.Join(f.home, "outside", "linked"), filepath.Join(f.home, ".claude", "skills", "linked"))
+		mustSymlink(filepath.Join(f.home, "outside", "no-skill"), filepath.Join(f.home, ".claude", "skills", "no-skill"))
+		mustSymlink(filepath.Join(f.home, "outside", "file.txt"), filepath.Join(f.home, ".claude", "skills", "not-a-dir"))
+		mustSymlink(filepath.Join(f.home, "outside", "missing"), filepath.Join(f.home, ".claude", "skills", "dangling"))
+		loop := filepath.Join(f.home, ".claude", "skills", "loop")
+		mustSymlink(loop, loop)
+		mustSymlink(filepath.Join(f.home, "outside", "nested-target"), filepath.Join(f.home, ".claude", "skills", "topic", "nested-linked"))
+		mustSymlink(filepath.Join(f.home, ".claude", "skills", "synced", "2026-11-01", "snap"), filepath.Join(f.home, ".claude", "skills", "snap-alias"))
+		mustSymlink(filepath.Join(f.home, ".claude", "skills", "synced", "2026-11-01", "snap"), filepath.Join(f.home, ".agents", "skills", "snap-from-agents"))
+		// Relative intra-root symlink (SKILL.md -> sibling.md) must also be rejected.
+		mustSymlink("sibling.md", filepath.Join(f.home, ".claude", "skills", "symlinked-file", "SKILL.md"))
+
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:kept", "user:linked")
+		wantPath := physical(t, filepath.Join(f.home, "outside", "linked", "SKILL.md"))
+		if got[1].Path != wantPath {
+			t.Fatalf("linked Path = %q, want resolved %q", got[1].Path, wantPath)
+		}
+		if got[1].Root != f.src.UserRoot {
+			t.Fatalf("linked Root = %q, want %q", got[1].Root, f.src.UserRoot)
+		}
 	})
 
 	t.Run("a symlinked user root is followed", func(t *testing.T) {
@@ -805,11 +833,101 @@ func TestNativeNameIdentityAsymmetry(t *testing.T) {
 // assertion has to be that a loader reaching for HomeDir() *finds* something,
 // and that none of it is here. t.Setenv, not a real home, so the case says the
 // same thing on any machine.
+// TestNativeUserAgentsSkills pins Plan 059's user-scope ~/.agents/skills
+// discovery: direct reads, os.SameFile dedupe (including file budget),
+// ~/.claude/skills precedence on distinct-dir collisions, vendor-denylist
+// preservation on symlinked ~/.agents/skills/pdf, flat non-recursive walk,
+// "synced" skill kept under ~/.agents/skills, and [compat.claude] skills=false.
+func TestNativeUserAgentsSkills(t *testing.T) {
+	t.Run("discovers ~/.agents/skills directly and keeps flat layout and synced name", func(t *testing.T) {
+		f := contentTree(t, nil, map[string]string{
+			".agents/skills/shared/SKILL.md":        skillDoc("shared", "from canonical store"),
+			".agents/skills/shared/nested/SKILL.md": skillDoc("nested-child", "must not surface"),
+			".agents/skills/synced/SKILL.md":        skillDoc("synced", "user skill named synced"),
+		})
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:shared", "user:synced")
+		for _, e := range got {
+			if e.Root != f.src.UserAgentsRoot {
+				t.Fatalf("%s Root = %q, want %q", e.Name, e.Root, f.src.UserAgentsRoot)
+			}
+		}
+	})
+
+	t.Run("symlink ~/.claude/skills/<name> -> ~/.agents/skills/<name> dedupes via os.SameFile in one budget slot", func(t *testing.T) {
+		f := contentTree(t, nil, map[string]string{
+			".agents/skills/craze/SKILL.md": skillDoc("craze", "canonical craze skill"),
+			".claude/skills/.keep":          "",
+		})
+		if err := os.Symlink(
+			filepath.Join(f.home, ".agents", "skills", "craze"),
+			filepath.Join(f.home, ".claude", "skills", "craze"),
+		); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		n := newNativeScan(f.src, nil)
+		got := n.run()
+		wantNames(t, got, "user:craze")
+		if n.d.nFiles != 1 {
+			t.Fatalf("nFiles = %d, want 1 (symlinked skill must spend one inode budget slot)", n.d.nFiles)
+		}
+		wantPath := physical(t, filepath.Join(f.home, ".agents", "skills", "craze", "SKILL.md"))
+		if got[0].Path != wantPath {
+			t.Fatalf("Path = %q, want %q", got[0].Path, wantPath)
+		}
+	})
+
+	t.Run("distinct ~/.claude/skills directory overrides ~/.agents/skills on collision (Q2)", func(t *testing.T) {
+		f := contentTree(t, nil, map[string]string{
+			".claude/skills/dup/SKILL.md": skillDoc("dup", "from claude"),
+			".agents/skills/dup/SKILL.md": skillDoc("dup", "from agents"),
+		})
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:dup")
+		if got[0].Description != "from claude" {
+			t.Fatalf("Description = %q, want %q", got[0].Description, "from claude")
+		}
+	})
+
+	t.Run("user-owned ~/.agents/skills/pdf symlinked into ~/.claude/skills/pdf survives vendor denylist", func(t *testing.T) {
+		f := contentTree(t, nil, map[string]string{
+			".agents/skills/pdf/SKILL.md": skillDoc("pdf", "user pdf skill"),
+			".claude/skills/.keep":        "",
+		})
+		if err := os.Symlink(
+			filepath.Join(f.home, ".agents", "skills", "pdf"),
+			filepath.Join(f.home, ".claude", "skills", "pdf"),
+		); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got, "user:pdf")
+		if got[0].Description != "user pdf skill" {
+			t.Fatalf("Description = %q, want %q", got[0].Description, "user pdf skill")
+		}
+	})
+
+	t.Run("NoSkills disables both ~/.claude/skills and ~/.agents/skills", func(t *testing.T) {
+		f := contentTree(t, nil, map[string]string{
+			".claude/skills/a/SKILL.md": skillDoc("a", "claude"),
+			".agents/skills/b/SKILL.md": skillDoc("b", "agents"),
+		})
+		f.src = ClaudeCompat{NoSkills: true}.sources(f.src)
+		got, lines := f.discover()
+		wantNoLines(t, lines)
+		wantNames(t, got)
+	})
+}
+
 func TestNativeRelocatedUserRoot(t *testing.T) {
 	base := t.TempDir()
 	decoy := writeTree(t, filepath.Join(base, "decoy-home"), map[string]string{
-		".claude/commands/decoy-cmd.md":       commandFile("nobody asked for this", "body"),
-		".claude/skills/decoy-skill/SKILL.md": skillDoc("decoy-skill", "nobody asked for this"),
+		".claude/commands/decoy-cmd.md":        commandFile("nobody asked for this", "body"),
+		".claude/skills/decoy-skill/SKILL.md":  skillDoc("decoy-skill", "nobody asked for this"),
+		".agents/skills/decoy-agents/SKILL.md": skillDoc("decoy-agents", "nobody asked for this"),
 	})
 	t.Setenv("HOME", decoy)
 	// The control: the decoy really is where a reader with no sources would
@@ -818,10 +936,11 @@ func TestNativeRelocatedUserRoot(t *testing.T) {
 		t.Fatalf("HomeDir() = %q, want the decoy %q", got, decoy)
 	}
 	if found := discoverNative(contentSources{
-		UserRoot: filepath.Join(HomeDir(), ".claude"),
-		Layout:   claudeLayout(),
-	}, nil); len(found) != 2 {
-		t.Fatalf("the decoy holds %v, want the two entries it was written with", qualifiedNames(found))
+		UserRoot:       filepath.Join(HomeDir(), ".claude"),
+		UserAgentsRoot: filepath.Join(HomeDir(), ".agents"),
+		Layout:         claudeLayout(),
+	}, nil); len(found) != 3 {
+		t.Fatalf("the decoy holds %v, want the three entries it was written with", qualifiedNames(found))
 	}
 
 	workspace := writeTree(t, filepath.Join(base, "ws"), map[string]string{

@@ -220,6 +220,88 @@ description: from .agents
 	}
 }
 
+func TestDiscoverSkillsUserSymlinks(t *testing.T) {
+	t.Run("follows top-level user skill symlinks and skips workspace, nested, file, loop and cursor-plugins links", func(t *testing.T) {
+		base := t.TempDir()
+		ws := filepath.Join(base, "ws")
+		home := filepath.Join(base, "home")
+		writeSkill(t, filepath.Join(base, "ext", "real-skill", "SKILL.md"), "---\nname: fm-real\ndescription: real\n---\n")
+		writeSkill(t, filepath.Join(base, "ext", "ws-secret", "SKILL.md"), "---\nname: ws-secret\ndescription: secret\n---\n")
+		writeSkill(t, filepath.Join(base, "ext", "nested-target", "SKILL.md"), "---\nname: nested-target\ndescription: nested\n---\n")
+		writeSkill(t, filepath.Join(home, ".cursor", "plugins", "p", "skills", "plug", "SKILL.md"), "---\nname: plug\ndescription: plugin\n---\n")
+		if err := os.MkdirAll(filepath.Join(ws, ".cursor", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".claude", "skills", "topic"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".cursor", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".grok", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mustLink := func(target, link string) {
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
+		}
+		// User-scope top-level symlink with alias name: Cursor uses link basename ("my-alias"), Grok uses frontmatter ("fm-real").
+		mustLink(filepath.Join(base, "ext", "real-skill"), filepath.Join(home, ".claude", "skills", "my-alias"))
+		mustLink(filepath.Join(base, "ext", "real-skill"), filepath.Join(home, ".grok", "skills", "grok-alias"))
+		// Workspace symlink must NOT be followed.
+		mustLink(filepath.Join(base, "ext", "ws-secret"), filepath.Join(ws, ".cursor", "skills", "ws-secret"))
+		// Nested symlink under user root must NOT be followed.
+		mustLink(filepath.Join(base, "ext", "nested-target"), filepath.Join(home, ".claude", "skills", "topic", "nested-target"))
+		// Symlink into .cursor/plugins must NOT bypass SkipCursorPlugins.
+		mustLink(filepath.Join(home, ".cursor", "plugins", "p", "skills", "plug"), filepath.Join(home, ".cursor", "skills", "plug-escape"))
+		// Self-loop must not hang or fail.
+		loop := filepath.Join(home, ".claude", "skills", "loop")
+		mustLink(loop, loop)
+
+		cursorGot := DiscoverSkills(CursorProvider(), ws, home)
+		if len(cursorGot) != 1 || cursorGot[0].Name != "my-alias" {
+			t.Fatalf("cursor skills = %v, want [my-alias]", cursorGot)
+		}
+		grokGot := DiscoverSkills(GrokProvider(), ws, home)
+		if len(grokGot) != 1 || grokGot[0].Name != "fm-real" {
+			t.Fatalf("grok skills = %v, want [fm-real]", grokGot)
+		}
+
+		// When workspace == home, user-scope symlinks are still followed.
+		sameGot := DiscoverSkills(CursorProvider(), home, home)
+		if len(sameGot) != 1 || sameGot[0].Name != "my-alias" {
+			t.Fatalf("workspace==home cursor skills = %v, want [my-alias]", sameGot)
+		}
+	})
+
+	t.Run("dedupes symlinked skill across .agents/skills and .claude/skills without shadowing valid names", func(t *testing.T) {
+		base := t.TempDir()
+		ws := filepath.Join(base, "ws")
+		home := filepath.Join(base, "home")
+		// Workspace owns "foo"; home .cursor/skills/foo aliases .agents/skills/bar.
+		// Discarding the colliding "foo" alias must NOT suppress the valid "bar" skill.
+		writeSkill(t, filepath.Join(ws, ".cursor", "skills", "foo", "SKILL.md"), "---\nname: foo\ndescription: ws foo\n---\n")
+		writeSkill(t, filepath.Join(home, ".agents", "skills", "bar", "SKILL.md"), "---\nname: bar\ndescription: home bar\n---\n")
+		if err := os.MkdirAll(filepath.Join(home, ".cursor", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(home, ".claude", "skills"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, ".agents", "skills", "bar"), filepath.Join(home, ".cursor", "skills", "foo")); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(home, ".agents", "skills", "bar"), filepath.Join(home, ".claude", "skills", "bar-alias")); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+		got := DiscoverSkills(CursorProvider(), ws, home)
+		if len(got) != 2 || got[0].Name != "foo" || got[1].Name != "bar" {
+			t.Fatalf("cursor skills = %v, want [foo bar]", got)
+		}
+	})
+}
+
 func writeSkill(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

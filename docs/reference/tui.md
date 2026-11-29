@@ -2114,6 +2114,9 @@ does not advertise its own project skills over ACP, so the walk is their
 only path to the menu): Cursor walks `.cursor/skills`, `.agents/skills`,
 `.codex/skills`, `.claude/skills` under the workspace and `$HOME`, still
 skipping `.cursor/plugins`; Grok walks `.grok/skills` and `.agents/skills`.
+Under `$HOME`, top-level symlinked skill directories are followed safely (to
+read their direct `SKILL.md`) and deduplicated by file identity; workspace-level
+symlinks (and, on Cursor, symlink targets inside `.cursor/plugins`) are skipped.
 Cursor and Grok disagree on how a skill on disk gets its name — **Cursor
 names it after the skill's directory**, whatever its frontmatter says;
 **Grok names it after the frontmatter `name`**, falling back to the
