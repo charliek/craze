@@ -249,7 +249,7 @@ func TestReplayDropsImageChunks(t *testing.T) {
 // --- the live session over the fake agent --------------------------------
 
 // TestPromptDumpReceivesTheImageBlocks is the whole path with the fake in the
-// middle (prompt-dump, cursor: image:true): the envelope never reaches the
+// middle (grok-prompt-dump, the unified grok build: image:true): the envelope never reaches the
 // agent, block 1 is the visible text, the image follows as an image block
 // whose data decodes to the stored file's bytes, and the downscale note the
 // envelope's untrusted original size allows comes last.
@@ -257,7 +257,7 @@ func TestPromptDumpReceivesTheImageBlocks(t *testing.T) {
 	imageHome(t)
 	ref, data := savedImage(t, 1, 40, 30)
 	ref.OW, ref.OH = 3024, 1964
-	s := startScript(t, "prompt-dump", false)
+	s := startGrokScript(t, "grok-prompt-dump", false)
 	log := collect(t, s)
 	res, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"look at [Image #1]")
 	if err != nil || res.StopReason != acp.StopEndTurn {
@@ -395,8 +395,7 @@ func TestAGrokResendEndsOnItsReply(t *testing.T) {
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	p := GrokProvider()
-	s := startScriptOpts(t, "grok-reject-image", Options{Force: true, Provider: &p})
+	s, w := journaledGrok(t, "grok-reject-image")
 	log := collect(t, s)
 	// A watchdog, not a schedule: the reply follows the resend's completion
 	// at once.
@@ -418,6 +417,16 @@ func TestAGrokResendEndsOnItsReply(t *testing.T) {
 	if errs := eventsOf(evs, EventError); len(errs) != 0 {
 		t.Fatalf("error events %+v", errs)
 	}
+	// TestRejectImageIsResentOnceWithPathText's half that is no dialect's:
+	// block 1 unchanged, the image as path text, and the resend journaled.
+	if prompts[0][0].Text != "look at [Image #1]" || prompts[1][0].Text != prompts[0][0].Text || prompts[1][1].Text != "[Image #1: "+ref.Path+"]" {
+		t.Fatalf("the resend %+v after %+v", prompts[1], prompts[0])
+	}
+	_, lines := journaledAttemptsOf(t, s, w)
+	resends := diags(lines, diagImageResend)
+	if len(resends) != 1 || resends[0]["images"] != float64(1) || !strings.Contains(fmt.Sprint(resends[0]["refusal"]), "-32602") {
+		t.Fatalf("image_resend diags %v", resends)
+	}
 }
 
 // TestALateCatalogStillResends is the C3 gate flake as a forced schedule
@@ -433,7 +442,7 @@ func TestALateCatalogStillResends(t *testing.T) {
 	dump := promptDumpFile(t)
 	t.Setenv("CRAZE_FAKE_LATE_CATALOG", "1")
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	s.mu.Lock()
 	early := s.commandsSeen
 	s.mu.Unlock()
@@ -463,7 +472,7 @@ func TestARejectionAfterActivityIsNotResent(t *testing.T) {
 	imageHome(t)
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	log := collect(t, s)
 	_, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"SAY-FIRST [Image #1]")
 	var rpc *acp.RPCError
@@ -491,7 +500,7 @@ func TestACancelBetweenTheAttemptsIsNotResent(t *testing.T) {
 	imageHome(t)
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	cancelled := make(chan error, 1)
 	testBeforeResend = func(s *session) {
 		go func() {
@@ -527,7 +536,7 @@ func TestHostReadRefusalsReachTheAgentAsPathText(t *testing.T) {
 	dump := promptDumpFile(t)
 	outside := plantFile(t, t.TempDir(), "0123456789abcdef.png", testPNG(t, 24, 24))
 	unseen, _ := savedImage(t, 2, 40, 30)
-	s, w := journaledScript(t, "prompt-dump", Options{})
+	s, w := journaledGrok(t, "grok-prompt-dump")
 	refs := []AttachmentRef{{N: 1, Path: outside, MIME: "image/png"}, unseen}
 	if _, err := s.Prompt(t.Context(), AttachmentBlock(refs)+"see [Image #1]"); err != nil {
 		t.Fatal(err)

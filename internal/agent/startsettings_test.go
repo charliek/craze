@@ -399,6 +399,97 @@ func TestAnUnansweredStartSettingFailsTheStart(t *testing.T) {
 	})
 }
 
+// TestAnUnansweredGrokStartSettingFailsTheStart is
+// TestAnUnansweredStartSettingFailsTheStart over grok's dialect (plan 060
+// C2): the bound and the flag-naming failure are no dialect's own, on a new
+// session (grok-echo) and on a load whose result carries options to set
+// (grok-load, CRAZE_FAKE_GROK_LOAD_OPTIONS on gpt-6.2-sol, which has both).
+func TestAnUnansweredGrokStartSettingFailsTheStart(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		load       bool
+		set        func(*Options)
+		sent, flag string
+	}{
+		{"new, --effort", false, func(o *Options) { o.Effort = "low" }, "reasoning_effort=low", "--effort low"},
+		{"load, --effort", true, func(o *Options) { o.Effort = "low" }, "reasoning_effort=low", "--effort low"},
+		{"load, --fast", true, func(o *Options) { o.Fast = boolPtr(true) }, "fast=true", "--fast"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := startSettingWait
+			startSettingWait = 200 * time.Millisecond
+			t.Cleanup(func() { startSettingWait = prev })
+			gateSets(t)
+			calls := dumpCalls(t)
+			var s *session
+			if tc.load {
+				t.Setenv("CRAZE_FAKE_GROK_LOAD_OPTIONS", "gpt-6.2-sol")
+				s = newLoadSession(t, "grok-load", tc.set)
+			} else {
+				opts := Options{Stderr: &bytes.Buffer{}}
+				tc.set(&opts)
+				s = newTestSession(t, grokOptions(t, "grok-echo", opts))
+			}
+			done := make(chan error, 1)
+			go func() { done <- s.Start(context.Background()) }()
+			select {
+			case err := <-done:
+				want := "agent: " + tc.flag + ": the agent did not answer its set within 200ms"
+				if err == nil || err.Error() != want {
+					t.Fatalf("Start with its set unanswered: %v, want %q", err, want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("Start did not fail with its set unanswered")
+			}
+			if got := calls(); !slices.Contains(got, "session/set_config_option "+tc.sent) {
+				t.Fatalf("the calls: %q", got)
+			}
+		})
+	}
+}
+
+// TestGrokStartSettingsApplyOnALoad is TestStartSettingsApplyOnALoad over
+// grok's dialect (plan 060 C2): --effort and --fast apply to a loaded
+// session after its replay, each announced by SetConfig's own delta, and the
+// fold agrees with the snapshot. The load's result carries the options
+// (CRAZE_FAKE_GROK_LOAD_OPTIONS, gpt-6.2-sol at high, fast off).
+func TestGrokStartSettingsApplyOnALoad(t *testing.T) {
+	calls := dumpCalls(t)
+	t.Setenv("CRAZE_FAKE_GROK_LOAD_OPTIONS", "gpt-6.2-sol")
+	// The replies alone, so every config delta after the replay is a
+	// setting's own: grok's push after each would add one more apiece.
+	t.Setenv("CRAZE_FAKE_GROK_REPLY_ONLY", "1")
+	s := newLoadSession(t, "grok-load", func(o *Options) { o.Effort = "low"; o.Fast = boolPtr(true) })
+	if err := s.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	if !before(got, "session/load", "session/set_config_option reasoning_effort=low") ||
+		!before(got, "session/set_config_option reasoning_effort=low", "session/set_config_option fast=true") {
+		t.Fatalf("the load's calls: %q", got)
+	}
+	snap := s.Snapshot()
+	if optCurrent(snap, "reasoning_effort") != "low" || optCurrent(snap, "fast") != "true" {
+		t.Fatalf("the loaded session is at %s", cfgString(snap.Config))
+	}
+	evs := flushAll(s)
+	wantFoldMatchesSnapshot(t, evs, snap)
+	var after []Event
+	ended := false
+	for _, ev := range evs {
+		if ev.Type == EventReplay && ev.Replay != nil && ev.Replay.Phase == ReplayEnd {
+			ended = true
+			continue
+		}
+		if ended && ev.Type == EventMeta && ev.State != nil && ev.State.Config != nil {
+			after = append(after, ev)
+		}
+	}
+	if len(after) != 2 {
+		t.Fatalf("%d config deltas after the replay, want one per setting:\n%s", len(after), formatEvents(evs))
+	}
+}
+
 // TestAStartSettingTimeoutKeepsItsFlag (plan 032 X47, r35): the bound that
 // fired first is the failure Start reports, naming the flag, even when the
 // caller's context ends after it and before the set's error is read — the

@@ -177,3 +177,39 @@ func TestQueueCountSurvivesTheBand(t *testing.T) {
 		t.Fatalf("the count is what is left of the band:\n%s", got)
 	}
 }
+
+// TestGrokQueueRowsAndDrain is the queue goldens' shared half over grok's
+// dialect (grok-long-turn, plan 060 C2), asserted by what the frames show:
+// two messages typed during a turn are queued rows, not transcript, and once
+// the turn ends they run in order, one per settled turn, leaving the band
+// empty. Send now is cursor's (TestFrameGoldenQueueSendNowConfirm100x30);
+// grok's ctrl+l interjects (TestFrameGoldenGrokInterject100x30).
+func TestGrokQueueRowsAndDrain(t *testing.T) {
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	t.Run("rows", func(t *testing.T) {
+		got := runQueueFrame(t, "grok-long-turn", 100, 30,
+			queueTwoKeys+"<wait:text:#2 Reply with MANGO>", agent.GrokProvider())
+		for _, want := range []string{"#1 Reply with PINEAPPLE", "#2 Reply with MANGO", "⧗ 2 queued", "enter queues"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "❯ Reply with PINEAPPLE") {
+			t.Fatalf("a queued message is not in the transcript yet:\n%s", got)
+		}
+	})
+	t.Run("drain", func(t *testing.T) {
+		got := runDrainFrame(t, "grok-long-turn", 80, 24,
+			queueTwoKeys+"<wait:text:#2 Reply with MANGO><wait:text:❯ Reply with MANGO><wait:idle>",
+			agent.GrokProvider())
+		first := strings.Index(got, "❯ Reply with PINEAPPLE")
+		second := strings.Index(got, "❯ Reply with MANGO")
+		if first < 0 || second < 0 || first > second {
+			t.Fatalf("the queue drains in order:\n%s", got)
+		}
+		if strings.Contains(got, "#1 Reply") || strings.Contains(got, "⧗ ") {
+			t.Fatalf("the band is empty once it has drained:\n%s", got)
+		}
+	})
+}

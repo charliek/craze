@@ -173,3 +173,150 @@ func TestEffortNoMatchIsSpelledNone(t *testing.T) {
 		t.Fatalf("--effort none against a none level: %q, %q", value, why)
 	}
 }
+
+// TestGrokFastCarriesAcrossASwitch (plan 060 smoke-1, live grok 2.0.13): fast
+// is the grok session's, not the model's, so a model with fast arrives with
+// whatever fast was last set to, and effort lands on the new model's default.
+// --model composer-2.5 --fast starts with fast on; a switch to gpt-6.2-sol
+// arrives fast "true" and effort high, which craze takes from the switch
+// itself — the snapshot and the fold say fast — and no second fast is ever
+// written. The control is a fresh session's gpt-6.2-sol, which starts fast
+// "false"; its effort max does not survive a switch either.
+func TestGrokFastCarriesAcrossASwitch(t *testing.T) {
+	calls := dumpCalls(t)
+	s := grokSettingsSession(t, "grok-echo", Options{Model: "composer-2.5", Fast: boolPtr(true)})
+	if !FastOn(s.Snapshot()) {
+		t.Fatalf("--model composer-2.5 --fast: %s", cfgString(s.Snapshot().Config))
+	}
+	if _, err := s.SetConfig(context.Background(), "", "model", "gpt-6.2-sol", ""); err != nil {
+		t.Fatal(err)
+	}
+	snap := s.Snapshot()
+	if snap.CurrentModel != "gpt-6.2-sol" || optCurrent(snap, "fast") != "true" || optCurrent(snap, "reasoning_effort") != "high" {
+		t.Fatalf("the switch to gpt-6.2-sol: model %q at %s, want fast carried and effort high", snap.CurrentModel, cfgString(snap.Config))
+	}
+	if want := []string{"model=composer-2.5", "fast=true", "model=gpt-6.2-sol"}; !slices.Equal(sets(calls()), want) {
+		t.Fatalf("the sets %q, want %q", sets(calls()), want)
+	}
+	wantFoldMatchesSnapshot(t, flushAll(s), snap)
+
+	fresh := grokSettingsSession(t, "grok-echo", Options{Model: "gpt-6.2-sol"})
+	if got := optCurrent(fresh.Snapshot(), "fast"); got != "false" {
+		t.Fatalf("a fresh session's gpt-6.2-sol starts fast %q", got)
+	}
+	// Effort does not carry: max on gpt-6.2-sol, then a switch to a model that
+	// offers max too, lands on that model's default.
+	if _, err := fresh.SetConfig(context.Background(), "", "reasoning_effort", "max", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.SetConfig(context.Background(), "", "model", "muse-spark-1.3", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := optCurrent(fresh.Snapshot(), "reasoning_effort"); got != "high" {
+		t.Fatalf("max on gpt-6.2-sol, then muse-spark-1.3: effort %q, want its default high", got)
+	}
+}
+
+// The grok catalogs TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary
+// moves between, as cfgString has them.
+const (
+	grokComposer     = "model=composer-2.5 fast=false"
+	grokComposerFast = "model=composer-2.5 fast=true"
+	grokSol          = "model=gpt-6.2-sol reasoning_effort=high fast=false"
+)
+
+// grokProviderCatalog is providerCatalog on grok, which has no mode option to
+// probe with: a set of fast to the value it holds, whose reply is the agent's
+// whole list. The last thing a case does.
+func grokProviderCatalog(t *testing.T, s *session) string {
+	t.Helper()
+	fast := FastOption(s.Snapshot())
+	if fast == nil {
+		t.Fatal("the probe needs a model with fast")
+	}
+	cat, err := s.client.SetConfig(context.Background(), "fast", fast.Current)
+	if err != nil {
+		t.Fatalf("the probe: %v", err)
+	}
+	if !cat.Present {
+		t.Fatal("the probe's reply carried no catalog")
+	}
+	return cfgString(parseConfigOptions(cat.Options))
+}
+
+// TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary is
+// TestAReplysCatalogIsOrderedWithPushesAtTheBoundary over grok's dialect
+// (plan 060 C2): a settings reply and an agent push that both carry a
+// catalog are applied in wire order, whichever order two goroutines take
+// s.mu in. CRAZE_FAKE_GROK_PUSH fixes the wire — a push just ahead of the
+// reply, or behind it moving fast, or behind it moving the model — and the
+// setter's section is put on either side of a push behind the reply. The
+// later of the two always wins on the agent, the snapshot, the folded deltas
+// and the chips, an older reply never overwriting a different, newer push.
+func TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary(t *testing.T) {
+	const (
+		wire         = "the wire's order"
+		sectionFirst = "the setter's section, then the push"
+		pushFirst    = "the push, then the setter's section"
+	)
+	for _, tc := range []struct {
+		push, order string
+		value       string // SetOutcome.Value
+		model, cfg  string // where everything ends
+		own         string // the catalog the setter's own delta carries
+		chips       string
+	}{
+		{"before", wire, "composer-2.5", "composer-2.5", grokComposer, grokComposer, ""},
+		{"after", sectionFirst, "composer-2.5", "composer-2.5", grokComposerFast, grokComposer, "fast"},
+		{"after", pushFirst, "composer-2.5", "composer-2.5", grokComposerFast, grokComposerFast, "fast"},
+		{"model-after", sectionFirst, "composer-2.5", "gpt-6.2-sol", grokSol, grokComposer, "high"},
+		{"model-after", pushFirst, "gpt-6.2-sol", "gpt-6.2-sol", grokSol, grokSol, "high"},
+	} {
+		t.Run(tc.push+"/"+tc.order, func(t *testing.T) {
+			t.Setenv("CRAZE_FAKE_GROK_PUSH", tc.push)
+			s := startGrokScript(t, "grok-echo", false)
+			awaitCatalog(t, s)
+			var g *pushGate
+			switch tc.order {
+			case sectionFirst:
+				g = gatePushes(t, s, true)
+			case pushFirst:
+				g = gatePushes(t, s, false)
+				s.beforeSetSection = func() { g.awaitApplied(t) }
+			}
+			out, err := s.SetModel(context.Background(), "c-1/1", "composer-2.5")
+			if err != nil {
+				t.Fatalf("SetModel: %v", err)
+			}
+			if tc.order == sectionFirst {
+				g.release()
+				g.awaitApplied(t)
+			}
+			if out.Value != tc.value {
+				t.Fatalf("SetModel confirmed %q, want %q", out.Value, tc.value)
+			}
+			snap := s.Snapshot()
+			wantOnModel(t, snap, tc.model, tc.cfg)
+			evs := flushAll(s)
+			wantFoldMatchesSnapshot(t, evs, snap)
+			own := ownDeltas(evs, "c-1/1")
+			if len(own) != 1 || own[0].State.Model == nil || own[0].State.Config == nil {
+				t.Fatalf("the setter published %d deltas, want one carrying both sections:\n%s", len(own), formatEvents(evs))
+			}
+			if got := cfgString(own[0].State.Config.Options); got != tc.own {
+				t.Fatalf("the setter's delta carries\n  %s\nwant\n  %s", got, tc.own)
+			}
+			f := foldDeltas(evs)
+			folded := Snapshot{Provider: GrokProvider().Info(), CurrentModel: f.Model, Config: f.Config}
+			if got := chipText(folded); got != tc.chips {
+				t.Fatalf("the chips over the folded state read %q, want %q", got, tc.chips)
+			}
+			if got := chipText(snap); got != tc.chips {
+				t.Fatalf("the chips over the snapshot read %q, want %q", got, tc.chips)
+			}
+			if got := grokProviderCatalog(t, s); got != tc.cfg {
+				t.Fatalf("the agent holds\n  %s\nand the session ended on\n  %s", got, tc.cfg)
+			}
+		})
+	}
+}

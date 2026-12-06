@@ -25,13 +25,13 @@ func claimState(s *session) (claimed, in bool, wire *turnWire, turn int) {
 }
 
 // TestBeginThenCancelWithdrawsThePrompt is Esc straight after Enter, against
-// the real fake agent: the claim is taken, Cancel lands on it, and only then
+// the real fake agent (on grok, grok-callorder): the claim is taken, Cancel lands on it, and only then
 // does the continuation run. The prompt withdraws and the cancel writes nothing,
 // so nothing reached the agent at all — and the callorder receipt of the next
 // prompt, which names every prompt and cancel the fake ever read, says exactly
 // that: one prompt, and no cancel.
 func TestBeginThenCancelWithdrawsThePrompt(t *testing.T) {
-	s := startScript(t, "callorder", true)
+	s := startGrokScript(t, "grok-callorder", true)
 	log := collect(t, s)
 	_, _, _, turnBefore := claimState(s)
 
@@ -64,7 +64,7 @@ func TestBeginThenCancelWithdrawsThePrompt(t *testing.T) {
 // Prompt writes and returns the same result for the same reply; and each claim
 // is released with its turn, so the next one is not refused.
 func TestBeginWithNoCancelIsPrompt(t *testing.T) {
-	p := newInProcess(t, acp.DialectCursor, nil)
+	p := newInProcess(t, acp.DialectAntigravity, nil)
 	type outcome struct {
 		res Result
 		err error
@@ -115,7 +115,7 @@ func TestBeginWithNoCancelIsPrompt(t *testing.T) {
 // be withdrawn.
 func TestACancelBeforeTheClaimIsNotForIt(t *testing.T) {
 	t.Run("a cancel before the claim", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		// Nothing is running, so it goes out at once — and leaves the mark.
 		cancelled := cancelBounded(t, p.s)
 		p.expectCancel(t)
@@ -132,7 +132,7 @@ func TestACancelBeforeTheClaimIsNotForIt(t *testing.T) {
 	})
 
 	t.Run("a cancel after the claim", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		run := p.s.Begin("claimed")
 		cancelled := cancelBounded(t, p.s)
 		waitCancelling(t, p.s)
@@ -155,6 +155,8 @@ func TestACancelBeforeTheClaimIsNotForIt(t *testing.T) {
 // deadline, so a prompt that parked fails there rather than passing slowly.
 func TestACancelledClaimSkipsTheCatalogWait(t *testing.T) {
 	shortCatalogWait(t, longCatalogWait)
+	// cursor's: the catalog wait is the ACP plugin pipeline's, which only
+	// cursor feeds (plan 060 A5).
 	p := newInProcess(t, acp.DialectCursor, nil)
 	s := p.s
 	withProbePlugins(t, s)
@@ -194,7 +196,7 @@ func TestACancelledClaimSkipsTheCatalogWait(t *testing.T) {
 // states: claimed and not yet open, and open with its prompt on the wire.
 func TestASecondBeginIsRefusedAndTouchesNothing(t *testing.T) {
 	t.Run("the holder is claimed, not open", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		runA := p.s.Begin("a")
 		_, _, wireA, _ := claimState(p.s)
 		cancelled := cancelBounded(t, p.s)
@@ -217,7 +219,7 @@ func TestASecondBeginIsRefusedAndTouchesNothing(t *testing.T) {
 	})
 
 	t.Run("the holder's turn is open", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		outA := promptOn(p.s, "a")
 		req := p.expect(t, acp.MethodSessionPrompt)
 		_, _, wireA, _ := claimState(p.s)

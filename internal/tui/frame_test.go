@@ -645,6 +645,40 @@ func TestFrameGoldenSlashMenu(t *testing.T) {
 	}
 }
 
+// TestGrokSlashMenuOverTheAgentsCatalog is TestFrameGoldenSlashMenu's shared
+// half over grok's dialect (grok-commands, plan 060 C2), asserted by what the
+// frames show rather than by golden, since grok's builtins are not cursor's:
+// the agent's catalog lands in the band, mid-message it is offered alone, one
+// match accepts with Tab, and a description's newline is folded.
+func TestGrokSlashMenuOverTheAgentsCatalog(t *testing.T) {
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	for _, tc := range []struct {
+		name, keys   string
+		want, absent []string
+	}{
+		{"open", slashCatalogLanded, []string{"❯ /help", "▼"}, []string{"▲"}},
+		{"mid", "see " + slashCatalogLanded, []string{"❯ /alpha-review", "▼"}, []string{"/help", "/exit", "▲"}},
+		{"accept", "/gau<wait:text:gauntlet-like><tab>", []string{"❯ /gauntlet-like "}, []string{"1/1", "Discover, plan"}},
+		{"multiline", "/multiline<wait:text:multiline-note>",
+			[]string{"❯ /multiline-note  Draws on one line. The newline in this description must not split the row."}, []string{"1/1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runFakeFrameProvider(t, "grok-commands", 100, 30, "<wait:idle>"+tc.keys, agent.GrokProvider(), true)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("frame is missing %q:\n%s", want, got)
+				}
+			}
+			for _, no := range tc.absent {
+				if strings.Contains(got, no) {
+					t.Fatalf("frame should not contain %q:\n%s", no, got)
+				}
+			}
+		})
+	}
+}
+
 // TestFrameGoldenTitleRule is the other half of §3.1: the session title cursor
 // sends lands at the right end of the top rule.
 func TestFrameGoldenTitleRule(t *testing.T) {
@@ -697,6 +731,45 @@ func TestFrameGoldenPlanMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runFakeFrame(t, "planmode", 100, 30, tc.keys)
 			assertGolden(t, tc.name, 100, 30, got)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("frame is missing %q:\n%s", want, got)
+				}
+			}
+			if strings.Contains(got, "WRONG ORDER") {
+				t.Fatalf("the fake saw session/prompt before session/set_mode:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestGrokPlanModeOffer is TestFrameGoldenPlanMode's three frames over grok's
+// dialect (grok-planmode, plan 060 C2), asserted by what they show rather than
+// by golden: the offer after a plan-mode turn, Enter on it — set_mode to
+// grok's default chained before the prompt — and a refinement instead.
+func TestGrokPlanModeOffer(t *testing.T) {
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	const offered = "<wait:text:planned:><wait:text:enter implements this plan>"
+	for _, tc := range []struct {
+		name, keys string
+		want       []string
+	}{
+		{"offer", "<wait:idle>plan it<enter>" + offered, []string{"◆ plan", planOfferPlaceholder}},
+		{
+			"enter",
+			"<wait:idle>plan it<enter>" + offered + "<enter><wait:text:implementing:><wait:idle>",
+			[]string{"mode → ", "❯ Implement the plan above.", "implementing: Implement the plan above."},
+		},
+		{
+			"refine",
+			"<wait:idle>plan it<enter>" + offered +
+				"add more detail<enter><wait:text:planned: add more detail><wait:text:enter implements this plan>",
+			[]string{"◆ plan", "❯ add more detail", "planned: add more detail"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runFakeFrameProvider(t, "grok-planmode", 100, 30, tc.keys, agent.GrokProvider(), true)
 			for _, want := range tc.want {
 				if !strings.Contains(got, want) {
 					t.Fatalf("frame is missing %q:\n%s", want, got)

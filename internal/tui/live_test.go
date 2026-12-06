@@ -264,6 +264,16 @@ func TestWiredModelChangeGoesThroughTheModelOption(t *testing.T) {
 	}
 }
 
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
+
 // TestMain records the environment before any test rewrites HOME, so the one
 // fake-agent build below keeps the developer's warm build cache. It also installs the
 // parity watch (parity_test.go), so every fold of every test in the package is

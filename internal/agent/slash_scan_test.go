@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -333,7 +332,7 @@ func TestAShadowedCommandsChangeStillRestatesTheCatalog(t *testing.T) {
 // the test's: Start's own scan returns at once with what first says, and every
 // later one reports that it started and then waits for the test's release — a
 // filesystem that blocks — before returning what next says. The agent
-// advertises no catalog (the fake's nocommands script), so no catalog update
+// advertises no catalog (the fake's grok-nocommands script), so no catalog update
 // asks for a scan behind the test's back: every walk after Start's is one the
 // test caused.
 type blockingWalkSession struct {
@@ -347,12 +346,7 @@ type blockingWalkSession struct {
 func newBlockingWalkSession(t *testing.T, first []Skill) *blockingWalkSession {
 	t.Helper()
 	b := &blockingWalkSession{started: make(chan struct{}, 16), release: make(chan struct{}, 16)}
-	b.session = newTestSession(t, Options{
-		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=nocommands"},
-		Workspace: t.TempDir(),
-		Stderr:    io.Discard,
-	})
+	b.session = newTestSession(t, grokOptions(t, "grok-nocommands", Options{}))
 	b.next.Store(first)
 	b.skillWalk = func(ctx context.Context, _ Provider, _, _ string) []Skill {
 		if b.walks.Add(1) == 1 {
@@ -482,12 +476,7 @@ func TestCloseDropsTheScanInFlight(t *testing.T) {
 // context ends the walk, and Start fails at once with the context's error —
 // as it would had the cancel landed in session/new — with nothing installed.
 func TestCancellingStartEndsTheInstallWalk(t *testing.T) {
-	s := newTestSession(t, Options{
-		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=nocommands"},
-		Workspace: t.TempDir(),
-		Stderr:    io.Discard,
-	})
+	s := newTestSession(t, grokOptions(t, "grok-nocommands", Options{}))
 	walking := make(chan struct{}, 1)
 	s.skillWalk = func(ctx context.Context, _ Provider, _, _ string) []Skill {
 		walking <- struct{}{}
@@ -539,16 +528,11 @@ func TestTheInstallListsTheSkillsAndATurnPicksUpNewOnes(t *testing.T) {
 	// directory's: the shipped catalog alone, whatever the developer has.
 	t.Setenv("CRAZE_HOME", t.TempDir())
 	ws := t.TempDir()
-	skills := filepath.Join(ws, ".cursor", "skills")
+	skills := filepath.Join(ws, ".grok", "skills")
 	writeSlashSkill(t, skills, "before-start", "on disk at Start")
-	// No catalog from the agent (nocommands), so the turn's end is the only
+	// No catalog from the agent (grok-nocommands), so the turn's end is the only
 	// thing after Start that asks for a scan.
-	s := newTestSession(t, Options{
-		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=nocommands"},
-		Workspace: ws,
-		Stderr:    io.Discard,
-	})
+	s := newTestSession(t, grokOptions(t, "grok-nocommands", Options{Workspace: ws}))
 	log := collect(t, s)
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -577,6 +561,13 @@ func TestTheInstallListsTheSkillsAndATurnPicksUpNewOnes(t *testing.T) {
 	desc := slashRow(t, SlashCatalog{Items: s.Snapshot().Slash}, "made-by-a-turn").Description
 	if strings.Contains(desc, key) || desc != "holds "+redact.Marker {
 		t.Fatalf("the skill's description %q was not redacted", desc)
+	}
+	// The premise: by the turn's end any catalog the agent sent has landed,
+	// and grok-nocommands sent none.
+	for _, it := range s.Snapshot().Slash {
+		if it.Source == SlashSourceAgent {
+			t.Fatalf("the agent advertised %q: the script is not nocommands", it.Name)
+		}
 	}
 }
 

@@ -27,6 +27,12 @@ def _unattended_config(fake_agent_bin: Path, limit: str) -> None:
     path.write_text(re.sub(r'host_idle_exit_unattended = "[^"]*"', f'host_idle_exit_unattended = "{limit}"', text), encoding="utf-8")
 
 
+def _with_grok(fake_agent_bin: Path) -> None:
+    """The fake agent as grok too, for a test on grok's dialect (plan 060 C2)."""
+    with (Path(os.environ["CRAZE_HOME"]) / "config.toml").open("a", encoding="utf-8") as f:
+        f.write(f'grok = "{fake_agent_bin}"\n')
+
+
 def _work(tmp_path: Path) -> Path:
     work = tmp_path / "proj"
     work.mkdir(exist_ok=True)
@@ -328,11 +334,13 @@ def test_a_failed_turn_stops_too(craze_bin: Path, fake_agent_bin: Path, tmp_path
 
 def test_needs_input_abandons_the_ask(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> None:
     """Exit 4: the result says the session is stopping and has no handle to follow,
-    the ask cannot be answered, and the host's record names the cause and the turn."""
+    the ask cannot be answered, and the host's record names the cause and the turn.
+    On grok's dialect: the ask is an ordinary ACP permission request."""
     _config(fake_agent_bin)
+    _with_grok(fake_agent_bin)
     file = tmp_path / "session.json"
     out = _craze(craze_bin, "new", "--wait", "--json", "--exit-after-turn", "--no-force", "--session-file", str(file),
-                 "--provider", "cursor", "-C", str(_work(tmp_path)), "go", script="permission")
+                 "--provider", "grok", "-C", str(_work(tmp_path)), "go", script="grok-permission")
     res = _one_object(out)
     assert out.returncode == 4 and res["status"] == "needs_input" and res["stopping"] is True, out
     assert "handle" not in res and res["ask"]["kind"] == "permission", res
@@ -341,7 +349,7 @@ def test_needs_input_abandons_the_ask(craze_bin: Path, fake_agent_bin: Path, tmp
     record = _record(rec_entry(rec))
     assert record["cause"] == "exit_after_turn" and record["turn"] == "turn-1", record
     plain = _craze(craze_bin, "new", "--wait", "--exit-after-turn", "--no-force",
-                   "--provider", "cursor", "-C", str(_work(tmp_path)), "go", script="permission")
+                   "--provider", "grok", "-C", str(_work(tmp_path)), "go", script="grok-permission")
     assert plain.returncode == 4 and b"the ask is abandoned" in plain.stdout and b"next:" not in plain.stdout, plain
 
 
@@ -482,9 +490,11 @@ def test_an_unattended_host_idles_out_on_its_own_limit(craze_bin: Path, fake_age
 
 def test_an_open_ask_does_not_pin_an_unattended_host(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> None:
     """needs_input under --no-force: nobody is attached once the waiter has gone, and
-    the ask does not hold the host past its limit."""
+    the ask does not hold the host past its limit. On grok's dialect."""
     _unattended_config(fake_agent_bin, "1s")
-    out = _craze(craze_bin, "new", "--wait", "--json", "--no-force", "--provider", "cursor", "-C", str(_work(tmp_path)), "go", script="permission")
+    _with_grok(fake_agent_bin)
+    out = _craze(craze_bin, "new", "--wait", "--json", "--no-force", "--provider", "grok", "-C", str(_work(tmp_path)), "go",
+                 script="grok-permission")
     assert out.returncode == 4 and _one_object(out)["handle"], out
     (entry,) = _entries(_home())
     _until("the open ask pinned the unattended host", lambda: not pid_alive(entry["pid"]))

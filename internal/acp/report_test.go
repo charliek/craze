@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 )
@@ -270,7 +271,7 @@ func TestEarlyAnswerByStaleTurnIsReported(t *testing.T) {
 // returned, because the goroutine can still be between the write and its own
 // return.
 func TestNoEarlyAnswerWhenTheHandlerRan(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	early := watchEarly(p.client)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
 	p.send(t, 1, MethodCursorAskQuestion, reportAskParams)
@@ -561,7 +562,7 @@ func TestReplyLostToACancelBetweenTheDecisionAndTheReply(t *testing.T) {
 // The same race against a close, which answers what it is holding on the way
 // down.
 func TestReplyLostToACloseBetweenTheDecisionAndTheReply(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	took := make(chan struct{})
 	release := make(chan struct{})
 	disp := make(chan ReplyDisposition, 4)
@@ -592,7 +593,7 @@ func TestReplyLostToACloseBetweenTheDecisionAndTheReply(t *testing.T) {
 // A reply that was this request's to write and could not be written. The error
 // is dropped, as it always was; that it happened is not.
 func TestReplyDispositionWriteFailed(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	took := make(chan struct{})
 	release := make(chan struct{})
 	disp := make(chan ReplyDisposition, 4)
@@ -616,10 +617,84 @@ func TestReplyDispositionWriteFailed(t *testing.T) {
 	}
 }
 
+// TestAPermissionReplyLostToACloseIsReported is
+// TestReplyLostToACloseBetweenTheDecisionAndTheReply over a permission request
+// on grok's dialect (plan 060 C2): the disposition is no extension's own, and
+// the cursor/create_plan test goes with cursor.
+func TestAPermissionReplyLostToACloseIsReported(t *testing.T) {
+	p := newRawPipe(t)
+	took := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	// A failure anywhere below must not leave the handler parked.
+	t.Cleanup(letGo)
+	disp := make(chan ReplyDisposition, 4)
+	p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
+		dec := PermissionDecision{OptionID: "yes", Replied: func(d ReplyDisposition) { disp <- d }}
+		close(took)
+		<-release
+		return dec
+	})
+	p.send(t, 1, MethodRequestPermission, reportPermParams)
+	select {
+	case <-took:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the permission request never reached its handler")
+	}
+
+	closed := make(chan error, 1)
+	go func() { closed <- p.client.Close() }()
+	if got := string(p.readWithin(t, 3*time.Second, "the close's cancelled reply").Result); got != cancelledReply {
+		t.Fatalf("close replied %s", got)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+	letGo()
+
+	if d := oneDisposition(t, p, disp); d.Delivered || d.Lost != ReplyLostClosed {
+		t.Fatalf("disposition %+v, want lost to %q", d, ReplyLostClosed)
+	}
+}
+
+// TestAPermissionReplyWriteFailureIsReported is TestReplyDispositionWriteFailed
+// over a permission request on grok's dialect (plan 060 C2).
+func TestAPermissionReplyWriteFailureIsReported(t *testing.T) {
+	p := newRawPipe(t)
+	took := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	// A failure anywhere below must not leave the handler parked.
+	t.Cleanup(letGo)
+	disp := make(chan ReplyDisposition, 4)
+	p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
+		dec := PermissionDecision{OptionID: "yes", Replied: func(d ReplyDisposition) { disp <- d }}
+		close(took)
+		<-release
+		return dec
+	})
+	p.send(t, 1, MethodRequestPermission, reportPermParams)
+	select {
+	case <-took:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the permission request never reached its handler")
+	}
+	if err := p.serverR.Close(); err != nil {
+		t.Fatal(err)
+	}
+	letGo()
+
+	if d := oneDisposition(t, p, disp); d.Delivered || d.Lost != ReplyLostWriteFailed {
+		t.Fatalf("disposition %+v, want lost to %q", d, ReplyLostWriteFailed)
+	}
+}
+
 // A decision with no Replied is every decision craze makes today: the reply is
 // written and nothing is called.
 func TestNilRepliedIsSafe(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
 	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { return PlanDecision{Accept: true} })
 	p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {

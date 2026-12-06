@@ -3,7 +3,6 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -177,12 +176,13 @@ func TestALocationThatNamesNoFile(t *testing.T) {
 // TestAStampHoldsTheAgentsPath: a stamp is an identity. A row's display fields are
 // sanitized and a stamp's are not: a zero-width character stays, so ab.go is not
 // reported for a\u200bb.go, and a control character is the JSON encoder's to escape.
+// On grok's write (plan 060 C2; it was cursor's kind edit).
 func TestAStampHoldsTheAgentsPath(t *testing.T) {
 	ws := realDir(t)
-	p := CursorProvider()
+	p := GrokProvider()
 	s := newSession(Options{Provider: &p, Workspace: ws})
 	name, ctl := "a\u200bb.go", "c\x1b[31m.go"
-	d := liveDelta("c", "edit", "completed", filepath.Join(ws, name), ctl)
+	d := grokDelta("c", "write", "completed", filepath.Join(ws, name), ctl)
 	d.content, _ = json.Marshal([]map[string]string{{"type": "diff", "path": filepath.Join(ws, "d\u200be.go"), "newText": "x"}})
 	d.hasContent = true
 	tool, _ := s.mergeTool(d)
@@ -468,6 +468,131 @@ func liveDelta(id, kind, status string, paths ...string) toolDelta {
 	return d
 }
 
+// grokDelta is liveDelta for one of grok's calls, told by its tool's name.
+func grokDelta(id, name, status string, paths ...string) toolDelta {
+	d := liveDelta(id, "", status, paths...)
+	d.wireName = name
+	return d
+}
+
+// TestAGrokCallIsStampedByHowItEnded is TestACursorCallIsStampedByHowItEnded's
+// rules that are no provider's own, on grok's calls (plan 060 C2): paths and
+// how it ended arrive in any order, nothing but completed stamps, a stamp goes
+// with a status taken back, a turn's end cancels what never finished and
+// leaves a stamp alone, a sub-agent's calls are its own, and the stamp's cap
+// is its own. A tool grok does not edit with is the negative control.
+func TestAGrokCallIsStampedByHowItEnded(t *testing.T) {
+	newGrok := func(t *testing.T) *session {
+		p := GrokProvider()
+		return newSession(Options{Provider: &p, Workspace: realDir(t)})
+	}
+	t.Run("completed, its status in a later update", func(t *testing.T) {
+		s := newGrok(t)
+		if tool, _ := s.mergeTool(grokDelta("c", "search_replace", "in_progress", "a.go")); tool.Edited != nil {
+			t.Fatalf("in progress: %+v", tool.Edited)
+		}
+		tool, emit := s.mergeTool(grokDelta("c", "", "completed"))
+		if !emit || tool.Edited == nil || !slices.Equal(tool.Edited.Files, []string{"a.go"}) {
+			t.Fatalf("completed: emit %v, %+v", emit, tool.Edited)
+		}
+		if got := s.Snapshot().Tools[0].Edited; got == nil || !slices.Equal(got.Files, []string{"a.go"}) {
+			t.Fatalf("the row keeps its stamp: %+v", got)
+		}
+	})
+	t.Run("its status first, its paths after", func(t *testing.T) {
+		s := newGrok(t)
+		if tool, _ := s.mergeTool(grokDelta("c", "write", "completed")); tool.Edited != nil {
+			t.Fatalf("no paths yet: %+v", tool.Edited)
+		}
+		tool, emit := s.mergeTool(grokDelta("c", "", "", "a.go"))
+		if !emit || tool.Edited == nil || !slices.Equal(tool.Edited.Files, []string{"a.go"}) {
+			t.Fatalf("emit %v, %+v", emit, tool.Edited)
+		}
+	})
+	t.Run("its name last", func(t *testing.T) {
+		s := newGrok(t)
+		s.mergeTool(grokDelta("c", "", "completed", "a.go"))
+		tool, _ := s.mergeTool(grokDelta("c", "write", ""))
+		if tool.Edited == nil || !slices.Equal(tool.Edited.Files, []string{"a.go"}) {
+			t.Fatalf("%+v", tool.Edited)
+		}
+	})
+	for _, status := range []string{"failed", "cancelled", "rejected", "pending", "in_progress"} {
+		t.Run(status, func(t *testing.T) {
+			s := newGrok(t)
+			if tool, _ := s.mergeTool(grokDelta("c", "write", status, "a.go")); tool.Edited != nil {
+				t.Fatalf("%+v", tool.Edited)
+			}
+		})
+	}
+	t.Run("a turn's end cancels what was never finished", func(t *testing.T) {
+		s := newGrok(t)
+		s.mergeTool(grokDelta("c", "write", "in_progress", "a.go"))
+		s.closeInFlightTools("cancelled", 0)
+		if tool := s.Snapshot().Tools[0]; tool.Status != "cancelled" || tool.Edited != nil {
+			t.Fatalf("%+v", tool)
+		}
+	})
+	t.Run("a stamp goes with a status taken back", func(t *testing.T) {
+		s := newGrok(t)
+		s.mergeTool(grokDelta("c", "write", "completed", "a.go"))
+		tool, emit := s.mergeTool(grokDelta("c", "", "failed"))
+		if !emit || tool.Edited != nil {
+			t.Fatalf("emit %v, %+v", emit, tool.Edited)
+		}
+	})
+	t.Run("not an edit", func(t *testing.T) {
+		s := newGrok(t)
+		if tool, _ := s.mergeTool(grokDelta("c", "run_terminal_command", "completed", "a.go")); tool.Edited != nil {
+			t.Fatalf("%+v", tool.Edited)
+		}
+	})
+	t.Run("a turn's end leaves a stamp alone", func(t *testing.T) {
+		s := newGrok(t)
+		s.mergeTool(grokDelta("c", "write", "completed", "a.go"))
+		s.closeInFlightTools("cancelled", 0)
+		if tool := s.Snapshot().Tools[0]; tool.Status != toolCompleted || tool.Edited == nil {
+			t.Fatalf("%+v", tool)
+		}
+	})
+	t.Run("a sub-agent's call", func(t *testing.T) {
+		s := newGrok(t)
+		s.subagents = map[string]*subagentRec{"child": {}}
+		// Grok numbers a child's calls as it numbers its parent's: one id, two calls.
+		s.mergeTool(grokDelta("c", "write", "in_progress", "parents.go"))
+		tool, _, _ := s.applyToolDelta("child", grokDelta("c", "write", "completed", "a.go"))
+		if tool.Status != toolCompleted || tool.Edited != nil {
+			t.Fatalf("%+v", tool)
+		}
+		if tool, _ := s.mergeTool(grokDelta("c", "", "completed")); tool.Edited == nil || !slices.Equal(tool.Edited.Files, []string{"parents.go"}) {
+			t.Fatalf("the parent's own call: %+v", tool.Edited)
+		}
+	})
+	t.Run("paths past the row's cap", func(t *testing.T) {
+		s := newGrok(t)
+		paths := make([]string, 70)
+		for i := range paths {
+			paths[i] = fmt.Sprintf("f%02d", i)
+		}
+		tool, _ := s.mergeTool(grokDelta("c", "write", "completed", paths...))
+		if len(tool.Locations) != locationsCap {
+			t.Fatalf("the row's locations: %d, want its own cap", len(tool.Locations))
+		}
+		if tool.Edited == nil || len(tool.Edited.Files) != editedPathsCap || !tool.Edited.Truncated {
+			t.Fatalf("%+v", tool.Edited)
+		}
+	})
+	t.Run("a call's diffs and locations are one list", func(t *testing.T) {
+		s := newGrok(t)
+		d := grokDelta("c", "search_replace", "completed", "a.go")
+		d.content, d.hasContent = json.RawMessage(`[{"type":"diff","path":"a.go","newText":"x"},{"type":"diff","path":"b.go","newText":"x"}]`), true
+		tool, _ := s.mergeTool(d)
+		if tool.Edited == nil || !slices.Equal(tool.Edited.Files, []string{"a.go", "b.go"}) {
+			t.Fatalf("%+v", tool.Edited)
+		}
+	})
+}
+
 // TestACursorCallIsStampedByHowItEnded: a call's kind, its paths and how it ended
 // arrive in any order. Nothing but completed stamps it, a stamp goes with a status
 // taken back, and a sub-agent's calls are its own.
@@ -630,7 +755,8 @@ func TestACursorCallIsStampedByHowItEnded(t *testing.T) {
 }
 
 // TestAStampIsNotPublishedOverALaterFailure drives the one schedule that has an update
-// on two goroutines, through the real client. The fake agent sends a completed edit
+// on two goroutines, through the real client, on grok (grok-edit-race: the call a
+// search_replace). The fake agent sends a completed edit
 // before session/new's reply, which Client.NewSession flushes on Start's goroutine, and
 // a failed update of the same call that the read loop takes meanwhile. The flush is held
 // as it is about to stamp, long enough for the read loop to overtake it if it can: the
@@ -641,7 +767,7 @@ func TestAStampIsNotPublishedOverALaterFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CRAZE_FAKE_GATE", gate)
-	s := newTestSession(t, Options{Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=edit-race"}, Workspace: realDir(t), Stderr: io.Discard})
+	s := newTestSession(t, grokOptions(t, "grok-edit-race", Options{Workspace: realDir(t)}))
 	rowStatus := func() string {
 		s.mu.Lock()
 		defer s.mu.Unlock()

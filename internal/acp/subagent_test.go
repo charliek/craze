@@ -436,7 +436,7 @@ func TestMismatchedOuterParentRoutedByOuter(t *testing.T) {
 }
 
 func TestCursorIgnoresSessionNotification(t *testing.T) {
-	p := newRawPipe(t) // cursor dialect
+	p := newRawPipeDialect(t, DialectCursor) // cursor dialect
 	p.setSession(subTestParent)
 	seen := make(chan SubagentNotification, 1)
 	p.client.SetSubagentHandler(func(n SubagentNotification) { seen <- n })
@@ -580,7 +580,7 @@ func TestToolNameNormalizedFromMeta(t *testing.T) {
 	if got := grokToolName(json.RawMessage(`{"sessionUpdate":"tool_call"}`)); got != "" {
 		t.Fatalf("want empty, got %q", got)
 	}
-	q := newRawPipe(t)
+	q := newRawPipeDialect(t, DialectCursor)
 	q.setSession("parent-1")
 	seen := make(chan SessionNotification, 1)
 	q.client.SetUpdateHandler(func(n SessionNotification) { seen <- n })

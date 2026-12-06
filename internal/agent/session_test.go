@@ -354,9 +354,10 @@ func TestPromptModePermissionAllowAndReject(t *testing.T) {
 // re-added). This test keeps the "hang-ack" script, which sends one chunk the
 // instant it reads the prompt, so waiting for that chunk is proof of the read,
 // not a hope about goroutine scheduling — and what it pins does not lean on
-// that fix.
+// that fix. It runs on grok (grok-hang-ack, plan 060 C2), whose prompt goes
+// out through its own writer.
 func TestCancelWaitsUntilPromptReturns(t *testing.T) {
-	s := startScript(t, "hang-ack", true)
+	s := startGrokScript(t, "grok-hang-ack", true)
 	log := collect(t, s)
 	errCh := make(chan error, 1)
 	var res Result
@@ -402,9 +403,10 @@ func TestCancelWaitsUntilPromptReturns(t *testing.T) {
 // refused entirely in-process, before ever reaching the client), but the
 // cleanup Cancel is the same race against session/prompt described above.
 // Left on the old "hang" script and an unbounded context, a lost race would
-// hang this test's goroutine, and with it the package, forever.
+// hang this test's goroutine, and with it the package, forever. On grok, as
+// that test is.
 func TestSerializedPrompt(t *testing.T) {
-	s := startScript(t, "hang-ack", true)
+	s := startGrokScript(t, "grok-hang-ack", true)
 	log := collect(t, s)
 	go func() { _, _ = s.Prompt(t.Context(), "one") }()
 	log.waitTexts(t, "ack: one")
@@ -430,9 +432,9 @@ func TestSerializedPrompt(t *testing.T) {
 // a retry of a flaky test: under the fix it passes every time. On a regression
 // it fails probabilistically, since the race has to be lost, as a 15s timeout
 // with the message below rather than a package hang; the deterministic proof is
-// TestCancelWaitsForThePromptToBeWritten.
+// TestCancelWaitsForThePromptToBeWritten. On grok (grok-hang, plan 060 C2).
 func TestCancelOffPromptInFlightOnHang(t *testing.T) {
-	s := startScript(t, "hang", true)
+	s := startGrokScript(t, "grok-hang", true)
 	type outcome struct {
 		res Result
 		err error
@@ -480,7 +482,7 @@ func TestAuthFailStart(t *testing.T) {
 }
 
 func TestNoAuthSkipsAuthenticate(t *testing.T) {
-	s := startScript(t, "noauth", true)
+	s := startGrokScript(t, "grok-noauth", true)
 	log := collect(t, s)
 	res, err := s.Prompt(t.Context(), "hello")
 	if err != nil {
@@ -870,6 +872,30 @@ func TestGrokSpawnArgvOrder(t *testing.T) {
 	}
 }
 
+// grokOptions is opts running the fake's script on the grok provider, with
+// the env keys cleared as startGrokScript clears them, for a test that builds
+// its session itself.
+func grokOptions(t *testing.T, script string, opts Options) Options {
+	t.Helper()
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	grok := GrokProvider()
+	opts.Provider = &grok
+	opts.Binary = fakeAgentPath(t)
+	opts.ExtraArgs = append(opts.ExtraArgs, "-script="+script)
+	if opts.Workspace == "" {
+		opts.Workspace = t.TempDir()
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = io.Discard
+	}
+	return opts
+}
+
+// grokStartModel is the model the fake's unified grok scripts start on
+// (cmd/craze-fake-agent/grok.go).
+const grokStartModel = "muse-spark-1.3"
+
 func startGrokScript(t *testing.T, script string, force bool) *session {
 	t.Helper()
 	t.Setenv("XAI_API_KEY", "")
@@ -896,7 +922,7 @@ func TestGrokLoginHint(t *testing.T) {
 	grok := GrokProvider()
 	s := newTestSession(t, Options{
 		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=authfail"},
+		ExtraArgs: []string{"-script=grok-authfail"},
 		Workspace: t.TempDir(),
 		Force:     true,
 		Provider:  &grok,

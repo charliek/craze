@@ -20,6 +20,11 @@ import (
 // sends set_config_option fast=true and puts fast on the chip; composer-2.5
 // keeps fast and drops the effort; muse drops fast again. The negative
 // control is the start model: the same dialog draws no fast tab there.
+//
+// fast is grok's session's, not the model's (live grok 2.0.13, plan 060
+// smoke-1): composer-2.5 arrives with the fast set on gpt-6.2-sol, and back on
+// gpt-6.2-sol it is still on, so the dialog's effort max applies with fast
+// already where it wants it: no second fast is written.
 func TestGrokFastFollowsTheModel(t *testing.T) {
 	isolateSkillsHome(t)
 	t.Setenv("XAI_API_KEY", "")
@@ -80,8 +85,25 @@ func TestGrokFastFollowsTheModel(t *testing.T) {
 	if agent.EffortOption(m.snap) != nil || agent.FastOption(m.snap) == nil {
 		t.Fatalf("composer-2.5 keeps fast and drops effort: %+v", m.snap.Config)
 	}
-	if got := m.modelLabel(); got != "Composer 2.5" {
-		t.Fatalf("on composer-2.5 (fast off there) the status row reads %q", got)
+	if got := m.modelLabel(); got != "Composer 2.5 (fast)" {
+		t.Fatalf("on composer-2.5 (fast carried there) the status row reads %q", got)
+	}
+	m = pumpEnter(t, m, "/model gpt-6.2-sol")
+	m = pumpSettled(t, m)
+	if got := m.modelLabel(); got != "GPT-6.2 Sol (high · fast)" {
+		t.Fatalf("back on gpt-6.2-sol (fast carried) the status row reads %q", got)
+	}
+	m = pumpEnter(t, m, "/model")
+	if view := plainView(m); !strings.Contains(view, "fast  off  [on]") {
+		t.Fatalf("the fast tab does not show the carried fast:\n%s", view)
+	}
+	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = pumpSettled(t, m)
+	if got := m.modelLabel(); got != "GPT-6.2 Sol (max · fast)" {
+		t.Fatalf("after effort max the status row reads %q", got)
 	}
 	m = pumpEnter(t, m, "/model muse-spark-1.3")
 	m = pumpSettled(t, m)
@@ -102,7 +124,7 @@ func TestGrokFastFollowsTheModel(t *testing.T) {
 			sets = append(sets, v)
 		}
 	}
-	want := []string{"model=gpt-6.2-sol", "fast=true", "model=composer-2.5", "model=muse-spark-1.3"}
+	want := []string{"model=gpt-6.2-sol", "fast=true", "model=composer-2.5", "model=gpt-6.2-sol", "reasoning_effort=max", "model=muse-spark-1.3"}
 	if !slices.Equal(sets, want) {
 		t.Fatalf("the sets %q, want %q", sets, want)
 	}

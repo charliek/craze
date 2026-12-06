@@ -60,7 +60,7 @@ func TestInterjectNonQueuedStatusIsAnError(t *testing.T) {
 }
 
 func TestInterjectUnsupportedOnCursorWritesNothing(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.setSession("s1")
 	if err := p.client.Interject(t.Context(), "hi", "craze-1"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err %v", err)
@@ -334,7 +334,7 @@ func TestTurnCompletedForCrazesOwnTurnIsNotForeign(t *testing.T) {
 }
 
 func TestQueueNotificationsIgnoredOnCursor(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.setSession("s1")
 	p.client.SetInterjectionHandler(func(InterjectionNotification) {
 		t.Error("cursor must not route interjections")

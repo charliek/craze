@@ -290,11 +290,12 @@ def test_herdr_permission_card_blocks(
         craze_bin,
         fake_agent_bin,
         tmp_path,
-        script="permission",
+        script="grok-permission",
+        provider="grok",
         extra_args=["--no-force"],
         env_extra=herdr.env(),
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         herdr.wait_for(_has_ready_idle, "the ready idle")
         tui.write(b"run it\r")
         tui.wait_contains("[a]llow", timeout=WAIT)
@@ -708,11 +709,12 @@ def test_roost_permission_card_waits(
         craze_bin,
         fake_agent_bin,
         tmp_path,
-        script="permission",
+        script="grok-permission",
+        provider="grok",
         extra_args=["--no-force"],
         env_extra=roost.env(),
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         roost.wait_for(_has_claim, "the claim")
         tui.write(b"run it\r")
         tui.wait_contains("[a]llow", timeout=WAIT)

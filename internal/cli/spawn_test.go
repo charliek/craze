@@ -687,9 +687,11 @@ func TestSpawnHostRendezvousesWithAHeldSession(t *testing.T) {
 			// A load that is never answered: the holder is never ready, so a
 			// rendezvous that waited for the registry's ready flag rather
 			// than the session's identity would never find it.
-			t.Setenv("CRAZE_FAKE_SCRIPT", "load-hang")
+			t.Setenv("CRAZE_FAKE_SCRIPT", "grok-load-hang")
+			t.Setenv("XAI_API_KEY", "")
+			t.Setenv("GROK_CODE_XAI_API_KEY", "")
 			const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000c1"
-			seedIndexRow(t, sessions.Row{SessionID: "held-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id})
+			seedIndexRow(t, sessions.Row{SessionID: "held-1", Provider: "grok", CWD: absDir(ws), CrazeID: id})
 			gate, release, letGo := gateFIFO(t)
 			spawns := spawnAsChild(t, func(n int) []string {
 				if n == 1 {

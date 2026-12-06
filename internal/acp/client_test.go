@@ -23,6 +23,16 @@ var (
 	fakeErr  error
 )
 
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
+
 func fakeAgentPath(t *testing.T) string {
 	t.Helper()
 	if p := os.Getenv("CRAZE_FAKE_AGENT_BIN"); p != "" {
@@ -222,11 +232,12 @@ func TestToolUpdate(t *testing.T) {
 }
 
 func TestAuthFail(t *testing.T) {
-	c := spawnScript(t, "authfail")
-	if _, err := c.Initialize(t.Context()); err != nil {
+	c := spawnScript(t, "grok-authfail")
+	init, err := c.Initialize(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	err := c.Authenticate(t.Context(), AuthCursorLogin, nil)
+	err = c.Authenticate(t.Context(), advertisedAuth(init), nil)
 	if err == nil {
 		t.Fatal("expected authenticate error")
 	}
@@ -241,7 +252,7 @@ func TestAuthFail(t *testing.T) {
 
 func TestPermissionAllowAndReject(t *testing.T) {
 	t.Run("allow", func(t *testing.T) {
-		c := spawnScript(t, "permission")
+		c := spawnScript(t, "grok-permission")
 		up := attachUpdates(c)
 		var used string
 		c.SetPermissionHandler(func(_ Arrival, req PermissionRequest) PermissionDecision {
@@ -270,7 +281,7 @@ func TestPermissionAllowAndReject(t *testing.T) {
 	})
 
 	t.Run("reject", func(t *testing.T) {
-		c := spawnScript(t, "permission")
+		c := spawnScript(t, "grok-permission")
 		up := attachUpdates(c)
 		c.SetPermissionHandler(func(_ Arrival, req PermissionRequest) PermissionDecision {
 			id, ok := PickKind(req.Options, KindRejectOnce)
@@ -295,7 +306,7 @@ func TestPermissionAllowAndReject(t *testing.T) {
 }
 
 func TestPermissionNeverInventsOptionID(t *testing.T) {
-	c := spawnScript(t, "permission")
+	c := spawnScript(t, "grok-permission")
 	c.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
 		return PermissionDecision{OptionID: "invented-not-in-request"}
 	})
@@ -345,7 +356,7 @@ func TestCancelSemantics(t *testing.T) {
 		// "hang-ack" sends one chunk the instant it reads the prompt, so
 		// waiting for that update is proof of the read rather than a hope
 		// about which goroutine the runtime scheduled first.
-		c := spawnScript(t, "hang-ack")
+		c := spawnScript(t, "grok-hang-ack")
 		up := attachUpdates(c)
 		handshake(t, c)
 		errCh := make(chan error, 1)
@@ -463,7 +474,7 @@ func TestUnknownRequestMethodNotFound(t *testing.T) {
 		_ = serverR.Close()
 		_ = serverW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	enc := NewEncoder(serverW)
@@ -495,7 +506,7 @@ func TestUnknownNotificationIgnored(t *testing.T) {
 		_ = serverR.Close()
 		_ = serverW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	enc := NewEncoder(serverW)
@@ -529,7 +540,7 @@ func TestPermissionRepliesUseRequestOptionID(t *testing.T) {
 		_ = serverR.Close()
 		_ = serverW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	srv := NewConn(serverR, serverW)
@@ -616,7 +627,7 @@ func TestNumericJSONRPCIds(t *testing.T) {
 		_ = agentR.Close()
 		_ = agentW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	got := make(chan *Message, 1)
@@ -687,7 +698,7 @@ func TestSetConfigJSONShape(t *testing.T) {
 		_ = serverR.Close()
 		_ = serverW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	srv := NewConn(serverR, serverW)
@@ -1120,7 +1131,7 @@ func loadServer(t *testing.T, onLoad func(srv *Conn, msg *Message)) (*Client, *C
 		_ = serverR.Close()
 		_ = serverW.Close()
 	})
-	client := Dial(clientR, clientW)
+	client := DialWithDialect(clientR, clientW, DialectGrok)
 	t.Cleanup(func() { _ = client.Close() })
 
 	srv := NewConn(serverR, serverW)
@@ -1302,18 +1313,19 @@ func TestLoadSessionErrorClearsSessionID(t *testing.T) {
 	}
 }
 
-// TestLoadSessionTimesOut drives the script that never answers session/load.
+// TestLoadSessionTimesOut drives the script that never answers session/load
+// (grok-load-hang).
 func TestLoadSessionTimesOut(t *testing.T) {
 	t.Cleanup(SetLoadSessionTimeout(150 * time.Millisecond))
-	c := spawnScript(t, "load-hang")
+	c := spawnScript(t, "grok-load-hang")
 	res, err := c.Initialize(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res.LoadSession() {
-		t.Fatal("load-hang must advertise loadSession")
+		t.Fatal("grok-load-hang must advertise loadSession")
 	}
-	if err := c.Authenticate(t.Context(), AuthCursorLogin, nil); err != nil {
+	if err := c.Authenticate(t.Context(), AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
@@ -1449,12 +1461,12 @@ func TestLoadSessionGrokScript(t *testing.T) {
 }
 
 func TestLoadSessionLongReplay(t *testing.T) {
-	c := spawnScript(t, "load-long")
+	c := spawnScript(t, "grok-load-long")
 	up := attachUpdates(c)
 	if _, err := c.Initialize(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Authenticate(t.Context(), AuthCursorLogin, nil); err != nil {
+	if err := c.Authenticate(t.Context(), AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.LoadSession(t.Context(), "s-restored", t.TempDir(), SessionParams{}); err != nil {
@@ -1468,7 +1480,7 @@ func TestLoadSessionLongReplay(t *testing.T) {
 // TestLoadScriptsRefuseSessionNew: every load script errors on session/new, so
 // a later test can prove no client fell back to it.
 func TestLoadScriptsRefuseSessionNew(t *testing.T) {
-	for _, script := range []string{"load", "grok-load", "load-missing", "load-hang", "load-long"} {
+	for _, script := range []string{"load", "grok-load", "grok-load-missing", "grok-load-hang", "grok-load-long", "grok-load-settings"} {
 		t.Run(script, func(t *testing.T) {
 			c := spawnScript(t, script)
 			if _, err := c.Initialize(t.Context()); err != nil {
@@ -1490,11 +1502,11 @@ func TestLoadScriptsRefuseSessionNew(t *testing.T) {
 }
 
 func TestLoadSessionMissingScript(t *testing.T) {
-	c := spawnScript(t, "load-missing")
+	c := spawnScript(t, "grok-load-missing")
 	if _, err := c.Initialize(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Authenticate(t.Context(), AuthCursorLogin, nil); err != nil {
+	if err := c.Authenticate(t.Context(), AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := c.LoadSession(t.Context(), "s-gone", t.TempDir(), SessionParams{})

@@ -260,9 +260,11 @@ func TestServeKeepsAFailedStartListedAndAttachable(t *testing.T) {
 // load's replay as in flight for ever.
 func TestServeExitsAfterAFailedLoad(t *testing.T) {
 	env, _ := serveHome(t)
-	t.Setenv("CRAZE_FAKE_SCRIPT", "load-missing")
+	t.Setenv("CRAZE_FAKE_SCRIPT", "grok-load-missing")
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	ws := t.TempDir()
-	row := sessions.Row{SessionID: "gone-1", Provider: "cursor", CWD: absDir(ws), Title: "the missing one",
+	row := sessions.Row{SessionID: "gone-1", Provider: "grok", CWD: absDir(ws), Title: "the missing one",
 		CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000052"}
 	seedIndexRow(t, row)
 	d := driveIdle(t)
@@ -436,9 +438,11 @@ func TestAKilledClientProcessDoesNotPinTheHost(t *testing.T) {
 // before its load, until the client has attached.
 func TestALoadReplaysProgressivelyToANowAttach(t *testing.T) {
 	env, _ := serveHome(t)
-	t.Setenv("CRAZE_FAKE_SCRIPT", "load-long")
+	t.Setenv("CRAZE_FAKE_SCRIPT", "grok-load-long")
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	ws := t.TempDir()
-	row := sessions.Row{SessionID: "long-1", Provider: "cursor", CWD: absDir(ws), Title: "the long one",
+	row := sessions.Row{SessionID: "long-1", Provider: "grok", CWD: absDir(ws), Title: "the long one",
 		CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000051"}
 	seedIndexRow(t, row)
 	held, release := make(chan struct{}), make(chan struct{})

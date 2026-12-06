@@ -15,7 +15,7 @@ const grokPlanParams = `{"sessionId":"s1","toolCallId":"tc-p","planContent":"## 
 const grokPlanWrappedParams = `{"method":"x.ai/exit_plan_mode","params":` + grokPlanParams + `}`
 
 func TestCursorMethodNotFoundOnGrokAsk(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.send(t, 1, MethodGrokAskUserQuestion, grokAskParams)
 	msg := p.read(t)
 	if msg.Error == nil || msg.Error.Code != CodeMethodNotFound {

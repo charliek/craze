@@ -100,12 +100,19 @@ func (s *server) grokEdits(id json.RawMessage) {
 // session/new's reply: the completed update reaches the client before it has a session,
 // so its NewSession flushes it on its caller, and the failed one, sent once
 // CRAZE_FAKE_GATE lets it, reaches the read loop at the same time.
+//
+// On grok-edit-race the call is a search_replace, as grok's edits are told by
+// their tool's name.
 func (s *server) editRaceBuffered() {
 	wd, _ := os.Getwd()
-	s.update(fakeSessionID, map[string]any{
+	call := map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "raced", "title": "Edit", "kind": "edit", "status": "completed",
 		"locations": []map[string]string{{"path": filepath.Join(wd, "raced.txt")}},
-	})
+	}
+	if grokScript(s.script) {
+		call["_meta"] = map[string]any{"x.ai/tool": map[string]any{"name": "search_replace"}}
+	}
+	s.update(fakeSessionID, call)
 }
 
 func (s *server) editRaceLive() {

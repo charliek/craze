@@ -61,6 +61,9 @@ const stubbornMax = 90 * time.Second
 type server struct {
 	conn   *acp.Conn
 	script string
+	// behaviour is what the script does beside its dialect: script itself,
+	// or <name> for a grok-<name> variant (grokvariants.go).
+	behaviour string
 
 	mu        sync.Mutex
 	promptN   int
@@ -137,6 +140,9 @@ const (
 	// implementModeID is the mode craze switches to on its way out of plan mode,
 	// so a prompt preceded by a set_mode to it is the implement turn.
 	implementModeID = "agent"
+	// grokImplementModeID is the same over the unified grok dialect, whose
+	// sessions start in it.
+	grokImplementModeID = "default"
 )
 
 func defaultConfigOptions() []map[string]any {
@@ -268,7 +274,7 @@ func newServer(conn *acp.Conn, script string) *server {
 	case modelConfigScript(script):
 		cfg = modelConfigOptions()
 	}
-	s := &server{conn: conn, script: script, config: cfg}
+	s := &server{conn: conn, script: script, behaviour: behaviourOf(script), config: cfg}
 	// The unified build (grok.go); a legacy variant keeps grok 1.0.x's
 	// shape.
 	s.grokUnified = grokScript(script) && !legacy
@@ -301,7 +307,7 @@ func grokScript(script string) bool {
 // hang and hang-ack stay silent by house rule — the exclusion is the knob's,
 // not the caller's, so nothing else has to remember it.
 func (s *server) writeFakeStderr() {
-	if s.script == "hang" || s.script == "hang-ack" {
+	if s.behaviour == "hang" || s.behaviour == "hang-ack" {
 		return
 	}
 	if line := os.Getenv("CRAZE_FAKE_STDERR"); line != "" {
@@ -316,7 +322,7 @@ func (s *server) writeFakeStderr() {
 // window, so the band's columns, its scroll marks and its one-row-per-entry
 // rule all have a golden to stand on, and `nocommands` sends nothing at all.
 func (s *server) advertiseCommands() {
-	if silentCatalogScript(s.script) {
+	if silentCatalogScript(s.behaviour) {
 		// An agent that never advertises a catalog. Plugin rows stay
 		// provisional for the whole session then (plan 010 §3.2), which is the
 		// one state a golden cannot otherwise reach: the update lands the
@@ -338,7 +344,7 @@ func (s *server) advertiseCommands() {
 // sendCatalog is the available_commands_update itself.
 func (s *server) sendCatalog() {
 	cmds := []acp.AvailableCommand{{Name: "research", Description: "Agent-advertised command"}}
-	if s.script == "commands" {
+	if s.behaviour == "commands" {
 		cmds = commandsCatalog()
 	}
 	s.update(fakeSessionID, acp.SessionUpdate{
@@ -449,11 +455,11 @@ func (s *server) onRequest(msg *acp.Message) {
 	switch msg.Method {
 	case acp.MethodInitialize:
 		auth := []map[string]string{{"id": acp.AuthCursorLogin, "name": "Cursor Login"}}
-		if s.script == "noauth" {
-			auth = []map[string]string{}
-		}
 		if grokScript(s.script) {
 			auth = s.grokAuthMethods()
+		}
+		if s.behaviour == "noauth" {
+			auth = []map[string]string{}
 		}
 		result := map[string]any{
 			"protocolVersion": acp.ProtocolVersion,
@@ -463,7 +469,7 @@ func (s *server) onRequest(msg *acp.Message) {
 				// The permodel scripts advertise it too, and answer session/new
 				// as well: their own handler takes both (permodel.go), so
 				// loadScript's refusal of session/new never applies to them.
-				"loadSession": loadScript(s.script) || permodelScript(s.script),
+				"loadSession": loadScript(s.behaviour) || permodelScript(s.script),
 				// Each dialect's live shape (images.go).
 				"promptCapabilities": s.promptCapabilities(),
 			},
@@ -476,11 +482,11 @@ func (s *server) onRequest(msg *acp.Message) {
 		if p := os.Getenv("CRAZE_FAKE_DUMP_AUTH"); p != "" {
 			_ = os.WriteFile(p, msg.Params, 0o644)
 		}
-		if s.script == "noauth" {
+		if s.behaviour == "noauth" {
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "authenticate must not be called"})
 			return
 		}
-		if s.script == "authfail" {
+		if s.behaviour == "authfail" {
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "authentication failed"})
 			return
 		}
@@ -490,7 +496,7 @@ func (s *server) onRequest(msg *acp.Message) {
 		}
 		s.reply(msg.ID, map[string]any{})
 	case acp.MethodSessionNew:
-		if loadScript(s.script) {
+		if loadScript(s.behaviour) {
 			// A load script has exactly one session and craze must reach it
 			// with session/load. Refusing here is what lets a test prove no
 			// fallback to session/new happened.
@@ -509,14 +515,29 @@ func (s *server) onRequest(msg *acp.Message) {
 			if s.grokUnified {
 				// The unified build advertises its modes; grok 1.0.x did
 				// not, and took set_mode for them all the same.
+				// grok-planmode starts where the plan-exit offer can be
+				// made, as planmode does.
+				current := grokImplementModeID
+				if planExitScript(s.behaviour) {
+					current = "plan"
+				}
 				result["modes"] = map[string]any{
-					"currentModeId": "default",
+					"currentModeId": current,
 					"availableModes": []map[string]string{
 						{"id": "default", "name": "Agent"},
 						{"id": "plan", "name": "Plan"},
 						{"id": "ask", "name": "Ask"},
 					},
 				}
+			}
+			// The grok variants of the two that speak before the reply
+			// (grokvariants.go).
+			switch s.behaviour {
+			case "preinstall":
+				s.grokPreinstallUpdates()
+			case "edit-race":
+				s.editRaceBuffered()
+				go s.editRaceLive()
 			}
 			s.reply(msg.ID, result)
 			s.advertiseCommands()
@@ -555,7 +576,7 @@ func (s *server) onRequest(msg *acp.Message) {
 		})
 		s.advertiseCommands()
 	case acp.MethodSessionLoad:
-		if !loadScript(s.script) {
+		if !loadScript(s.behaviour) {
 			// Every other script is an agent without the capability, and the
 			// live wire for one of those is -32601.
 			_ = s.conn.ReplyErr(msg.ID, acp.MethodNotFound(msg.Method))
@@ -597,7 +618,8 @@ func (s *server) onRequest(msg *acp.Message) {
 	case acp.MethodGrokBtw, acp.MethodGrokBtwWrapped:
 		s.handleBtw(msg)
 	case acp.MethodSessionSetModel:
-		if s.grokUnified {
+		// grok-modellate answers as modellate does, below.
+		if s.grokUnified && s.behaviour != "modellate" {
 			s.grokSetModel(msg)
 			return
 		}
@@ -702,7 +724,7 @@ func (s *server) handlePrompt(msg *acp.Message) {
 	n := s.promptN
 	s.mu.Unlock()
 
-	switch s.script {
+	switch s.behaviour {
 	case "review-complete-on-cancel":
 		if s.waitCancelled(msg.ID) {
 			s.echo(msg.ID, "review finished during cancellation")
@@ -2300,7 +2322,7 @@ func (s *server) promptMode(n int) (mode string, overtaken bool) {
 		}
 		if e.method == orderSetMode {
 			if prompts == n {
-				overtaken = overtaken || (mode == "" && e.mode == implementModeID)
+				overtaken = overtaken || (mode == "" && e.mode == s.implementMode())
 				continue
 			}
 			last = e.mode
@@ -2341,7 +2363,7 @@ const (
 func (s *server) planTurnFor(n int) planTurn {
 	mode, overtaken := s.promptMode(n)
 	switch {
-	case mode == implementModeID:
+	case mode == s.implementMode():
 		return planTurnImplement
 	case overtaken:
 		return planTurnRaced
@@ -2365,6 +2387,15 @@ func (s *server) planmode(id json.RawMessage, text string, n int) {
 	}
 	s.say(reply)
 	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
+}
+
+// implementMode is the mode craze leaves plan mode for: cursor's agent, or
+// grok's default (grok-planmode).
+func (s *server) implementMode() string {
+	if grokScript(s.script) {
+		return grokImplementModeID
+	}
+	return implementModeID
 }
 
 // planExitScript reports whether a script's session starts in plan mode, which

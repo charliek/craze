@@ -421,9 +421,11 @@ func TestServeReplaysALongLoadWithNoClient(t *testing.T) {
 	}{{"by craze id", false}, {"a legacy row by its key", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, ws := serveHome(t)
-			t.Setenv("CRAZE_FAKE_SCRIPT", "load-long")
-			row := sessions.Row{SessionID: "long-1", Provider: "cursor", CWD: absDir(ws), Title: "the long one"}
-			id := "cursor:long-1"
+			t.Setenv("CRAZE_FAKE_SCRIPT", "grok-load-long")
+			t.Setenv("XAI_API_KEY", "")
+			t.Setenv("GROK_CODE_XAI_API_KEY", "")
+			row := sessions.Row{SessionID: "long-1", Provider: "grok", CWD: absDir(ws), Title: "the long one"}
+			id := "grok:long-1"
 			if !tc.legacy {
 				row.CrazeID = "0199aaaa-bbbb-7ccc-8ddd-000000000001"
 				id = row.CrazeID
@@ -431,7 +433,7 @@ func TestServeReplaysALongLoadWithNoClient(t *testing.T) {
 			seedIndexRow(t, row)
 			r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--load", id)
 			e := r.waitServing(t, env, true)
-			stored, ok, err := (&sessions.Store{}).Find("cursor", "long-1")
+			stored, ok, err := (&sessions.Store{}).Find("grok", "long-1")
 			if err != nil || !ok {
 				t.Fatalf("the row: %v, %v", ok, err)
 			}

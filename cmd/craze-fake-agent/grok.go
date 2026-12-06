@@ -25,12 +25,18 @@ package main
 // session/set_config_option is stateful, as live: (model, X) moves the
 // session to X and rebuilds configOptions for it — adding or dropping
 // reasoning_effort and fast — and (id, v) sets one of the current model's
-// options. Either way the whole list is pushed as a config_option_update and
-// then returned as the reply's configOptions (acpfast.py: the reply carries
-// them, and a config_option_update follows the set). A value the model does
-// not have is refused -32602. Each model's effort and fast persist across
-// switches. The state is the session's: keyed by the request's sessionId, and
-// started afresh by every session/new and session/load of that id.
+// options. Either way the reply carries the whole list as its configOptions
+// first, then an _x.ai/session_notification model_changed names the model
+// (and its effort, when it has one), then the same list is pushed as a
+// config_option_update: the order a live capture of grok 2.0.13 showed for
+// every set (plan 060 smoke-1, 06-wire-tui-summary.txt). A value the model
+// does not have is refused -32602. As live, a switch lands the new model on
+// its default effort, and fast is the session's, not the model's: a model
+// with fast arrives with whatever fast was last set to in the session
+// (composer-2.5 fast on, then gpt-6.2-sol: fast "true"), and a fresh session
+// starts it "false". The state is the session's: keyed by the request's
+// sessionId, and started afresh by every session/new and session/load of
+// that id.
 //
 // authenticate refuses (-32000) a method initialize did not advertise —
 // xai.api_key on the unified build — as an agent that never offered it would.
@@ -38,10 +44,11 @@ package main
 // Two knobs shape the unified scripts for the start-setting tests:
 //
 //	CRAZE_FAKE_GROK_REPLY_ONLY=1  a set answers with the options and pushes
-//	                              no config_option_update: the reply alone
+//	                              neither model_changed nor a
+//	                              config_option_update: the reply alone
 //	                              carries the new model's catalog
-//	CRAZE_FAKE_GROK_FAST=true     every fast-capable model starts with fast
-//	                              on, so --no-fast has a "false" to write
+//	CRAZE_FAKE_GROK_FAST=true     the session starts with fast on, so
+//	                              --no-fast has a "false" to write
 //
 // grok-legacy and grok-legacy-<script> answer as grok 1.0.x did instead, for
 // the tests that cover an older build: xai.api_key and cached_token, image
@@ -50,6 +57,7 @@ package main
 // answers {} (grokLegacyBase).
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -118,27 +126,22 @@ const (
 	grokFastOpt   = "fast"
 )
 
-// grokState is a unified session's catalog state: the current model, and the
-// effort and fast each model holds.
+// grokState is a unified session's catalog state: the current model, its
+// effort, and the session's fast, which every model with fast shows.
 type grokState struct {
 	models []grokModel
 	model  string
-	effort map[string]string
-	fast   map[string]string
+	effort string
+	fast   string
 }
 
 func newGrokState() *grokState {
-	st := &grokState{models: grokUnifiedModels(), model: grokStartModel, effort: map[string]string{}, fast: map[string]string{}}
-	startFast := "false"
+	st := &grokState{models: grokUnifiedModels(), model: grokStartModel, fast: "false"}
 	if os.Getenv("CRAZE_FAKE_GROK_FAST") == "true" {
-		startFast = "true"
+		st.fast = "true"
 	}
-	for _, m := range st.models {
-		st.effort[m.id] = m.defaultEffort
-		if m.fast {
-			st.fast[m.id] = startFast
-		}
-	}
+	start, _ := st.lookup(grokStartModel)
+	st.effort = start.defaultEffort
 	return st
 }
 
@@ -170,13 +173,13 @@ func (st *grokState) options() []map[string]any {
 		}
 		out = append(out, map[string]any{
 			"id": grokEffortOpt, "name": "Reasoning Effort", "category": "thought_level", "type": "select",
-			"currentValue": st.effort[cur.id], "options": values,
+			"currentValue": st.effort, "options": values,
 		})
 	}
 	if cur.fast {
 		out = append(out, map[string]any{
 			"id": grokFastOpt, "name": "Speed", "type": "select",
-			"currentValue": st.fast[cur.id],
+			"currentValue": st.fast,
 			"options": []map[string]string{
 				{"value": "false", "name": "Standard"},
 				{"value": "true", "name": "Fast"},
@@ -205,21 +208,23 @@ func (st *grokState) set(id, value string) (string, bool) {
 	cur, _ := st.lookup(st.model)
 	switch id {
 	case grokModelOpt:
-		if _, ok := st.lookup(value); !ok {
+		next, ok := st.lookup(value)
+		if !ok {
 			return "Invalid model value: " + value, false
 		}
-		st.model = value
+		// The new model's default effort; fast stays the session's.
+		st.model, st.effort = value, next.defaultEffort
 		return "", true
 	case grokEffortOpt:
 		for _, e := range cur.efforts {
 			if e.value == value {
-				st.effort[cur.id] = value
+				st.effort = value
 				return "", true
 			}
 		}
 	case grokFastOpt:
 		if cur.fast && (value == "false" || value == "true") {
-			st.fast[cur.id] = value
+			st.fast = value
 			return "", true
 		}
 	}
@@ -264,7 +269,11 @@ func (s *server) grokConfigOptions(id string) []map[string]any {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.grokSession(id, false).options()
+	opts := s.grokSession(id, false).options()
+	if s.behaviour == "modellate" {
+		opts = grokWithoutModel(opts)
+	}
+	return opts
 }
 
 // grokAuthMethods is a grok script's initialize authMethods.
@@ -306,10 +315,20 @@ func (s *server) grokInitMeta() map[string]any {
 	return meta
 }
 
+// modelChanged is the _x.ai/session_notification model_changed grok sends
+// after every set's reply: the current model, and its effort when it has one.
+func (st *grokState) modelChanged() map[string]any {
+	upd := map[string]any{"sessionUpdate": "model_changed", "model_id": st.model}
+	if cur, _ := st.lookup(st.model); len(cur.efforts) > 0 {
+		upd["reasoning_effort"] = st.effort
+	}
+	return upd
+}
+
 // grokSetConfig is session/set_config_option on a unified grok script: the
-// request's session moves, the whole list is pushed to it as a
-// config_option_update (not under CRAZE_FAKE_GROK_REPLY_ONLY), and the reply
-// carries it too.
+// request's session moves, the reply carries the whole list, and then (not
+// under CRAZE_FAKE_GROK_REPLY_ONLY) a model_changed and a
+// config_option_update with the same list follow it, as live.
 func (s *server) grokSetConfig(msg *acp.Message) {
 	var p struct {
 		SessionID string `json:"sessionId"`
@@ -321,18 +340,115 @@ func (s *server) grokSetConfig(msg *acp.Message) {
 	st := s.grokSession(p.SessionID, false)
 	why, ok := st.set(p.ConfigID, p.Value)
 	cfg := st.options()
+	// What follows the reply: the same list, unless CRAZE_FAKE_GROK_PUSH
+	// moves the session on a model set (grokPushSchedule).
+	var before []map[string]any
+	push := cfg
+	if ok && p.ConfigID == grokModelOpt {
+		switch os.Getenv("CRAZE_FAKE_GROK_PUSH") {
+		case "before":
+			before = st.withLastKnobMoved()
+		case "after":
+			st.moveLastKnob()
+			push = st.options()
+		case "model-after":
+			st.moveToNextModel()
+			push = st.options()
+		}
+	}
+	changed := st.modelChanged()
 	s.mu.Unlock()
 	if !ok {
 		_ = s.conn.ReplyErr(msg.ID, pmInvalidParams(why))
 		return
 	}
-	if os.Getenv("CRAZE_FAKE_GROK_REPLY_ONLY") != "1" {
+	if before != nil {
 		s.update(p.SessionID, map[string]any{
 			"sessionUpdate": acp.UpdateConfigOption,
-			"configOptions": cfg,
+			"configOptions": before,
 		})
+		s.reply(msg.ID, map[string]any{"configOptions": cfg})
+		return
 	}
 	s.reply(msg.ID, map[string]any{"configOptions": cfg})
+	if os.Getenv("CRAZE_FAKE_GROK_REPLY_ONLY") != "1" {
+		_ = s.conn.Notify(context.Background(), acp.MethodGrokSessionNotificationWrapped, map[string]any{
+			"sessionId": p.SessionID,
+			"update":    changed,
+		})
+		s.update(p.SessionID, map[string]any{
+			"sessionUpdate": acp.UpdateConfigOption,
+			"configOptions": push,
+		})
+	}
+}
+
+// The push schedules CRAZE_FAKE_GROK_PUSH forces on a model set (craze plan
+// 060 C2, the grok half of the permodel-push* scripts), each one fixed by the
+// order the fake writes in, so no clock is involved:
+//
+//	before       the model's list with its last knob moved, pushed just
+//	             BEFORE the reply; the session stays on the reply's list
+//	after        the reply, then model_changed and the model's list with its
+//	             last knob moved; the session stays moved
+//	model-after  the reply, then model_changed and the NEXT model's list
+//	             (grokUnifiedModels' order, wrapping) at its default effort:
+//	             the agent moving the model on its own
+//
+// The last knob is fast where the model has it, else its effort, moved to
+// its next value, wrapping.
+
+// lastKnob is the id of the current model's last option: fast, else
+// reasoning_effort, else "".
+func (st *grokState) lastKnob() string {
+	cur, _ := st.lookup(st.model)
+	switch {
+	case cur.fast:
+		return grokFastOpt
+	case len(cur.efforts) > 0:
+		return grokEffortOpt
+	}
+	return ""
+}
+
+// moveLastKnob moves the current model's last knob to its next value.
+func (st *grokState) moveLastKnob() {
+	cur, _ := st.lookup(st.model)
+	switch st.lastKnob() {
+	case grokFastOpt:
+		if st.fast == "true" {
+			st.fast = "false"
+		} else {
+			st.fast = "true"
+		}
+	case grokEffortOpt:
+		for i, e := range cur.efforts {
+			if e.value == st.effort {
+				st.effort = cur.efforts[(i+1)%len(cur.efforts)].value
+				return
+			}
+		}
+	}
+}
+
+// withLastKnobMoved is options() with the last knob moved, the state left
+// as it was.
+func (st *grokState) withLastKnobMoved() []map[string]any {
+	moved := *st
+	moved.moveLastKnob()
+	return moved.options()
+}
+
+// moveToNextModel moves the session to the model after the current one, at
+// its default effort, fast kept.
+func (st *grokState) moveToNextModel() {
+	for i, m := range st.models {
+		if m.id == st.model {
+			next := st.models[(i+1)%len(st.models)]
+			st.model, st.effort = next.id, next.defaultEffort
+			return
+		}
+	}
 }
 
 // grokSetModel is session/set_model on a unified grok script, which a client

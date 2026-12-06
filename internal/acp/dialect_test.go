@@ -115,7 +115,7 @@ func TestAuthenticateSendsMethodAndMeta(t *testing.T) {
 				_ = serverR.Close()
 				_ = serverW.Close()
 			})
-			client := Dial(clientR, clientW)
+			client := DialWithDialect(clientR, clientW, DialectGrok)
 			t.Cleanup(func() { _ = client.Close() })
 			srv := NewConn(serverR, serverW)
 			got := make(chan json.RawMessage, 1)

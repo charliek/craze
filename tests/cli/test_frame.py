@@ -508,11 +508,12 @@ def test_frame_permission_line_needs_no_force(
         craze_bin,
         fake_agent_bin,
         tmp_path,
-        script="permission",
+        script="grok-permission",
         cols=100,
         rows=30,
         keys="<wait:idle>go<enter><wait:card>",
         no_force=True,
+        provider="grok",
     )
     text = "\n".join(frame_lines(proc, 100, 30))
     assert "permission Shell  [a]llow once  [A]lways  [n] reject" in text, text

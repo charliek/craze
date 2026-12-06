@@ -143,7 +143,8 @@ func (s *server) rejectImage(id json.RawMessage, params json.RawMessage, n int) 
 // path text — gets the bookkeeping r4 #2 is about first, as grok might send
 // it once the resend is on the wire: a queue/changed naming the refused prompt
 // alone (p-<n-1>), by the block 1 the resend repeats, and that prompt's
-// prompt_complete, cancelled. Then the resend is answered as grok answers a
+// prompt_complete, cancelled. SAY-FIRST in the refused prompt's text says
+// something first, as it does for reject-image. Then the resend is answered as grok answers a
 // prompt: its own queue entry, running (p-<n>), its dump as one message
 // chunk, its prompt_complete and the RPC reply carrying its promptId. A client
 // that took the first broadcast for the resend's ends it on the refused
@@ -151,6 +152,9 @@ func (s *server) rejectImage(id json.RawMessage, params json.RawMessage, n int) 
 func (s *server) grokRejectImage(id json.RawMessage, params json.RawMessage, n int) {
 	blocks := dumpBlocks(params)
 	if hasImage(blocks) {
+		if strings.Contains(promptText(params), sayFirstMarker) {
+			s.say("looking at it")
+		}
 		_ = s.conn.ReplyErr(id, &acp.RPCError{
 			Code:    acp.CodeInvalidParams,
 			Message: "Invalid params",

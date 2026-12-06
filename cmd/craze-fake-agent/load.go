@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strconv"
 
 	"github.com/charliek/craze/internal/acp"
@@ -73,7 +74,7 @@ func (s *server) handleLoad(msg *acp.Message) {
 	s.loadedID = sid
 	s.mu.Unlock()
 
-	switch s.script {
+	switch s.behaviour {
 	case "load-hang":
 		// Answers nothing, ever. The client's own deadline is the only thing
 		// that can end this call.
@@ -85,28 +86,37 @@ func (s *server) handleLoad(msg *acp.Message) {
 		// The deadlock regression: far more replay events than a client's
 		// event buffer holds, all of them before the RPC result. A client that
 		// only starts draining once the load returns never gets there.
+		grok := grokScript(s.script)
 		for i := 0; i < 600; i++ {
 			s.replayUpdate(sid, acp.SessionUpdate{
 				SessionUpdate: acp.UpdateAgentMessage,
 				Content:       &acp.ContentBlock{Type: "text", Text: "line " + strconv.Itoa(i+1) + "\n"},
-			}, false)
+			}, grok)
 		}
-		s.reply(msg.ID, cursorLoadResult())
+		s.reply(msg.ID, s.loadResult(sid))
 	case "grok-load":
 		s.grokReplay(sid)
 		// grok's load result: models alone — no modes, no configOptions.
-		s.reply(msg.ID, map[string]any{"models": s.grokModels(sid, true)})
+		s.reply(msg.ID, s.loadResult(sid))
 	case "load-settings":
 		// A replay that changes settings, and a result that contradicts every
 		// one of them: the mode goes back to `agent`, the model to `default`,
 		// and the options vanish, because cursor's load result carries none.
 		// It is the input for "the load reply overwrites what the replay said"
 		// (craze plan 021, r23 finding 2).
-		s.cursorReplay(sid)
+		// grok-load-settings: grok's replay, the same two updates tagged, and
+		// grok's result, which carries neither modes nor options: the mode
+		// goes back to grok's fallback and the options vanish the same way.
+		grok := grokScript(s.script)
+		if grok {
+			s.grokReplay(sid)
+		} else {
+			s.cursorReplay(sid)
+		}
 		s.replayUpdate(sid, map[string]any{
 			"sessionUpdate": acp.UpdateCurrentMode,
 			"currentModeId": "plan",
-		}, false)
+		}, grok)
 		s.replayUpdate(sid, map[string]any{
 			"sessionUpdate": acp.UpdateConfigOption,
 			"configOptions": []map[string]any{{
@@ -117,12 +127,40 @@ func (s *server) handleLoad(msg *acp.Message) {
 					{"value": "high", "name": "High"},
 				},
 			}},
-		}, false)
-		s.reply(msg.ID, cursorLoadResult())
+		}, grok)
+		s.reply(msg.ID, s.loadResult(sid))
 	default: // "load"
 		s.cursorReplay(sid)
 		s.reply(msg.ID, cursorLoadResult())
 	}
+}
+
+// loadResult is the load result of the script's dialect: grok's {models}
+// alone, or cursor's {modes, models}.
+func (s *server) loadResult(sid string) map[string]any {
+	if grokScript(s.script) {
+		out := map[string]any{"models": s.grokModels(sid, true)}
+		if model := os.Getenv("CRAZE_FAKE_GROK_LOAD_OPTIONS"); model != "" && s.grokUnified {
+			out = s.grokLoadWithOptions(sid, model)
+		}
+		return out
+	}
+	return cursorLoadResult()
+}
+
+// grokLoadWithOptions is CRAZE_FAKE_GROK_LOAD_OPTIONS=<model> (craze plan 060
+// C2): a grok load result that carries the restored session's configOptions
+// beside its models, the session restored on model at its default effort —
+// the shape a test of settings applied over a load needs, which live grok's
+// {models} alone gives it nothing to set.
+func (s *server) grokLoadWithOptions(sid, model string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.grokSession(sid, true)
+	if m, ok := st.lookup(model); ok {
+		st.model, st.effort = m.id, m.defaultEffort
+	}
+	return map[string]any{"models": st.modelsBlock(), "configOptions": st.options()}
 }
 
 // cursorLoadResult is `{modes, models}` — cursor's session/load result, which

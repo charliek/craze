@@ -143,6 +143,50 @@ func TestFrameLoadReplaysTheWholeTranscript(t *testing.T) {
 	}
 }
 
+// TestGrokFrameLoadReplaysTheWholeTranscript is
+// TestFrameLoadReplaysTheWholeTranscript over grok's replay (grok-load, plan
+// 060 C2): every notification tagged _meta.isReplay, the tool arriving
+// completed. The same content — the thought row, the completed tool row —
+// and one user block.
+func TestGrokFrameLoadReplaysTheWholeTranscript(t *testing.T) {
+	got := runLoadFrame(t, "grok-load", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{Timeout: 20 * time.Second})
+	for _, want := range []string{
+		"List the files in the current working directory in one line.",
+		// The thought row and the tool row completed (✓), as the
+		// original requires of cursor's.
+		"+ Thought", "✓ tool  List Directory", "the workspace holds main.py and README.md",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("restored frame is missing %q:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "List the files in the"); n != 1 {
+		t.Fatalf("the replayed prompt drew %d blocks:\n%s", n, got)
+	}
+}
+
+// TestGrokFrameLoadLongReplayDoesNotDeadlock is the long replay's shared half
+// over grok (grok-load-long, plan 060 C2), asserted by content rather than by
+// golden: all 600 tagged chunks folded and the session restored.
+func TestGrokFrameLoadLongReplayDoesNotDeadlock(t *testing.T) {
+	t.Cleanup(acp.SetLoadSessionTimeout(longReplayCap))
+	got := runLoadFrame(t, "grok-load-long", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{
+		Timeout:      longReplayCap,
+		stall:        longReplayStall,
+		sessionStart: time.Now().Add(24 * time.Hour),
+	})
+	for _, want := range []string{"line 600", "restored"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("restored frame is missing %q:\n%s", want, got)
+		}
+	}
+	for _, no := range []string{"restoring", "starting"} {
+		if strings.Contains(got, no) {
+			t.Fatalf("restored frame still says %q:\n%s", no, got)
+		}
+	}
+}
+
 // runLoadFrame drives the real program against a real session/load: the whole
 // protocol-to-transcript path a --continue takes, without the CLI flags that
 // reach it (those are C5's). agent.Options.LoadSessionID and Config.Loading are
@@ -152,6 +196,11 @@ func runLoadFrame(t *testing.T, script string, cols, rows int, keys string, opts
 	bin := buildFakeAgent(t)
 	isolateSkillsHome(t)
 	prov := agent.CursorProvider()
+	if strings.HasPrefix(script, "grok-") {
+		t.Setenv("XAI_API_KEY", "")
+		t.Setenv("GROK_CODE_XAI_API_KEY", "")
+		prov = agent.GrokProvider()
+	}
 	plain, _, err := runFrameModes(t, func() Config {
 		ws := frameWorkspace(t)
 		return Config{

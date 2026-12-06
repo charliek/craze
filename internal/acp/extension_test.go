@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,9 +20,11 @@ type rawPipe struct {
 	serverR *io.PipeReader
 }
 
+// newRawPipe is newRawPipeDialect on grok's dialect, for a test that is
+// about no dialect's own (it took cursor's before plan 060 C2).
 func newRawPipe(t *testing.T) *rawPipe {
 	t.Helper()
-	return newRawPipeDialect(t, DialectCursor)
+	return newRawPipeDialect(t, DialectGrok)
 }
 
 func newRawPipeDialect(t *testing.T, d DialectID) *rawPipe {
@@ -122,7 +125,7 @@ func (p *rawPipe) noReply(t *testing.T) {
 const todosParams = `{"toolCallId":"call-a-0\ntc","todos":[{"id":"1","content":"Read main.go","status":"in_progress"}],"merge":false}`
 
 func TestUpdateTodosRequestReplyBytes(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	var got UpdateTodosRequest
 	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
 		got = req
@@ -143,7 +146,7 @@ func TestUpdateTodosRequestReplyBytes(t *testing.T) {
 }
 
 func TestUpdateTodosNotificationRoutesWithoutReply(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	seen := make(chan UpdateTodosRequest, 1)
 	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
 		seen <- req
@@ -164,7 +167,7 @@ func TestUpdateTodosNotificationRoutesWithoutReply(t *testing.T) {
 const taskParams = `{"toolCallId":"call-t-0\ntc","description":"Count lines","prompt":"go","model":"m1","agentId":"a1","durationMs":8010}`
 
 func TestTaskRequestReplyBytes(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	var got TaskRequest
 	p.client.SetTaskHandler(func(req TaskRequest) { got = req })
 	p.send(t, 3, MethodCursorTask, taskParams)
@@ -182,7 +185,7 @@ func TestTaskRequestReplyBytes(t *testing.T) {
 }
 
 func TestTaskReplyEchoesEmptyReceiptFields(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.send(t, 4, MethodCursorTask, `{"toolCallId":"x"}`)
 	msg := p.read(t)
 	want := `{"outcome":{"outcome":"completed","agentId":"","durationMs":0}}`
@@ -192,7 +195,7 @@ func TestTaskReplyEchoesEmptyReceiptFields(t *testing.T) {
 }
 
 func TestTaskNotificationRoutesWithoutReply(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	seen := make(chan TaskRequest, 1)
 	p.client.SetTaskHandler(func(req TaskRequest) { seen <- req })
 	p.send(t, nil, MethodCursorTask, taskParams)
@@ -219,7 +222,7 @@ func TestExtensionMalformedRequestIsInvalidParams(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newRawPipe(t)
+			p := newRawPipeDialect(t, DialectCursor)
 			called := false
 			p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem {
 				called = true
@@ -239,16 +242,27 @@ func TestExtensionMalformedRequestIsInvalidParams(t *testing.T) {
 }
 
 func TestExtensionMalformedNotificationIgnored(t *testing.T) {
+	// grok's sub-agent lifecycle (_x.ai/session_notification), so the
+	// notification reaches its decoder on this dialect: every field the
+	// router needs is there, and one the decoder types is not a number.
 	p := newRawPipe(t)
-	called := false
-	p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem {
-		called = true
-		return nil
-	})
-	p.send(t, nil, MethodCursorUpdateTodos, `{"todos":42}`)
+	p.setSession(subTestParent)
+	called := make(chan SubagentNotification, 1)
+	p.client.SetSubagentHandler(func(n SubagentNotification) { called <- n })
+	params := strings.Replace(spawnedParams(subTestParent, subTestChild, "a"), `"model":"grok-4.6"`, `"model":"grok-4.6","turns":"many"`, 1)
+	p.send(t, nil, MethodGrokSessionNotificationWrapped, params)
 	p.noReply(t)
-	if called {
-		t.Fatal("handler ran on a malformed notification")
+	select {
+	case n := <-called:
+		t.Fatalf("handler ran on a malformed notification: %+v", n)
+	default:
+	}
+	// The control: the same notification well formed reaches the handler.
+	p.send(t, nil, MethodGrokSessionNotificationWrapped, spawnedParams(subTestParent, subTestChild, "a"))
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the well-formed notification never reached the handler")
 	}
 }
 
@@ -265,7 +279,7 @@ func TestUnknownExtensionRequestStillMethodNotFound(t *testing.T) {
 // plan request at once, then cancels: each must get exactly one cancelled
 // reply, and the handlers returning afterwards must not produce a second.
 func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	release := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(3)
@@ -341,7 +355,7 @@ func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
 }
 
 func TestTwoQueuedQuestionsAnsweredIndependently(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	gate := make(chan struct{})
 	p.client.SetAskHandler(func(_ Arrival, req AskQuestionRequest) AskDecision {
 		<-gate
@@ -369,7 +383,7 @@ func TestTwoQueuedQuestionsAnsweredIndependently(t *testing.T) {
 }
 
 func TestAskOutcomeDropsOptionIDsNotOffered(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
 		return AskDecision{Answers: map[string][]string{"q1": {"invented"}}}
 	})
@@ -382,7 +396,7 @@ func TestAskOutcomeDropsOptionIDsNotOffered(t *testing.T) {
 }
 
 func TestAskSkipAndPlanRejectOutcomes(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
 	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { return PlanDecision{} })
 	p.send(t, 1, MethodCursorAskQuestion, `{"toolCallId":"t1","questions":[{"id":"q1","prompt":"?","options":[]}]}`)
@@ -421,7 +435,7 @@ func TestCreatePlanLenientParsing(t *testing.T) {
 // the request: onRequest registers it on the read loop, so there is no window
 // in which the request exists on the wire but not in the incoming map.
 func TestCancelAnswersRequestsWhoseHandlerHasNotRunYet(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
@@ -460,7 +474,7 @@ func TestCancelAnswersRequestsWhoseHandlerHasNotRunYet(t *testing.T) {
 // Held is taken when the cancel is made, and CancelHeld, however late, leaves a
 // request registered afterwards alone.
 func TestALateCancelLeavesALaterTurnsRequestAlone(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.setSession("sess-1")
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
@@ -618,7 +632,7 @@ func TestNullParamsRejected(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newRawPipe(t)
+			p := newRawPipeDialect(t, DialectCursor)
 			called := false
 			p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem { called = true; return nil })
 			p.client.SetTaskHandler(func(TaskRequest) { called = true })
@@ -642,21 +656,25 @@ func TestNullParamsRejected(t *testing.T) {
 }
 
 func TestNullParamsNotificationIgnored(t *testing.T) {
-	for _, params := range []string{`null`, `{"toolCallId":"t","todos":null}`} {
+	// On grok's sub-agent lifecycle notification, which this dialect decodes.
+	for _, params := range []string{`null`, `{"sessionId":"` + subTestParent + `","update":null}`} {
 		p := newRawPipe(t)
-		called := false
-		p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem { called = true; return nil })
-		p.send(t, nil, MethodCursorUpdateTodos, params)
+		p.setSession(subTestParent)
+		called := make(chan SubagentNotification, 1)
+		p.client.SetSubagentHandler(func(n SubagentNotification) { called <- n })
+		p.send(t, nil, MethodGrokSessionNotificationWrapped, params)
 		p.noReply(t)
-		if called {
-			t.Fatalf("params %s reached the handler", params)
+		select {
+		case n := <-called:
+			t.Fatalf("params %s reached the handler: %+v", params, n)
+		default:
 		}
 	}
 }
 
 // An explicitly empty list is a real instruction and must still be applied.
 func TestEmptyTodosListAccepted(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	got := make(chan UpdateTodosRequest, 1)
 	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
 		got <- req

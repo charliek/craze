@@ -152,11 +152,13 @@ def test_permission_allow_once(craze_bin: Path, fake_agent_bin: Path, tmp_path: 
         craze_bin,
         fake_agent_bin,
         tmp_path,
+        "--provider",
+        "grok",
         "go",
         "--no-force",
         "--permission-decision",
         "allow-once",
-        script="permission",
+        script="grok-permission",
     )
     assert proc.returncode == 0, proc.stderr
     events = parse_events(proc.stdout)
@@ -172,11 +174,13 @@ def test_permission_reject_once(craze_bin: Path, fake_agent_bin: Path, tmp_path:
         craze_bin,
         fake_agent_bin,
         tmp_path,
+        "--provider",
+        "grok",
         "go",
         "--no-force",
         "--permission-decision",
         "reject-once",
-        script="permission",
+        script="grok-permission",
     )
     assert proc.returncode == 1, proc.stderr
     events = parse_events(proc.stdout)

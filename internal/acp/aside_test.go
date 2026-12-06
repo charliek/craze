@@ -82,7 +82,7 @@ func TestAsideEmptyAnswer(t *testing.T) {
 }
 
 func TestAsideUnsupportedOnCursorWritesNothing(t *testing.T) {
-	p := newRawPipe(t)
+	p := newRawPipeDialect(t, DialectCursor)
 	p.setSession("s1")
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

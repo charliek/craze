@@ -164,7 +164,8 @@ Flags:
           reject-image a prompt carrying an image block is refused -32602
                       (after one message chunk when its text holds SAY-FIRST);
                       any other prompt is answered as prompt-dump answers
-          grok-reject-image the same refusal over the grok dialect; the
+          grok-reject-image the same refusal over the grok dialect (SAY-FIRST
+                      too); the
                       resend that follows it first gets a queue/changed naming
                       the refused prompt (p-<n-1>) alone, by the resend's
                       block 1, and that prompt's prompt_complete (cancelled),
@@ -218,8 +219,31 @@ catalog of four models in the agent's order — composer-2.5 (fast, no effort),
 gpt-6.2-sol (effort low..max, fast), muse-spark-1.3 (effort minimal..max, no
 fast; the start model) and kimi-k3 (effort low/high/max, no fast) — with
 reasoning_effort under thought_level and fast under no category;
-set_config_option is stateful: a model change rebuilds the options, and every
-set pushes a config_option_update and answers the options.
+set_config_option is stateful: a model change rebuilds the options, lands on
+the new model's default effort and keeps the session's fast; every set answers
+the options, then sends an _x.ai/session_notification model_changed and pushes
+the same options as a config_option_update, in that order (live grok 2.0.13).
+
+The grok variants (grokvariants.go) run an unprefixed script's behaviour over
+that unified dialect, for the tests of craze behaviours no dialect owns:
+
+          grok-hang, grok-hang-ack, grok-commands, grok-nocommands,
+          grok-callorder, grok-load-missing, grok-load-hang,
+          grok-authfail, grok-noauth, grok-permission
+                      their unprefixed script, unchanged (grok-noauth
+                      advertising no sign-in method in place of grok's)
+          grok-preinstall preinstall's mode, title and moved catalog before
+                      session/new's reply, the catalog grok's with the model
+                      on composer-2.5
+          grok-edit-race edit-race, the raced call a search_replace
+          grok-planmode planmode, starting in plan, its implement mode
+                      grok's default
+          grok-load-long load-long's 600 chunks tagged _meta.isReplay, and
+                      grok's {models} result
+          grok-load-settings grok-load's replay plus load-settings' mode and
+                      catalog updates, tagged, and grok's {models} result
+          grok-modellate session/new's catalog without its model option, and
+                      session/set_model answered {} for any id, as modellate
 
           grok-legacy grok 1.0.x's shape over grok-echo: xai.api_key and
                       cached_token, image:false, no modes, one model
@@ -227,7 +251,8 @@ set pushes a config_option_update and answers the options.
                       and a set_config_option answered {}
           grok-legacy-prompt-dump grok-prompt-dump over that same shape
 
-The six load scripts refuse session/new with an error, so a test can prove no
+The load scripts (load, grok-load, and the load- scripts and their grok
+variants) refuse session/new with an error, so a test can prove no
 client fell back to it. The permodel scripts advertise loadSession and answer
 both. Every other script advertises loadSession false and answers
 session/load with -32601.
@@ -290,11 +315,22 @@ Environment:
                        the image resend's heard rule has to survive (craze
                        plan 033 C3r) without a race against the reader.
   CRAZE_FAKE_GROK_REPLY_ONLY=1  on a unified grok- script, a
-                       session/set_config_option pushes no
-                       config_option_update: its reply alone carries the
-                       new catalog.
-  CRAZE_FAKE_GROK_FAST=true  on a unified grok- script, every fast-capable
-                       model starts with fast on.
+                       session/set_config_option sends neither model_changed
+                       nor a config_option_update after its reply: the reply
+                       alone carries the new catalog.
+  CRAZE_FAKE_GROK_FAST=true  on a unified grok- script, the session starts
+                       with fast on.
+  CRAZE_FAKE_GROK_PUSH=before|after|model-after  on a unified grok- script,
+                       a set of the model is followed by a push that moves
+                       the session: its list with the last knob (fast, else
+                       effort) moved, written just BEFORE the reply (the
+                       reply's list stands) or after it (the knob stays
+                       moved); or, model-after, the next model's list after
+                       the reply (the agent moving the model on its own).
+  CRAZE_FAKE_GROK_LOAD_OPTIONS=<model>  on a unified grok load script, the
+                       load result carries the restored session's
+                       configOptions, the session on <model> at its default
+                       effort.
   CRAZE_FAKE_SESSION_ID=<id>  session/new answers this session id instead of
                        fake-session-1, so several sessions in one test HOME
                        are several rows of its session index. {dir} in it is
@@ -399,6 +435,10 @@ func main() {
 		"grok-btw", "grok-btw-missing", "grok-btw-escape",
 		"grok-legacy", "grok-legacy-prompt-dump",
 		"exit-two-lines",
+		"grok-hang", "grok-hang-ack", "grok-commands", "grok-nocommands", "grok-callorder",
+		"grok-preinstall", "grok-edit-race",
+		"grok-load-missing", "grok-load-hang", "grok-load-long", "grok-load-settings", "grok-modellate",
+		"grok-authfail", "grok-noauth", "grok-planmode", "grok-permission",
 		"claude-basic", "claude-load",
 		"claude-ask", "claude-ask-odd", "claude-plan", "claude-plan-odd", "claude-steer",
 		"claude-wake", "claude-wake-early", "claude-wake-placeholder", "claude-wake-placeholder-late",
