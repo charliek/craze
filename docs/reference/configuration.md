@@ -132,16 +132,20 @@ the default.
 
 A native session reads the instruction, rule, skill, command, plugin and
 sub-agent persona files in Claude Code's layout (`AGENTS.md` and `CLAUDE.md`,
-`.claude/rules`, `.claude/skills`, `.claude/commands`, `.claude/agents`, and
-the Claude-enabled plugins), so a repository set up for Claude Code behaves the
-same here. The `[compat.claude]` table in `config.toml`
-turns each class off:
+`.claude/rules`, `.claude/skills`, `.agents/skills`, `~/.claude/skills`,
+`~/.agents/skills`, `.claude/commands`, `.claude/agents`, and the Claude-enabled
+plugins), so a repository and user skill store set up for Claude Code or Agent
+Skills behave the same here. Top-level symlinked user skill directories (such as
+`~/.claude/skills/<name>` pointing at `~/.agents/skills/<name>`) are followed
+safely and deduplicated by file identity; when distinct directories exist under
+both roots for the same skill name, `~/.claude/skills` wins. The `[compat.claude]`
+table in `config.toml` turns each class off:
 
 ```toml
 [compat.claude]
 instructions = true   # AGENTS.md, CLAUDE.md and their companions, rules included
 rules        = true   # .claude/rules, ~/.claude/rules
-skills       = true   # this project's and your own skills
+skills       = true   # this project's and your own skills (.claude/skills, .agents/skills, ~/.claude/skills, ~/.agents/skills)
 commands     = true   # this project's and your own commands
 plugins      = true   # what Claude-enabled plugins ship: skills, commands, personas
 agents       = true   # sub-agent personas, from every source

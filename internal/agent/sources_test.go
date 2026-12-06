@@ -60,8 +60,9 @@ func TestResolveNativeSources(t *testing.T) {
 	home := writeTree(t, filepath.Join(base, "home"), nil)
 
 	want := contentSources{
-		Chain:    []string{physical(t, repo)},
-		UserRoot: filepath.Join(home, ".claude"),
+		Chain:          []string{physical(t, repo)},
+		UserRoot:       filepath.Join(home, ".claude"),
+		UserAgentsRoot: filepath.Join(home, ".agents"),
 		Layout: contentLayout{
 			Instructions: []string{
 				"AGENTS.override.md",
@@ -98,8 +99,8 @@ func TestResolveNativeSources(t *testing.T) {
 	// the caller that would have to isolate this.
 	for _, home := range []string{"", "   "} {
 		got := resolveNativeSources(repo, home)
-		if got.UserRoot != "" || got.Home != "" {
-			t.Fatalf("home %q gave UserRoot %q Home %q", home, got.UserRoot, got.Home)
+		if got.UserRoot != "" || got.UserAgentsRoot != "" || got.Home != "" {
+			t.Fatalf("home %q gave UserRoot %q UserAgentsRoot %q Home %q", home, got.UserRoot, got.UserAgentsRoot, got.Home)
 		}
 	}
 }

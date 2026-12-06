@@ -236,19 +236,29 @@ func nativeSubdir(dir, rel string) string {
 	return pluginSubdir(dir, rel)
 }
 
-// scanUserRoot is source 2: the user's own commands and skills. Their Root is
-// the user root itself, which is what ${CLAUDE_PLUGIN_ROOT} has to mean for a
-// file that belongs to no plugin. The root is used as it is given, symlink or
-// not — see nativeSubdir — and only what is under it is filtered.
+// scanUserRoot is source 2: the user's own commands and skills. UserRoot
+// (<home>/.claude) is scanned first and UserAgentsRoot (<home>/.agents) second,
+// so a distinct skill directory under ~/.claude/skills overrides one of the same
+// name under ~/.agents/skills, while a symlink between them deduplicates on the
+// first pass via os.SameFile without spending a second file of the budget.
 func (n *nativeScan) scanUserRoot() {
-	root := n.src.UserRoot
-	if root == "" {
-		return
+	var syncedInfo os.FileInfo
+	if root := n.src.UserRoot; root != "" {
+		n.readCommands(nativeSubdir(root, n.src.Layout.UserCommands), nativeUserID, root)
+		if skillsDir := userSubdir(root, n.src.Layout.UserSkills); skillsDir != "" {
+			if si, err := os.Stat(filepath.Join(skillsDir, userSyncedSkills)); err == nil && si.IsDir() {
+				syncedInfo = si
+			}
+			n.walkUserSkills(skillsDir, root, syncedInfo, 0)
+		}
+		if n.src.Personas {
+			n.d.readAgentDir(nativeSubdir(root, n.src.Layout.UserAgents), nativeUserID, root)
+		}
 	}
-	n.readCommands(nativeSubdir(root, n.src.Layout.UserCommands), nativeUserID, root)
-	n.walkUserSkills(nativeSubdir(root, n.src.Layout.UserSkills), 0)
-	if n.src.Personas {
-		n.d.readAgentDir(nativeSubdir(root, n.src.Layout.UserAgents), nativeUserID, root)
+	if agentsRoot := n.src.UserAgentsRoot; agentsRoot != "" {
+		if skillsDir := userSubdir(agentsRoot, n.src.Layout.UserSkills); skillsDir != "" {
+			n.readUserAgentSkills(skillsDir, agentsRoot, syncedInfo)
+		}
 	}
 }
 
@@ -284,54 +294,162 @@ func (n *nativeScan) readSkillDirs(dir, id, root string) {
 	}
 }
 
-// walkUserSkills is the one recursive walk native does. The user's own skills
-// are filed by hand — a directory per topic, holding a directory per skill —
-// where a project's sit one level under .claude/skills, so the user root is the
-// only place a nested SKILL.md is normal. depth is the walk's bound and is
-// maxSkillDepth for the reason the provider skill walk has it: the tree below
-// belongs to nobody in particular.
-func (n *nativeScan) walkUserSkills(dir string, depth int) {
+// walkUserSkills is the recursive walk under UserRoot/skills (~/.claude/skills).
+// The user's own skills may be filed by topic, holding a directory per skill,
+// bounded by maxSkillDepth. At depth 0 (top-level entries of the skill root),
+// a symlinked skill directory — the layout npx skills add -g, craze skill
+// install, parcel and nocturn use — is followed to read its direct regular
+// SKILL.md without recursing further. Nested symlinks (depth > 0), symlinked
+// SKILL.md files, and any link resolving into UserRoot/skills/synced are skipped.
+func (n *nativeScan) walkUserSkills(dir, root string, syncedInfo os.FileInfo, depth int) {
 	if dir == "" {
 		return
 	}
 	for _, e := range readDirCapped(dir) {
-		// A symlink is skipped whichever it points at: the walk stays inside
-		// the user root, and a link out of it would read a tree the user never
-		// meant as a skill.
+		if depth == 0 && e.Name() == userSyncedSkills {
+			continue
+		}
 		if e.Type()&os.ModeSymlink != 0 {
+			if depth != 0 {
+				continue
+			}
+			resolved, ok := resolveTopLevelSkillDir(filepath.Join(dir, e.Name()), syncedInfo)
+			if !ok {
+				continue
+			}
+			n.readSkillInDir(resolved, nativeUserID, root, false)
 			continue
 		}
 		switch {
 		case e.IsDir():
-			if depth == 0 && e.Name() == userSyncedSkills {
-				continue
-			}
 			if depth < maxSkillDepth {
-				n.walkUserSkills(filepath.Join(dir, e.Name()), depth+1)
+				n.walkUserSkills(filepath.Join(dir, e.Name()), root, syncedInfo, depth+1)
 			}
 		case e.Name() == "SKILL.md":
-			n.readSkill(filepath.Join(dir, e.Name()), nativeUserID, n.src.UserRoot)
+			n.readSkillInDir(dir, nativeUserID, root, true)
 		}
 	}
 }
 
-// readSkill is one SKILL.md, wherever the two walks above found it. Both go
-// through here so that a skill's identity — frontmatter name first, the
-// directory basename as the fallback, grok's rule — is decided in one place.
+// readUserAgentSkills reads the cross-agent user skill store (~/.agents/skills)
+// as a flat one-level directory (<name>/SKILL.md), matching project .agents/skills.
+// Top-level symlinked skill directories are followed to read their direct regular
+// SKILL.md (still refusing targets under UserRoot/skills/synced); nested SKILL.md
+// files inside a skill's own tree are never surfaced as separate skills, and a
+// user skill named "synced" is kept.
+func (n *nativeScan) readUserAgentSkills(dir, root string, syncedInfo os.FileInfo) {
+	if dir == "" {
+		return
+	}
+	for _, e := range readDirCapped(dir) {
+		entryPath := filepath.Join(dir, e.Name())
+		switch {
+		case e.Type()&os.ModeSymlink != 0:
+			resolved, ok := resolveTopLevelSkillDir(entryPath, syncedInfo)
+			if !ok {
+				continue
+			}
+			n.readSkillInDir(resolved, nativeUserID, root, false)
+		case e.IsDir():
+			n.readSkillInDir(entryPath, nativeUserID, root, false)
+		}
+	}
+}
+
+// userSubdir resolves a user-owned skill root (e.g. ~/.claude/skills or
+// ~/.agents/skills), following a symlink at the skills directory itself so
+// dotfiles-managed skill roots work with both discovery and `craze skill install`.
+// Non-symlink directories are returned untouched so macOS /var -> /private/var
+// prefixes stay consistent with UserRoot.
+func userSubdir(root, name string) string {
+	if root == "" || name == "" {
+		return ""
+	}
+	dir := filepath.Join(root, name)
+	linfo, err := os.Lstat(dir)
+	if err != nil {
+		return ""
+	}
+	if linfo.Mode()&os.ModeSymlink == 0 {
+		if !linfo.IsDir() {
+			return ""
+		}
+		return dir
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return ""
+	}
+	fi, err := os.Stat(resolved)
+	if err != nil || !fi.IsDir() {
+		return ""
+	}
+	return filepath.Clean(resolved)
+}
+
+func pathWithinDirInfo(path string, excludedInfo os.FileInfo) bool {
+	if excludedInfo == nil {
+		return false
+	}
+	cur := filepath.Clean(path)
+	for {
+		if fi, err := os.Stat(cur); err == nil && os.SameFile(fi, excludedInfo) {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
+
+// resolveTopLevelSkillDir resolves a top-level symlinked skill directory to its
+// physical directory path, rejecting dangling links, symlink loops, non-directory
+// targets, and targets inside excludedInfo (such as ~/.claude/skills/synced,
+// checked by os.SameFile so case-insensitive macOS volumes cannot bypass it).
+func resolveTopLevelSkillDir(linkPath string, excludedInfo os.FileInfo) (string, bool) {
+	resolved, err := filepath.EvalSymlinks(linkPath)
+	if err != nil {
+		return "", false
+	}
+	resolved = filepath.Clean(resolved)
+	fi, err := os.Stat(resolved)
+	if err != nil || !fi.IsDir() {
+		return "", false
+	}
+	if pathWithinDirInfo(resolved, excludedInfo) {
+		return "", false
+	}
+	return resolved, true
+}
+
+// readSkill is one SKILL.md, wherever the walks above found it. Passing the
+// resolved physical directory to readSkillInDir keeps ${CLAUDE_SKILL_DIR} on
+// the real folder and prevents vendorDefaultSkills (hasClaudeSegment) from
+// dropping a user's own ~/.agents/skills/pdf symlinked into ~/.claude/skills.
 func (n *nativeScan) readSkill(path, id, root string) {
-	data, ok := n.d.readFile(path)
+	n.readSkillInDir(filepath.Dir(path), id, root, false)
+}
+
+func (n *nativeScan) readSkillInDir(dir, id, root string, fromClaudeStore bool) {
+	data, ok := n.d.readFileInDir(dir, "SKILL.md")
 	if !ok {
 		return
 	}
-	if e, parsed := parsePluginSkill(path, data, n.d.parse); parsed {
-		n.add(e, id, root)
+	if e, parsed := parsePluginSkill(filepath.Join(dir, "SKILL.md"), data, n.d.parse); parsed {
+		n.addSkill(e, id, root, fromClaudeStore)
 	}
 }
 
 // add finishes one entry: the vendor denylist, then the id and the root it was
 // found under, then the dedupe every source shares.
 func (n *nativeScan) add(e PluginEntry, id, root string) {
-	if e.Kind == PluginKindSkill && vendorDefaultSkills[strings.ToLower(e.Name)] && hasClaudeSegment(e.Path) {
+	n.addSkill(e, id, root, false)
+}
+
+func (n *nativeScan) addSkill(e PluginEntry, id, root string, fromClaudeStore bool) {
+	if e.Kind == PluginKindSkill && vendorDefaultSkills[strings.ToLower(e.Name)] && (fromClaudeStore || hasClaudeSegment(e.Path)) {
 		return
 	}
 	e.Plugin, e.Root = id, root

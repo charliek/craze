@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // Plugin content is budgeted like the skill walk: the same file count and the
@@ -659,24 +660,59 @@ func pluginMarkdownFiles(dir string) []string {
 	return out
 }
 
+// openRegularFilePinned opens filename inside dir using a pinned directory root
+// with O_NOFOLLOW|O_NONBLOCK so a symlink (including an intra-root relative
+// symlink, which os.Root.OpenFile otherwise resolves in software) or FIFO
+// swapped into place cannot be followed or block discovery. The caller checks
+// os.SameFile before spending file budget or reading bytes.
+func openRegularFilePinned(dir, filename string, maxBytes int64) (*os.File, os.FileInfo, bool) {
+	if di, err := os.Stat(dir); err != nil || !di.IsDir() {
+		return nil, nil, false
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, nil, false
+	}
+	defer r.Close()
+	linfo, err := r.Lstat(filename)
+	if err != nil || !linfo.Mode().IsRegular() || linfo.Size() > maxBytes {
+		return nil, nil, false
+	}
+	f, err := r.OpenFile(filename, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, nil, false
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes || !os.SameFile(linfo, info) {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	return f, info, true
+}
+
 // readFile spends one file of the scan's budget and returns the contents of a
 // regular file within the per-file ceiling. The size is checked twice — once
-// from the stat and once from what was read — because the file can grow in
-// between.
+// from the open fd's stat and once from what was read — because the file can
+// grow in between.
 //
-// Lstat, not Stat: a symlinked entry file is not read at all, the convention
-// every walk feeding this holds to. When dedupeFiles is on, an inode this run
-// has already read is refused here rather than after parsing, so a file reached
-// twice costs the budget once and the first source to reach it is the one whose
-// id it keeps.
+// O_NOFOLLOW|O_NONBLOCK via a pinned parent directory: a symlinked entry file
+// is never followed and a FIFO swapped in at path cannot block discovery. When
+// dedupeFiles is on, an inode this run has already read is refused before
+// spending budget or reading bytes, so a file reached twice costs the budget
+// once and the first source to reach it keeps its id.
 func (d *pluginDiscovery) readFile(path string) ([]byte, bool) {
+	return d.readFileInDir(filepath.Dir(path), filepath.Base(path))
+}
+
+func (d *pluginDiscovery) readFileInDir(dir, name string) ([]byte, bool) {
 	if d.nFiles >= maxPluginFiles {
 		return nil, false
 	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPluginBytes {
+	f, info, ok := openRegularFilePinned(dir, name, maxPluginBytes)
+	if !ok {
 		return nil, false
 	}
+	defer f.Close()
 	if d.dedupeFiles {
 		for _, seen := range d.files {
 			if os.SameFile(seen, info) {
@@ -685,15 +721,11 @@ func (d *pluginDiscovery) readFile(path string) ([]byte, bool) {
 		}
 	}
 	d.nFiles++
-	data, ok := readCappedFile(path)
-	if !ok {
+	data, err := io.ReadAll(io.LimitReader(f, maxPluginBytes+1))
+	if err != nil || len(data) > maxPluginBytes {
 		return nil, false
 	}
 	if d.dedupeFiles {
-		// Recorded from the stat above, not a second one: readCappedFile stats
-		// the open file itself, and what matters here is the inode the walk
-		// named, so that a file which changed underneath is still not read
-		// twice under two names.
 		d.files = append(d.files, info)
 	}
 	return data, true
