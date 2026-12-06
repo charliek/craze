@@ -2,6 +2,47 @@
 
 Each release gets its own section headed `## vX.Y.Z — YYYY-MM-DD`, newest first.
 
+## v0.6.1 — 2026-12-06
+
+Adds user-scope `~/.agents/skills/` discovery and loop-safe top-level skill
+symlink support, ships the bundled `craze` skill directly inside the binary
+with `craze skill install`, and adds Arch Linux `.pkg.tar.zst` release
+packages alongside `.deb` and Homebrew. Nothing in `~/.craze` needs migrating:
+[Upgrading, since v0.6.0](docs/getting-started/upgrading.md#since-v060) lists
+the discovery and installer details.
+
+### Features
+
+- **User-scope `~/.agents/skills/` discovery and safe top-level skill
+  symlinks** (#163): native sessions now scan `~/.agents/skills/<name>/SKILL.md`
+  alongside `~/.claude/skills/` (distinct-directory name collisions resolve in
+  favor of `~/.claude/skills/`). Under user skill roots in native sessions and
+  in the Cursor and Grok slash menus, top-level symlinked skill directories
+  (including dotfiles-symlinked skill roots) are followed to read their direct
+  regular `SKILL.md` and deduplicated by inode (`os.SameFile`). Nested
+  symlinks, symlinked `SKILL.md` files, project-level symlinks, and targets
+  inside `~/.claude/skills/synced` or `~/.cursor/plugins` remain skipped.
+- **Bundled skill & `craze skill install`** (#163): embeds `skills/craze/` at
+  module root and adds `craze skill` / `craze skill install` (`--no-claude`,
+  `--project`, `--claude`, `--force`, `--json`). Writes canonical files +
+  `.craze-managed` marker to `~/.agents/skills/craze/` (or
+  `./.agents/skills/craze/` under `--project`), creates a physical-parent
+  relative symlink at `~/.claude/skills/craze` by default, pre-flights parent
+  and overlap guards with two-destination rollback, and emits a one-line
+  advisory note when the Craze Claude Code plugin is also enabled.
+- **Arch Linux `.pkg.tar.zst` packages** (#164): GoReleaser now builds and
+  uploads Arch Linux `x86_64` and `aarch64` `.pkg.tar.zst` packages (installing
+  to `/usr/bin/craze`) alongside `.deb` packages and tarballs, verified in CI's
+  `release-snapshot` job.
+
+### Docs
+
+- Documented `craze skill`, `craze skill install`, `~/.agents/skills/`
+  discovery, and top-level user skill symlinks across `docs/reference/cli.md`,
+  `docs/reference/configuration.md`, `docs/reference/tui.md`,
+  `docs/getting-started/claude-code.md`, `docs/getting-started/upgrading.md`,
+  and `skills/craze/SKILL.md` (#162, #163).
+
 ## v0.6.0 — 2026-11-28
 
 craze can drive OpenAI's Codex CLI (`codex app-server`) on your ChatGPT or
