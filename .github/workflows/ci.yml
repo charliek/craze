@@ -220,7 +220,7 @@ jobs:
           args: release --snapshot --clean
       # --snapshot never publishes, so everything below only proves the
       # config still produces the artifacts a real release depends on:
-      # both binaries, both platforms, both archive and deb packaging.
+      # both binaries, both platforms, archive, deb, and archlinux packaging.
       - name: artifact counts
         run: |
           set -euo pipefail
@@ -229,18 +229,35 @@ jobs:
           checksums=$(jq '[.[] | select(.type == "Checksum")] | length' dist/artifacts.json)
           echo "archives=$archives packages=$packages checksums=$checksums"
           test "$archives" = "4"
-          test "$packages" = "2"
+          test "$packages" = "4"
           test "$checksums" = "1"
       - name: deb contents and metadata
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
             deb=$(jq -r --arg arch "$arch" \
-              '.[] | select(.type == "Linux Package" and .goarch == $arch) | .path' \
+              '.[] | select(.type == "Linux Package" and .goarch == $arch and (.path | endswith(".deb"))) | .path' \
               dist/artifacts.json)
             dpkg-deb --info "$deb" | grep -q 'Package: craze'
             dpkg-deb --info "$deb" | grep -q "Architecture: $arch"
             dpkg-deb --contents "$deb" | grep -q './usr/local/bin/craze$'
+          done
+      - name: archlinux package contents and metadata
+        run: |
+          set -euo pipefail
+          for pair in amd64:x86_64 arm64:aarch64; do
+            goarch="${pair%%:*}"
+            arch_name="${pair##*:}"
+            pkg=$(jq -r --arg arch "$goarch" \
+              '.[] | select(.type == "Linux Package" and .goarch == $arch and (.path | endswith(".pkg.tar.zst"))) | .path' \
+              dist/artifacts.json)
+            test -n "$pkg"
+            [[ "$pkg" == *"-${arch_name}.pkg.tar.zst" ]]
+            pkginfo=$(tar --zstd -xOf "$pkg" .PKGINFO)
+            grep -qx 'pkgname = craze' <<<"$pkginfo"
+            grep -qx "arch = ${arch_name}" <<<"$pkginfo"
+            files=$(tar --zstd -tf "$pkg")
+            grep -qx 'usr/bin/craze' <<<"$files"
           done
       - name: archive contents
         run: |
