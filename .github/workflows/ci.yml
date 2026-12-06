@@ -256,7 +256,8 @@ jobs:
             pkginfo=$(tar --zstd -xOf "$pkg" .PKGINFO)
             grep -qx 'pkgname = craze' <<<"$pkginfo"
             grep -qx "arch = ${arch_name}" <<<"$pkginfo"
-            tar --zstd -tf "$pkg" | grep -qx 'usr/bin/craze'
+            files=$(tar --zstd -tf "$pkg")
+            grep -qx 'usr/bin/craze' <<<"$files"
           done
       - name: archive contents
         run: |
