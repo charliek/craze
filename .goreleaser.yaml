@@ -59,6 +59,19 @@ nfpms:
     bindir: /usr/local/bin
     ids:
       - craze
+  - id: craze-arch
+    package_name: craze
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: charliek
+    homepage: "https://github.com/charliek/craze"
+    maintainer: "Charlie Knudsen <charlie.knudsen@gmail.com>"
+    description: "Terminal UI for coding agents: cursor-agent, grok, or a built-in agent"
+    license: MIT
+    formats:
+      - archlinux
+    bindir: /usr/bin
+    ids:
+      - craze
 
 # `brews` is deprecated in favour of `homebrew_casks`, and GoReleaser will
 # warn about that on every run. That warning is expected: casks are
