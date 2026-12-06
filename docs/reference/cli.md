@@ -35,7 +35,7 @@ flags (not `--continue`); see [craze prompt](#craze-prompt).
 | `--workspace` | Existing workspace directory (default: current directory) |
 | `--model` | Model to start on: an ACP model id, or on `native` a model alias. Native resolves it against every model it knows — shipped or yours, connected or not, [deprecated](configuration.md#deprecated-models) or not — and a model whose provider has no key refuses to start, saying how to give it one. An alias may also be written `<provider id>/<alias>`, the provider id being the one `craze auth login` takes (`zai-coding-plan/glm-5.3` is `glm-5.3`), when the name alone matches no model. An alias craze has [retired](configuration.md#retired-models) is refused (kind `config`) with its replacement first (`native: <alias> was retired; use <replacement>`, and nothing after it); a stored session whose recorded `--model` was retired since is refused the same way when it reloads, and is never moved to the replacement: start a new session. It applies to this start only, and is never remembered as a default; a new native session takes the effort last picked for that model in a session's `/model`, when the model still offers it ([Model memory](configuration.md#model-memory-recentjson)) |
 | `--effort` | Effort to start at, where the model offers an effort setting: a level's id (`high`), the id in any case (`HIGH`), or its name (`extra high`) — tried in that order, and a step counts only when it matches exactly one level. Set after `--model`, so against that model's levels, and before the session takes any prompt. A value that matches no level, or more than one, or a model with no effort setting, leaves the model's own effort, with one line in the session's diagnostics (below). Applies to this start only — a `--continue` or `--resume` load included — and is never remembered. `craze new --wait` on `native` (with `--model`) and on `codex` is strict instead: a level the model does not list is refused with kind `config` ([model checks](#model-checks)) |
-| `--fast`, `--no-fast` | Start with the model's fast setting on, or off, where the model offers one (cursor's per-model `fast`). Neither leaves it as the model has it. Set as `--effort` is; a model without one is a line in the session's diagnostics (below). No native model has one: `craze new --wait` on the native provider [refuses `--fast`](#model-checks). On `claude` `--fast` is refused, exit 2 (`--fast cannot be used with provider claude: fast mode bills extra usage on a Claude plan`), by every command that takes it; `--no-fast` is accepted |
+| `--fast`, `--no-fast` | Start with the model's fast setting on, or off, where the model offers one (cursor's per-model `fast`, and on grok the unified build's per-model `fast`, which only fast-capable models advertise: composer-2.5, gpt-6.2-sol, claude-opus-5-5 and others). Neither leaves it as the model has it. With `--model`, it is matched against the model `--model` moves to, so `--provider grok --model gpt-6.2-sol --fast` starts with fast on even when grok's own default model has no fast setting. Set as `--effort` is; a model without one is a line in the session's diagnostics (below). No native model has one: `craze new --wait` on the native provider [refuses `--fast`](#model-checks). On `claude` `--fast` is refused, exit 2 (`--fast cannot be used with provider claude: fast mode bills extra usage on a Claude plan`), by every command that takes it; `--no-fast` is accepted |
 | `--agent-bin` | Path to the agent binary for this launch's own provider (or `CRAZE_AGENT_BIN`); a session of another provider uses its own. See [Agent binaries](configuration.md#agent-binaries) |
 | `--provider` | Provider: `cursor`, `grok`, `claude`, `antigravity` (ACP agents; claude is Claude Code on your Claude plan, [Claude sessions](#claude-sessions); antigravity is Google's `agy` on your Antigravity plan, [Antigravity sessions](#antigravity-sessions)), `codex` (OpenAI's `codex app-server`, [Codex sessions](#codex-sessions)), or `native` (runs inside craze). Empty is unset. Unknown id exits 2 |
 | `--force` | Run without interactive permission prompts (yolo): Cursor's `--force`, Grok's `--always-approve`, Antigravity's `agy acp --dangerously-skip-permissions` (without it, `agy acp`), and Codex's `approvalPolicy: "never"` (without it, `on-request` in `agent` mode). Default: on |
@@ -63,7 +63,11 @@ line in the session's diagnostics, and the session starts without it; one the ag
 answer within 15 s fails the start. Each one that is skipped or
 refused is also a `diag` line in the session's
 [journal](configuration.md#session-journal) (`effort_unmatched`,
-`fast_unmatched`, `start_setting_refused`).
+`fast_unmatched`, `start_setting_refused`). An `effort_unmatched` line's
+`reason` is `unoffered` (the model has no effort setting), `none` (no level
+matched) or `ambiguous` (more than one did); its `none` is that reason, never
+the effort level `none`, which `--effort none` asks for like any other level
+on a model that lists it (grok's GPT models do).
 
 The session's diagnostics (those lines, and a `--plugin-dir` one) go to the
 [host's log](configuration.md#host-logs) for the ordinary, detached `craze`, and
@@ -3377,9 +3381,16 @@ effort and permissions of that sub-agent.
 `--caller` overrides automatic maker detection. Normally Craze takes the
 union of CRAZE_SESSION_PROVIDER, CLAUDECODE=1, CURSOR_AGENT, ANTIGRAVITY_AGENT,
 and CODEX_THREAD_ID for roles. A known immediate caller skips its own provider
-unless `--allow-same-provider` is set. `--effort` overrides the target default.
-Unsupported effort levels are adjusted to the model's supported levels with
-a warning. `--allow-paid-fallback` admits eligible API-key and metered routes.
+unless `--allow-same-provider` is set. `--effort` overrides the target default;
+it is one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`,
+lowest first. When the route's model has a known effort catalog, an
+unsupported level is adjusted to it with a warning: the closest one at or
+below the request, stopping above `none`, else the first non-`none` level the
+model advertises (`none` itself only when it is all the model lists). An
+adjustment never lands on `none` unless `none` was requested. A route whose
+model has no known catalog (grok's, for one) is not adjusted: the level is
+matched when the session starts. `--allow-paid-fallback` admits eligible
+API-key and metered routes.
 
 `--json` returns a versioned document. Its `schema` is 1. The `caller` has
 `providers` and an optional `immediate` provider. The `kind` selects an
@@ -3387,7 +3398,17 @@ overview with `targets`, a panel with `seats`, or an individual selection with
 `routes`. Results name the `target`, `effort`, `capSeconds`, `status` and
 panel `mode` as applicable. Routes carry `provider`, `model`, `version`,
 `billing`, `provisional` and an optional `note`. The first eligible route
-wins. Inspect `warnings` for effort changes and `skipped` for each `reason`.
+wins. A route's `billing` is its declaration (metered when it declares
+none), which the offline probe can only mark as paid, never relax: an
+inferred `api_key` replaces a declared `subscription`, so the route needs
+`--allow-paid-fallback` (or `routing.allow_paid_fallback = true`), and nothing the probe sees turns a declared
+`api_key` or `metered` route into a subscription. A grok route is inferred
+`api_key` only when `XAI_API_KEY` (or `GROK_CODE_XAI_API_KEY`) is set **and**
+grok's home (`GROK_HOME`, else `~/.grok`; a relative `GROK_HOME` is read from
+the directory the agent runs in, `craze review`'s `-C` or else the working
+directory) is confirmed to hold no `auth.json`. A stored grok sign-in is what
+grok uses over the key, so with one, or when the home cannot be read, nothing
+is inferred and the route keeps the billing it declares. Inspect `warnings` for effort changes and `skipped` for each `reason`.
 
 | Reason | Meaning |
 | --- | --- |

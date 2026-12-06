@@ -925,7 +925,7 @@ Two other notes can appear when you paste:
 
 | Agent | Receives |
 |---|---|
-| Cursor, Grok | the visible message first, then one image block per chip in order, and, for a scaled image, a line `[Image #1 was downscaled from 3024×1964 to 2000×1299]`. An agent that says it does not take images gets `[Image #N: <path>]` text in place of each image block instead (the chip stays in the message text) (Grok is sent images regardless, since it takes them without saying so) |
+| Cursor, Grok | the visible message first, then one image block per chip in order, and, for a scaled image, a line `[Image #1 was downscaled from 3024×1964 to 2000×1299]`. An agent that says it does not take images gets `[Image #N: <path>]` text in place of each image block instead (the chip stays in the message text) (grok 1.0.x is sent images regardless, since it takes them without saying so; the unified grok build advertises image support) |
 | An agent that rejects the images | when it answers the prompt with an invalid-params error without having done anything with it, craze sends the message once more with each image as `[Image #N: <path>]` text. Updates about the session itself (its command list, mode, settings or title) do not count as doing something. After the agent has done anything for the turn, before its error or since, or you cancelled, the error is shown as it is |
 | Native | the same chips; how the image reaches the model depends on the model: see below |
 | An [interjection](#queued-messages) | always path text, `[Image #N: <path>]`, never image data |
@@ -1509,6 +1509,8 @@ nothing.
   never writes it: only a switch made inside a native session does.
   cursor and grok name their models only once a session has started, so
   craze lists **the catalog the last session of that provider installed** —
+  cursor's grok group first and the rest by name, grok's in the agent's own
+  order (as in [the model dialog](#model-dialog)) —
   every detached host records it in the [model catalog
   cache](configuration.md#model-catalog-cache) — titled with its age (`cursor
   models for new sessions · last seen 3h ago`), the agent's own `default`
@@ -1559,9 +1561,12 @@ listed once what you type is the start of its name and of no other command —
   each choice of model, since the start model follows the [model
   memory](configuration.md#model-memory-recentjson). On an ACP provider
   (cursor, grok), whose levels are known only once a session runs, it
-  offers every level: `default`, `minimal`, `low`, `medium`, `high`, `xhigh`
-  and `max` (and so does native for the moment between a choice of model and
-  its table being read).
+  offers every level: `default`, `none`, `minimal`, `low`, `medium`, `high`,
+  `xhigh`, `max` and `ultra` (and so does native for the moment between a choice of
+  model and its table being read). `none` is a level some models list (on
+  grok, the GPT models: `gpt-6-sol`, `gpt-5.5`, …) that runs them without
+  reasoning; on a model that does not list it the new session starts at its
+  own effort, as any level it does not offer does.
 - **`/fast`** offers `default`, `on` and `off`.
 
 `default` clears the setting: the model's own. Choosing works as it does for
@@ -2114,6 +2119,9 @@ does not advertise its own project skills over ACP, so the walk is their
 only path to the menu): Cursor walks `.cursor/skills`, `.agents/skills`,
 `.codex/skills`, `.claude/skills` under the workspace and `$HOME`, still
 skipping `.cursor/plugins`; Grok walks `.grok/skills` and `.agents/skills`.
+The unified grok build scans `.claude` and `.cursor` itself and advertises
+what it finds there over ACP, so those reach the menu through its catalog;
+craze's own walk for grok is still the two roots above.
 Under `$HOME`, top-level symlinked skill directories are followed safely (to
 read their direct `SKILL.md`) and deduplicated by file identity; workspace-level
 symlinks (and, on Cursor, symlink targets inside `.cursor/plugins`) are skipped.
@@ -2547,7 +2555,15 @@ the model itself advertises). The one exception is a `claude` session's
 Claude plan, and craze keeps it off ([The claude
 provider](configuration.md#what-craze-sets)).
 Composer-2.5 shows `fast` alone; claude-opus-5 shows `effort`, `fast`,
-`context` and `thinking`; grok shows `effort` alone, never `fast`.
+`context` and `thinking`. On grok the tabs follow the model the same way:
+grok's per-model `Speed` option (values `false`/`true`, advertised only by the
+models that have a fast tier) is the `fast` tab, and its `Reasoning Effort`
+the `effort` tab — gpt-6.2-sol shows `effort` and `fast`, composer-2.5 `fast`
+alone, gemini-4-neon `effort` alone. Turning `fast` on sends
+`session/set_config_option` with `configId` `fast` and value `true`, and the
+status row then reads `Name (effort · fast)` (`Name (fast)` on a model with
+no effort setting, such as composer-2.5); switching to a model without it
+drops the tab and the chip.
 
 **Which models, in what order.** The current model is always the first row,
 and the row the dialog opens on. A row is the model's name and nothing else —
@@ -2555,12 +2571,15 @@ no `current` or `recent` tag: the order says it. After the current model come,
 on native, the models you picked most recently in any native session's
 `/model`, newest first (the [model
 memory](configuration.md#model-memory-recentjson)); then any model whose id
-or name contains `grok`; then the rest, each group by name — except that the
+or name contains `grok`; then the rest, each group by name — on every provider
+but grok, whose list keeps the agent's own order after the current model (the
+unified grok build lists some fifty models from several makers in an order of
+its own, so nothing is regrouped or sorted) — except that the
 ChatGPT plan's models stay together in the account's own order, and
 Anthropic's together newest first, each block placed by its provider's name
 (so Anthropic's come first among the rest). An ACP provider
-(cursor, grok) has no model memory, so its list starts at the `grok`
-group.
+(cursor, grok) has no model memory, so cursor's list starts at the `grok`
+group and grok's, after the current model, at the agent's first.
 
 A native session lists only the models of providers that have a key — an
 exported variable or a stored one ([Keys](configuration.md#keys)) — never

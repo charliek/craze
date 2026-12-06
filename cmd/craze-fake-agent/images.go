@@ -15,8 +15,9 @@ import (
 // scripts that show what craze sent.
 //
 // Every script advertises agentCapabilities.promptCapabilities in the shape its
-// dialect's live agent does — cursor's image:true, grok 1.0.30's image:false —
-// so craze's choice between image blocks and path text runs against both.
+// dialect's live agent does — cursor's and the unified grok build's
+// image:true, grok 1.0.30's image:false (the grok-legacy variants) — so
+// craze's choice between image blocks and path text runs against both.
 // prompt-dump (cursor) and grok-prompt-dump (grok) echo each block they
 // received; reject-image refuses any prompt carrying an image block with
 // -32602, the fallback's trigger, and echoes the resend. CRAZE_FAKE_DUMP_PROMPTS
@@ -24,11 +25,14 @@ import (
 // drives a script whose reply does not show its blocks.
 
 // promptCapabilities is initialize's agentCapabilities.promptCapabilities for
-// script, as the live agents answer it (craze plan 033 discovery: cursor
-// 010/013 probes, grok 013 grok-load.log).
-func promptCapabilities(script string) map[string]any {
-	if grokScript(script) {
-		return map[string]any{"image": false, "audio": false, "embeddedContext": true}
+// the server's script, as the live agents answer it (craze plan 033 discovery:
+// cursor 010/013 probes, grok 013 grok-load.log; the unified grok build, plan
+// 060 probes).
+func (s *server) promptCapabilities() map[string]any {
+	if grokScript(s.script) {
+		// The unified build takes images; grok 1.0.x (a grok-legacy
+		// variant) said it did not.
+		return map[string]any{"image": s.grokUnified, "audio": false, "embeddedContext": true}
 	}
 	return map[string]any{"audio": false, "embeddedContext": false, "image": true}
 }

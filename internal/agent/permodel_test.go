@@ -586,7 +586,7 @@ func TestAResumeModelOverrideRefreshesTheCatalog(t *testing.T) {
 	}{
 		{"permodel", "composer-2.5", permodelFresh["composer-2.5"]},
 		{"permodel", "claude-opus-5", permodelFresh["claude-opus-5"]},
-		{"grok-load", "grok-4.6", ""},
+		{"grok-load", "kimi-k3", ""},
 	} {
 		t.Run(tc.script+"/"+tc.model, func(t *testing.T) {
 			s := newLoadSession(t, tc.script, func(o *Options) { o.Model = tc.model })

@@ -237,7 +237,7 @@ func TestGrokLoadResultGetsFallbackModes(t *testing.T) {
 	if snap.CurrentMode != "plan" {
 		t.Fatalf("current mode %q, want plan", snap.CurrentMode)
 	}
-	if snap.CurrentModel != "grok-4.6" || len(snap.Models) != 1 {
+	if snap.CurrentModel != "muse-spark-1.3" || len(snap.Models) != 4 {
 		t.Fatalf("models came from somewhere else: %q %+v", snap.CurrentModel, snap.Models)
 	}
 	// grok returns no configOptions on a load, so the chips are absent after a

@@ -270,18 +270,25 @@ func TestPromptDumpReceivesTheImageBlocks(t *testing.T) {
 	log.waitTexts(t, want)
 }
 
-// TestTheDialectFlagDecidesImagesAgainstImageFalse: grok-prompt-dump
+// TestTheDialectFlagDecidesImagesAgainstImageFalse: grok-legacy-prompt-dump
 // advertises image:false, as grok 1.0.30 does. grok sends the image
 // block regardless (imagesDespiteCapability, P5); a provider without the flag
-// sends the image as [Image #1: <path>] text in the block's place.
+// sends the image as [Image #1: <path>] text in the block's place. The
+// unified build (grok-prompt-dump) advertises image:true, so there the image
+// block goes even without the flag.
 func TestTheDialectFlagDecidesImagesAgainstImageFalse(t *testing.T) {
 	noFlag := GrokProvider()
 	noFlag.imagesDespiteCapability = false
 	for _, tc := range []struct {
-		name  string
-		p     Provider
-		image bool
-	}{{"grok", GrokProvider(), true}, {"image:false without the flag", noFlag, false}} {
+		name   string
+		script string
+		p      Provider
+		image  bool
+	}{
+		{"grok", "grok-legacy-prompt-dump", GrokProvider(), true},
+		{"image:false without the flag", "grok-legacy-prompt-dump", noFlag, false},
+		{"unified image:true without the flag", "grok-prompt-dump", noFlag, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			imageHome(t)
 			t.Setenv("XAI_API_KEY", "")
@@ -289,7 +296,7 @@ func TestTheDialectFlagDecidesImagesAgainstImageFalse(t *testing.T) {
 			dump := promptDumpFile(t)
 			ref, data := savedImage(t, 1, 24, 24)
 			p := tc.p
-			s := startScriptOpts(t, "grok-prompt-dump", Options{Force: true, Provider: &p})
+			s := startScriptOpts(t, tc.script, Options{Force: true, Provider: &p})
 			if _, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"what is [Image #1]?"); err != nil {
 				t.Fatal(err)
 			}

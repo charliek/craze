@@ -843,7 +843,7 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 			return true, err
 		}
 	}
-	if methodID, meta, ok := s.authMethod(initRes); ok {
+	if methodID, meta, ok := s.authMethod(initRes, cwd); ok {
 		if err := client.Authenticate(ctx, methodID, meta); err != nil {
 			return true, fmt.Errorf("%w (run `%s`)", err, s.provider().LoginHint())
 		}
@@ -1670,10 +1670,11 @@ func (s *session) pluginLookupLocked() map[string]pluginTarget {
 }
 
 // authMethod is the provider's pick against what initialize advertised: the
-// first of its preferred methods that is offered and, when it needs an env
-// key, backed by one. No advertised methods means no login.
-func (s *session) authMethod(initRes *acp.InitializeResult) (string, map[string]any, bool) {
-	return s.provider().authFor(initRes, s.childEnv())
+// first of its preferred methods, for an agent running in cwd, that is offered
+// and, when it needs an env key, backed by one. No advertised methods means no
+// login.
+func (s *session) authMethod(initRes *acp.InitializeResult, cwd string) (string, map[string]any, bool) {
+	return s.provider().authFor(initRes, s.childEnv(), cwd)
 }
 
 // childEnv is the lookup for what the spawned agent will see: Options.Env

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,9 +156,10 @@ func TestParseConfigOptions(t *testing.T) {
 	if len(opts[1].SelectValues) != 2 || opts[1].SelectValues[0].Value != "a" || opts[1].SelectValues[0].Name != "A" {
 		t.Fatalf("grouped should skip headers: %+v", opts[1].SelectValues)
 	}
-	// A boolean arrives as a two-value select, so the dialog's toggle rows do
-	// not need a second shape.
-	if opts[2].Type != "select" || opts[2].Current != "true" {
+	// A boolean arrives as a two-value select of no stated type, so the
+	// dialog's toggle rows do not need a second shape, and nothing reads it
+	// as one the agent typed "select".
+	if opts[2].Type != "" || opts[2].Current != "true" || !usableSelect(opts[2]) {
 		t.Fatalf("boolean %+v", opts[2])
 	}
 	off, on, ok := FastOnOff(&opts[2])
@@ -323,6 +325,47 @@ func TestOrderModels(t *testing.T) {
 	}
 	if modelIDs(OrderModels(fromCfg)) != "fast,grok,other" {
 		t.Fatalf("config fallback: %s", modelIDs(OrderModels(fromCfg)))
+	}
+}
+
+// TestOrderModelsKeepsGroksOwnOrder (plan 060 § B4): a grok session's list is
+// the current model, then any remembered ones by rank, then the rest in the
+// agent's own order — no grok bucket, no sort by name. Every other provider,
+// and the zero ProviderInfo, keeps the bucket sort: the same list on claude,
+// antigravity, codex, native, cursor and none is ordered exactly as before.
+func TestOrderModelsKeepsGroksOwnOrder(t *testing.T) {
+	models := []ModelInfo{
+		{ID: "default", Name: "Auto"},
+		{ID: "composer-2.5", Name: "Composer 2.5"},
+		{ID: "grok-4.7", Name: "Grok 4.7"},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"},
+		{ID: "muse-spark-1.3", Name: "Muse Spark 1.3"},
+		{ID: "kimi-k3", Name: "Kimi K3"},
+		{ID: "claude-opus-5-5", Name: "Claude Opus 5.5"},
+	}
+	snap := Snapshot{Provider: GrokProvider().Info(), CurrentModel: "kimi-k3", Models: models}
+	if got := modelIDs(OrderModels(snap)); got != "kimi-k3,default,composer-2.5,grok-4.7,gpt-6.2-sol,muse-spark-1.3,claude-opus-5-5" {
+		t.Fatalf("grok: the current model, then the agent's order: %s", got)
+	}
+	noCurrent := Snapshot{Provider: GrokProvider().Info(), Models: models}
+	if got := modelIDs(OrderModels(noCurrent)); got != "default,composer-2.5,grok-4.7,gpt-6.2-sol,muse-spark-1.3,kimi-k3,claude-opus-5-5" {
+		t.Fatalf("grok with no current model: the agent's order: %s", got)
+	}
+	ranked := slices.Clone(models)
+	ranked[5].Recent, ranked[1].Recent = 2, 1
+	recent := Snapshot{Provider: GrokProvider().Info(), CurrentModel: "default", Models: ranked}
+	if got := modelIDs(OrderModels(recent)); got != "default,composer-2.5,kimi-k3,grok-4.7,gpt-6.2-sol,muse-spark-1.3,claude-opus-5-5" {
+		t.Fatalf("grok: the remembered still come first: %s", got)
+	}
+	if models[0].ID != "default" || models[5].ID != "kimi-k3" {
+		t.Fatalf("OrderModels mutated its input: %+v", models)
+	}
+	const sorted = "kimi-k3,grok-4.7,default,claude-opus-5-5,composer-2.5,gpt-6.2-sol,muse-spark-1.3"
+	for _, info := range []ProviderInfo{{}, ClaudeProvider().Info(), AntigravityProvider().Info(), CodexProvider().Info(), CursorProvider().Info(), NativeProvider().Info()} {
+		other := Snapshot{Provider: info, CurrentModel: "kimi-k3", Models: models}
+		if got := modelIDs(OrderModels(other)); got != sorted {
+			t.Fatalf("provider %q: %s, want today's bucket sort %s", info.Name, got, sorted)
+		}
 	}
 }
 

@@ -912,27 +912,39 @@ func TestGrokLoginHint(t *testing.T) {
 	}
 }
 
+// TestGrokEnvKeyVsCachedTokenStart is the auth order against an older grok
+// build that advertises both xai.api_key and cached_token (grok-legacy): the
+// env key when the grok home holds no auth.json, cached_token without a key,
+// and cached_token over the key once auth.json exists (plan 060 § B2).
 func TestGrokEnvKeyVsCachedTokenStart(t *testing.T) {
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	for _, tc := range []struct {
-		name   string
-		key    string
-		wantID string
+		name     string
+		key      string
+		signedIn bool
+		wantID   string
 	}{
-		{"env-key", "test-key", acp.AuthXAIAPIKey},
-		{"cached-token", "", acp.AuthCachedToken},
+		{"env-key", "test-key", false, acp.AuthXAIAPIKey},
+		{"cached-token", "", false, acp.AuthCachedToken},
+		{"auth.json beats the env key", "test-key", true, acp.AuthCachedToken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XAI_API_KEY", tc.key)
+			grokHome := t.TempDir()
+			if tc.signedIn {
+				if err := os.WriteFile(filepath.Join(grokHome, "auth.json"), []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			dump := filepath.Join(t.TempDir(), "auth")
 			grok := GrokProvider()
 			s := newTestSession(t, Options{
 				Binary:    fakeAgentPath(t),
-				ExtraArgs: []string{"-script=grok-echo"},
+				ExtraArgs: []string{"-script=grok-legacy"},
 				Workspace: t.TempDir(),
 				Force:     true,
 				Provider:  &grok,
-				Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_AUTH="+dump, "XAI_API_KEY="+tc.key),
+				Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_AUTH="+dump, "XAI_API_KEY="+tc.key, "GROK_HOME="+grokHome),
 				Stderr:    io.Discard,
 			})
 			if err := s.Start(t.Context()); err != nil {

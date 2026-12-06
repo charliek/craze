@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +45,12 @@ const (
 	cursorImplementPrompt = "Implement the plan above."
 	// fastCategory is the config category cursor puts its fast toggle in.
 	fastCategory = "model_config"
+	// grokFastID is the id of the unified grok build's fast toggle, which it
+	// files under no category (isFastOption).
+	grokFastID = "fast"
+	// grokAuthFile is the file under the grok home that holds grok's stored
+	// sign-in, the token cached_token sends.
+	grokAuthFile = "auth.json"
 )
 
 // Provider is everything craze knows about the agent behind a session that is
@@ -75,7 +83,7 @@ type Provider struct {
 	// extraGlobalArgs go before the subcommand (grok: --no-auto-update).
 	extraGlobalArgs []string
 	// authMethods is the preference order intersected with initialize's
-	// advertised methods.
+	// advertised methods (authOrder may move cached_token first on grok).
 	authMethods  []authMethod
 	loginHint    string
 	capabilities Capabilities
@@ -86,7 +94,8 @@ type Provider struct {
 	// over ACP and expands them itself.
 	pluginScan PluginScan
 	// fallbackModes are injected when session/new advertises no modes
-	// (grok omits availableModes but accepts set_mode for these ids).
+	// (grok 1.0.x omits availableModes but accepts set_mode for these ids;
+	// the unified build advertises them).
 	fallbackModes []ModeInfo
 	// planUpdatesAreTodos maps ACP `plan` session updates onto the todo
 	// stream; cursor drives todos through cursor/update_todos instead.
@@ -94,7 +103,8 @@ type Provider struct {
 	// imagesDespiteCapability sends a prompt's images as image blocks even to
 	// an agent whose initialize says promptCapabilities.image is false (plan
 	// 033 P5, §3.4). grok 1.0.30 advertises false and its handler
-	// forwards image blocks all the same; without the flag, an agent that says
+	// forwards image blocks all the same (the unified build advertises true;
+	// the flag stays for the older builds); without the flag, an agent that says
 	// false gets each image as [Image #N: <path>] text instead. A refusal is
 	// still caught either way: a -32602 before the agent did anything is sent
 	// again with path text (live_images.go).
@@ -301,9 +311,11 @@ func GrokProvider() Provider {
 		forceAfter:      1,
 		forceArgs:       []string{"--always-approve"},
 		extraGlobalArgs: []string{"--no-auto-update"},
-		// The env key beats the daemon's own default (cached_token), as in
-		// t3code; grok.com / oidc are interactive browser logins and are
-		// never listed here.
+		// The order when the grok home holds no auth.json: the env key
+		// first, as in t3code, then cached_token. A stored sign-in moves
+		// cached_token first, as grok itself prefers it (authOrder).
+		// grok.com / oidc are interactive browser logins and are never
+		// listed here.
 		authMethods: []authMethod{
 			{id: acp.AuthXAIAPIKey, envKeys: []string{"XAI_API_KEY", "GROK_CODE_XAI_API_KEY"}, meta: grokHeadlessMeta()},
 			{id: acp.AuthCachedToken, meta: grokHeadlessMeta()},
@@ -311,7 +323,9 @@ func GrokProvider() Provider {
 		loginHint: "grok login",
 		resumable: true,
 		capabilities: Capabilities{
-			FastToggle:          false,
+			// The unified build's per-model `fast` (isFastOption): the chip
+			// shows while the model's catalog advertises it.
+			FastToggle:          true,
 			Effort:              true,
 			Modes:               true,
 			SubagentRows:        true,
@@ -328,8 +342,9 @@ func GrokProvider() Provider {
 		subagentToolNames: []string{"spawn_subagent"},
 		// Grok advertises its whole catalog, plugin skills included, over
 		// ACP; the walk only adds SKILL.md trees the daemon has not loaded.
-		// grok-build always scans both .grok and .agents (.claude/.cursor sit
-		// behind compat flags craze does not read), project before home.
+		// The unified build scans .claude and .cursor itself and advertises
+		// what it finds there over ACP, so craze's own fallback roots stay
+		// .grok and .agents, project before home.
 		skillScan: SkillScan{
 			RelRoots: []string{
 				filepath.Join(".grok", "skills"),
@@ -612,17 +627,17 @@ func (p Provider) AuthMethodIDs() []string {
 }
 
 // authFor picks the first usable auth method against what initialize
-// advertised; getenv is the child's environment, since the key has to be
-// there for the daemon to read. No advertised methods means no login, for
-// every provider.
-func (p Provider) authFor(initRes *acp.InitializeResult, getenv func(string) string) (id string, meta map[string]any, ok bool) {
+// advertised, in authOrder's order; getenv is the child's environment, since
+// the key has to be there for the daemon to read, and cwd the directory it
+// runs in. No advertised methods means no login, for every provider.
+func (p Provider) authFor(initRes *acp.InitializeResult, getenv func(string) string, cwd string) (id string, meta map[string]any, ok bool) {
 	if initRes == nil || len(initRes.AuthMethods) == 0 {
 		return "", nil, false
 	}
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	for _, a := range p.authMethods {
+	for _, a := range p.authOrder(getenv, cwd) {
 		if !a.usable(initRes, getenv) {
 			continue
 		}
@@ -635,6 +650,55 @@ func (p Provider) authFor(initRes *acp.InitializeResult, getenv func(string) str
 		return a.id, meta, true
 	}
 	return "", nil, false
+}
+
+// authOrder is p's auth preference for an agent that sees getenv and runs in
+// cwd: authMethods as listed, except on grok when its home holds a stored
+// sign-in (GrokSignedIn), where cached_token goes first — the order grok
+// itself keeps, where a stored session token takes precedence over the API
+// key. Without one the env key, when set, is tried first.
+func (p Provider) authOrder(getenv func(string) string, cwd string) []authMethod {
+	if p.name != grokName {
+		return p.authMethods
+	}
+	if present, _ := GrokSignedIn(getenv, cwd); !present {
+		return p.authMethods
+	}
+	out := make([]authMethod, 0, len(p.authMethods))
+	for _, a := range p.authMethods {
+		if a.id == acp.AuthCachedToken {
+			out = append(out, a)
+		}
+	}
+	for _, a := range p.authMethods {
+		if a.id != acp.AuthCachedToken {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// GrokSignedIn reads grok's stored sign-in off disk, for an agent that sees
+// getenv and runs in cwd: present is true when auth.json exists under the
+// grok home (GROK_HOME, else ~/.grok, as grokHome resolves it), and absent is
+// true only when a stat confirms there is none. Neither — no home to look in,
+// or a stat that failed otherwise — is not knowing.
+func GrokSignedIn(getenv func(string) string, cwd string) (present, absent bool) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	home := grokHome(getenv, cwd)
+	if home == "" {
+		return false, false
+	}
+	_, err := os.Stat(filepath.Join(home, grokAuthFile))
+	switch {
+	case err == nil:
+		return true, false
+	case errors.Is(err, fs.ErrNotExist):
+		return false, true
+	}
+	return false, false
 }
 
 // FallbackModes are the modes craze assumes when session/new advertises none.
@@ -706,13 +770,32 @@ func (p Provider) isEffortOption(opt ConfigOption) bool {
 // agyEffortID is agy's effort option's id.
 const agyEffortID = "thought_level"
 
-// isFastOption finds cursor's fast toggle, which is a model_config option
-// rather than a model option and is not an effort level.
+// isFastOption finds the fast toggle: cursor's (and claude's) model_config
+// option, which is not a model option and not an effort level, and — on grok
+// alone — the unified build's, which carries no category: the select with id
+// `fast` whose values are exactly `false` and `true`. It is grok's alone so
+// that no other provider's uncategorised `fast` reads as one; claude's
+// matching is the model_config rule, unchanged.
 func (p Provider) isFastOption(opt ConfigOption) bool {
-	if opt.Category != fastCategory {
+	if opt.Category == fastCategory {
+		return opt.ID == "fast" || strings.Contains(strings.ToLower(opt.Name), "fast")
+	}
+	return p.name == grokName && isGrokFastSelect(opt)
+}
+
+// isGrokFastSelect is the unified grok build's fast toggle as it advertises it
+// (`{"id":"fast","name":"Speed","type":"select","options":[false, true]}`):
+// id fast, no category, advertised as a select — Type "select", which
+// parseConfigOption leaves only on an option the agent typed so, never on a
+// boolean it flattened or an untyped one — and the values false and true,
+// each once and nothing else.
+func isGrokFastSelect(opt ConfigOption) bool {
+	if opt.ID != grokFastID || opt.Category != "" || opt.Type != "select" || len(opt.SelectValues) != 2 {
 		return false
 	}
-	return opt.ID == "fast" || strings.Contains(strings.ToLower(opt.Name), "fast")
+	vals := []string{opt.SelectValues[0].Value, opt.SelectValues[1].Value}
+	slices.Sort(vals)
+	return vals[0] == "false" && vals[1] == "true"
 }
 
 // Info is the value copy a Snapshot carries.

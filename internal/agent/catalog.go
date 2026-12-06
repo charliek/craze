@@ -229,17 +229,20 @@ func parseConfigOption(raw json.RawMessage) (ConfigOption, bool) {
 	switch typ {
 	case "select", "":
 		opt.SelectValues = parseSelectValues(parsed.Options)
-		opt.Type = "select"
 	case "boolean":
 		// A boolean is a two-value select wearing another hat, so it is
 		// flattened into one here and nothing downstream — the effort
 		// heuristics, the model dialog's toggle rows — has to know which shape
-		// the agent happened to advertise.
+		// the agent happened to advertise. Its type becomes the unstated one,
+		// which every select check takes as a select (usableSelect): only an
+		// option the agent itself typed "select" is Type "select", which is
+		// what a check that needs an advertised select reads (grok's fast,
+		// isGrokFastSelect).
 		opt.SelectValues = parseSelectValues(parsed.Options)
 		if len(opt.SelectValues) == 0 {
 			opt.SelectValues = []SelectValue{{Value: "false", Name: "Off"}, {Value: "true", Name: "On"}}
 		}
-		opt.Type = "select"
+		opt.Type = ""
 	}
 	return opt, true
 }
@@ -484,10 +487,19 @@ func sortModelBucket(ms []ModelInfo) {
 // — an ACP provider's never do — so an ACP picker's order is what it always
 // was. Nothing is labelled: the order, and the current model being the
 // pre-selected row, say it all (owner, Q4).
+//
+// A grok session's list (snap.Provider is grok's) keeps the agent's own order
+// instead (plan 060 § B4): the unified build lists some fifty models from
+// several makers in an order of its own, so after the current model and the
+// remembered ones nothing is bucketed or sorted. Every other provider, and the
+// zero ProviderInfo, keeps the order above.
 func OrderModels(snap Snapshot) []ModelInfo {
 	models := snapshotModels(snap)
 	if len(models) == 0 {
 		return nil
+	}
+	if snap.Provider.Name == grokName {
+		return orderAsListed(snap, models)
 	}
 	var cur, recent, grok, rest []ModelInfo
 	// A block's place in rest — after the models listed before it — and its
@@ -543,6 +555,31 @@ func OrderModels(snap Snapshot) []ModelInfo {
 	out = append(out, grok...)
 	out = append(out, rest...)
 	return out
+}
+
+// orderAsListed is OrderModels for a provider whose own order is kept: the
+// current model, then the remembered ones by rank as OrderModels ranks them,
+// then the rest exactly as the session listed them.
+func orderAsListed(snap Snapshot, models []ModelInfo) []ModelInfo {
+	var cur, recent, rest []ModelInfo
+	seenCurrent := false
+	for _, m := range models {
+		switch {
+		case !seenCurrent && snap.CurrentModel != "" && m.ID == snap.CurrentModel:
+			cur = append(cur, m)
+			seenCurrent = true
+		case m.Recent > 0:
+			recent = append(recent, m)
+		default:
+			rest = append(rest, m)
+		}
+	}
+	sortModelBucket(recent)
+	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Recent < recent[j].Recent })
+	out := make([]ModelInfo, 0, len(models))
+	out = append(out, cur...)
+	out = append(out, recent...)
+	return append(out, rest...)
 }
 
 func isEffortSelect(opt ConfigOption) bool {
@@ -607,7 +644,8 @@ func EffortOption(snap Snapshot) *ConfigOption {
 }
 
 // FastOption returns the advertised fast toggle — cursor's model_config
-// `fast` — or nil when the session offers none.
+// `fast`, or the unified grok build's uncategorised `fast` on a grok session
+// (Provider.isFastOption) — or nil when the session offers none.
 func FastOption(snap Snapshot) *ConfigOption {
 	p := snap.Provider.provider()
 	for _, c := range snap.Config {

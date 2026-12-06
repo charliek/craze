@@ -884,14 +884,14 @@ func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 	t.Run("a load with --mode and --model over it", func(t *testing.T) {
 		s := newLoadSession(t, "grok-load", func(o *Options) {
 			o.Mode = "plan"
-			o.Model = "grok-4.6"
+			o.Model = "kimi-k3"
 		})
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		_ = s.log.Flush(context.Background(), s.done)
 		evs := drainBuffered(s)
-		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "grok-4.6" {
+		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "kimi-k3" {
 			t.Fatalf("the post-load overrides folded to %q/%q", got.Mode, got.Model)
 		}
 		wantFoldMatchesSnapshot(t, evs, s.Snapshot())

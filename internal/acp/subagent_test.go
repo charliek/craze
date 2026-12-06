@@ -907,10 +907,11 @@ func TestGrokSubagentScriptsEndToEnd(t *testing.T) {
 			c.SetUpdateHandler(cap.addUpdate)
 			c.SetSubagentHandler(cap.addSubagent)
 			ctx := t.Context()
-			if _, err := c.Initialize(ctx); err != nil {
+			init, err := c.Initialize(ctx)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := c.Authenticate(ctx, AuthCursorLogin, nil); err != nil {
+			if err := c.Authenticate(ctx, advertisedAuth(init), nil); err != nil {
 				t.Fatal(err)
 			}
 			cwd := t.TempDir()

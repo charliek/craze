@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -67,7 +68,7 @@ func newResolveCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		res, ok, err := cfg.Resolve(req, offlineRouteProbe())
+		res, ok, err := cfg.Resolve(req, offlineRouteProbe(""))
 		if err != nil {
 			return usageKindf(errkind.Config, "craze resolve: %s", err)
 		}
@@ -98,7 +99,10 @@ func newResolveCmd() *cobra.Command {
 
 // offlineRouteProbe defers each local lookup until a matching route needs it.
 // Never probe a provider through an RPC, discovery call, or a host spawn.
-func offlineRouteProbe() routing.Probe {
+// workspace is the directory a route's agent would be launched in — craze
+// review's -C, else the working directory — which a relative GROK_HOME is
+// read from, as the launched grok reads it ("" is the working directory).
+func offlineRouteProbe(workspace string) routing.Probe {
 	in := hubAvailInputs(0)
 	native := sync.OnceValue(loadNativeProbe)
 	overage := sync.OnceValue(agent.ClaudeOverageHeld)
@@ -116,8 +120,15 @@ func offlineRouteProbe() routing.Probe {
 				return routing.Facts{Reason: routing.OverageHold}
 			}
 		case "grok":
+			// An env key bills the API only while grok has no stored sign-in
+			// to prefer over it: with auth.json present — or not known to be
+			// absent — nothing is inferred, and the route keeps its own class.
 			if os.Getenv("XAI_API_KEY") != "" || os.Getenv("GROK_CODE_XAI_API_KEY") != "" {
-				return routing.Facts{Billing: routing.APIKey}
+				if ws, ok := probeWorkspace(workspace); ok {
+					if _, absent := agent.GrokSignedIn(os.Getenv, ws); absent {
+						return routing.Facts{Billing: routing.APIKey}
+					}
+				}
 			}
 		case "cursor":
 			if os.Getenv("CURSOR_API_KEY") != "" {
@@ -137,6 +148,15 @@ func offlineRouteProbe() routing.Probe {
 		}
 		return routing.Facts{}
 	}
+}
+
+// probeWorkspace is workspace made absolute, as a session's start makes its
+// workspace absolute before spawning the agent there: "" is the working
+// directory. ok is false when it cannot be made absolute — a start would
+// fail there too — and the caller then infers nothing.
+func probeWorkspace(workspace string) (string, bool) {
+	abs, err := filepath.Abs(workspace)
+	return abs, err == nil
 }
 
 // Match the installed adapter's known base IDs and its legacy effort-suffixed

@@ -51,8 +51,15 @@ const (
 var (
 	versionToken = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 	nameToken    = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	efforts      = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+	// efforts are the levels a target or --effort may name, lowest first:
+	// ClampEffort walks down this order, stopping above effortNone, the unified
+	// grok build's (and the ChatGPT plan's) no-reasoning level.
+	efforts = []string{effortNone, "minimal", "low", "medium", "high", "xhigh", "max"}
 )
+
+// effortNone is no reasoning at all: chosen only when asked for, never as a
+// clamp of another level (ClampEffort).
+const effortNone = "none"
 
 type configError string
 

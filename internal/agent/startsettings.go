@@ -34,7 +34,10 @@ const (
 // Why effortValue found no value, as effort_unmatched's "reason".
 const (
 	effortUnoffered = "unoffered" // the session has no effort select
-	effortNone      = "none"      // no value matches
+	// effortNoMatch is the reason no value matches. Its journal spelling,
+	// "none", is a reason and never the effort level `none` (a value
+	// --effort none can match like any other).
+	effortNoMatch   = "none"
 	effortAmbiguous = "ambiguous" // more than one value matches
 )
 
@@ -43,7 +46,7 @@ const (
 // is want in any case, else the one whose name is — the first rule that
 // matches anything decides, and it must match exactly one value. why is ""
 // for a match and says otherwise why there is none (effortUnoffered,
-// effortNone, effortAmbiguous); an ambiguous rule never falls through to a
+// effortNoMatch, effortAmbiguous); an ambiguous rule never falls through to a
 // looser one.
 func effortValue(opt *ConfigOption, want string) (value, why string) {
 	if opt == nil {
@@ -70,7 +73,7 @@ func effortValue(opt *ConfigOption, want string) (value, why string) {
 			return "", effortAmbiguous
 		}
 	}
-	return "", effortNone
+	return "", effortNoMatch
 }
 
 // fastValue is the value --fast (on) or --no-fast (!on) sets on opt, the

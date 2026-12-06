@@ -80,7 +80,7 @@ func TestLiveAsideAnswersThroughTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Text != "btw: q1" || res.Usage != nil || res.Model != "Grok 4.6" || deltas != 0 {
+	if res.Text != "btw: q1" || res.Usage != nil || res.Model != "Muse Spark 1.3" || deltas != 0 {
 		t.Fatalf("result %+v, %d deltas", res, deltas)
 	}
 	res, err = s.Aside(t.Context(), AsideRequest{

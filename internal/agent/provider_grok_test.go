@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -33,7 +35,7 @@ func TestGrokProviderData(t *testing.T) {
 		t.Fatalf("login hint %q", p.LoginHint())
 	}
 	wantCaps := Capabilities{
-		FastToggle: false, SubagentRows: true, SubagentTranscript: true,
+		FastToggle: true, SubagentRows: true, SubagentTranscript: true,
 		Effort: true, Modes: true, Todos: true,
 		AskCards: true, PlanCards: true, ParameterizedPicker: true,
 		Interject: true,
@@ -141,8 +143,8 @@ func TestProviderInfoRoundTrip(t *testing.T) {
 	if !grok.Capabilities().SubagentTranscript {
 		t.Fatal("a grok snapshot must report SubagentTranscript true")
 	}
-	if grok.Capabilities().FastToggle {
-		t.Fatal("a grok snapshot must report FastToggle false")
+	if !grok.Capabilities().FastToggle {
+		t.Fatal("a grok snapshot must report FastToggle true")
 	}
 	if grok.Dialect() != acp.DialectGrok {
 		t.Fatalf("dialect %q", grok.Dialect())
@@ -154,38 +156,39 @@ func TestProviderInfoRoundTrip(t *testing.T) {
 }
 
 // TestGrokAuthMethodSelection pins the env-key preference over the daemon's
-// default cached_token.
+// default cached_token while the grok home holds no auth.json.
 func TestGrokAuthMethodSelection(t *testing.T) {
+	t.Setenv("GROK_HOME", t.TempDir())
 	grok := GrokProvider()
 	both := &acp.InitializeResult{AuthMethods: []acp.AuthMethod{{ID: acp.AuthCachedToken}, {ID: acp.AuthXAIAPIKey}}}
 	t.Setenv("XAI_API_KEY", "test-key")
-	if id, meta, ok := newSession(Options{Provider: &grok}).authMethod(both); !ok || id != acp.AuthXAIAPIKey {
+	if id, meta, ok := newSession(Options{Provider: &grok}).authMethod(both, ""); !ok || id != acp.AuthXAIAPIKey {
 		t.Fatalf("env key should win: %q %v %v", id, meta, ok)
 	} else if meta["headless"] != true {
 		t.Fatalf("grok auth carries headless meta: %v", meta)
 	}
 	t.Setenv("XAI_API_KEY", "")
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")
-	if id, _, ok := newSession(Options{Provider: &grok}).authMethod(both); !ok || id != acp.AuthCachedToken {
+	if id, _, ok := newSession(Options{Provider: &grok}).authMethod(both, ""); !ok || id != acp.AuthCachedToken {
 		t.Fatalf("without a key the cached token wins: %q %v", id, ok)
 	}
-	if _, _, ok := newSession(Options{Provider: &grok}).authMethod(&acp.InitializeResult{}); ok {
+	if _, _, ok := newSession(Options{Provider: &grok}).authMethod(&acp.InitializeResult{}, ""); ok {
 		t.Fatal("no advertised methods means no login")
 	}
 	if _, _, ok := newSession(Options{Provider: &grok}).authMethod(&acp.InitializeResult{
 		AuthMethods: []acp.AuthMethod{{ID: "grok.com"}},
-	}); ok {
+	}, ""); ok {
 		t.Fatal("interactive browser login is never picked")
 	}
 	if _, _, ok := newSession(Options{Provider: &grok}).authMethod(&acp.InitializeResult{
 		AuthMethods: []acp.AuthMethod{{ID: acp.AuthXAIAPIKey}},
-	}); ok {
+	}, ""); ok {
 		t.Fatal("advertised api_key without an env key is not usable")
 	}
 	cursor := CursorProvider()
 	if id, meta, ok := newSession(Options{Provider: &cursor}).authMethod(&acp.InitializeResult{
 		AuthMethods: []acp.AuthMethod{{ID: acp.AuthCursorLogin}},
-	}); !ok || id != acp.AuthCursorLogin || meta != nil {
+	}, ""); !ok || id != acp.AuthCursorLogin || meta != nil {
 		t.Fatalf("cursor passes cursor_login with nil meta: %q %v %v", id, meta, ok)
 	}
 }
@@ -195,15 +198,195 @@ func TestGrokAuthMethodSelection(t *testing.T) {
 // so a parent key the child cannot see must not pick xai.api_key, and a key
 // only the child has must.
 func TestGrokAuthReadsChildEnv(t *testing.T) {
+	t.Setenv("GROK_HOME", t.TempDir())
 	grok := GrokProvider()
 	both := &acp.InitializeResult{AuthMethods: []acp.AuthMethod{{ID: acp.AuthXAIAPIKey}, {ID: acp.AuthCachedToken}}}
 	t.Setenv("XAI_API_KEY", "parent-only")
-	if id, _, ok := newSession(Options{Provider: &grok, Env: []string{"PATH=/bin"}}).authMethod(both); !ok || id != acp.AuthCachedToken {
+	if id, _, ok := newSession(Options{Provider: &grok, Env: []string{"PATH=/bin", "GROK_HOME=" + os.Getenv("GROK_HOME")}}).authMethod(both, ""); !ok || id != acp.AuthCachedToken {
 		t.Fatalf("a key the child cannot see must not be used: %q %v", id, ok)
 	}
 	t.Setenv("XAI_API_KEY", "")
-	if id, _, ok := newSession(Options{Provider: &grok, Env: []string{"XAI_API_KEY=", "GROK_CODE_XAI_API_KEY=child"}}).authMethod(both); !ok || id != acp.AuthXAIAPIKey {
+	if id, _, ok := newSession(Options{Provider: &grok, Env: []string{"XAI_API_KEY=", "GROK_CODE_XAI_API_KEY=child", "GROK_HOME=" + os.Getenv("GROK_HOME")}}).authMethod(both, ""); !ok || id != acp.AuthXAIAPIKey {
 		t.Fatalf("a key only the child has must be used: %q %v", id, ok)
+	}
+}
+
+// TestGrokAuthOrderFollowsAuthJSON (plan 060 § B2): a stored sign-in — the
+// grok home's auth.json, the home resolved as grokHome resolves it — puts
+// cached_token first, over an env key; without one the env key leads. The
+// home is the child's: GROK_HOME (relative to the agent's directory), else
+// HOME/.grok. Every other provider keeps its listed order.
+func TestGrokAuthOrderFollowsAuthJSON(t *testing.T) {
+	grok := GrokProvider()
+	both := &acp.InitializeResult{AuthMethods: []acp.AuthMethod{{ID: acp.AuthXAIAPIKey}, {ID: acp.AuthCachedToken}}}
+	signedIn := t.TempDir()
+	writeAuthJSON(t, signedIn)
+	empty := t.TempDir()
+	home := t.TempDir()
+	writeAuthJSON(t, filepath.Join(home, ".grok"))
+	cwd := t.TempDir()
+	writeAuthJSON(t, filepath.Join(cwd, "rel-grok"))
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		cwd  string
+		want string
+	}{
+		{"auth.json beats the key", map[string]string{"GROK_HOME": signedIn, "XAI_API_KEY": "k"}, "", acp.AuthCachedToken},
+		{"no auth.json: the key", map[string]string{"GROK_HOME": empty, "XAI_API_KEY": "k"}, "", acp.AuthXAIAPIKey},
+		{"no auth.json, no key", map[string]string{"GROK_HOME": empty}, "", acp.AuthCachedToken},
+		{"HOME/.grok without GROK_HOME", map[string]string{"HOME": home, "XAI_API_KEY": "k"}, "", acp.AuthCachedToken},
+		{"a relative GROK_HOME is the agent's directory's", map[string]string{"GROK_HOME": "rel-grok", "HOME": empty, "XAI_API_KEY": "k"}, cwd, acp.AuthCachedToken},
+		{"a relative GROK_HOME elsewhere", map[string]string{"GROK_HOME": "rel-grok", "HOME": home, "XAI_API_KEY": "k"}, empty, acp.AuthXAIAPIKey},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getenv := func(k string) string { return tc.env[k] }
+			id, meta, ok := grok.authFor(both, getenv, tc.cwd)
+			if !ok || id != tc.want {
+				t.Fatalf("picked %q (%v), want %q", id, ok, tc.want)
+			}
+			if meta["headless"] != true {
+				t.Fatalf("meta %v", meta)
+			}
+		})
+	}
+	// The unified build advertises cached_token and grok.com alone.
+	unified := &acp.InitializeResult{AuthMethods: []acp.AuthMethod{{ID: acp.AuthCachedToken}, {ID: "grok.com"}}}
+	if id, _, ok := grok.authFor(unified, func(k string) string { return map[string]string{"GROK_HOME": empty, "XAI_API_KEY": "k"}[k] }, ""); !ok || id != acp.AuthCachedToken {
+		t.Fatalf("unified build: %q %v", id, ok)
+	}
+	// The order is grok's alone: a provider whose methods carry no
+	// cached_token is listed as it always was.
+	cursor := CursorProvider()
+	if got := cursor.authOrder(func(k string) string { return map[string]string{"GROK_HOME": signedIn}[k] }, ""); len(got) != 1 || got[0].id != acp.AuthCursorLogin {
+		t.Fatalf("cursor order %+v", got)
+	}
+}
+
+// TestGrokSignedIn: present, absent, and not knowing (no home to look in).
+func TestGrokSignedIn(t *testing.T) {
+	signedIn := t.TempDir()
+	writeAuthJSON(t, signedIn)
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if present, absent := GrokSignedIn(env(map[string]string{"GROK_HOME": signedIn}), ""); !present || absent {
+		t.Fatalf("with auth.json: present %v absent %v", present, absent)
+	}
+	if present, absent := GrokSignedIn(env(map[string]string{"GROK_HOME": t.TempDir()}), ""); present || !absent {
+		t.Fatalf("without auth.json: present %v absent %v", present, absent)
+	}
+	// A home that is a file: the stat fails with ENOTDIR, which confirms
+	// nothing either way.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if present, absent := GrokSignedIn(env(map[string]string{"GROK_HOME": file}), ""); present || absent {
+		t.Fatalf("an unreadable home: present %v absent %v", present, absent)
+	}
+}
+
+func writeAuthJSON(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestGrokFastOption (plan 060 § B1): on grok, the unified build's fast —
+// id fast, no category, a select whose values are exactly false and true — is
+// the fast toggle; nothing close to it is, and no other provider reads it as
+// one. The model_config rule is unchanged for every provider, claude's
+// refusal included.
+func TestGrokFastOption(t *testing.T) {
+	grokFast := ConfigOption{ID: "fast", Name: "Speed", Type: "select", Current: "false",
+		SelectValues: []SelectValue{{Value: "false", Name: "Standard"}, {Value: "true", Name: "Fast"}}}
+	with := func(f func(*ConfigOption)) ConfigOption {
+		o := grokFast
+		o.SelectValues = slices.Clone(grokFast.SelectValues)
+		f(&o)
+		return o
+	}
+	grok, claude, cursor := GrokProvider(), ClaudeProvider(), CursorProvider()
+	if !grok.isFastOption(grokFast) {
+		t.Fatal("grok's uncategorised fast is its fast toggle")
+	}
+	if !grok.isFastOption(with(func(o *ConfigOption) { o.SelectValues[0], o.SelectValues[1] = o.SelectValues[1], o.SelectValues[0] })) {
+		t.Fatal("the values' order is no evidence")
+	}
+	for name, opt := range map[string]ConfigOption{
+		"another id":     with(func(o *ConfigOption) { o.ID = "speed" }),
+		"a category":     with(func(o *ConfigOption) { o.Category = "thought_level" }),
+		"no type":        with(func(o *ConfigOption) { o.Type = "" }),
+		"a boolean":      with(func(o *ConfigOption) { o.Type = "boolean" }),
+		"other values":   with(func(o *ConfigOption) { o.SelectValues[1].Value = "on" }),
+		"a third value":  with(func(o *ConfigOption) { o.SelectValues = append(o.SelectValues, SelectValue{Value: "turbo"}) }),
+		"one value":      with(func(o *ConfigOption) { o.SelectValues = o.SelectValues[:1] }),
+		"false twice":    with(func(o *ConfigOption) { o.SelectValues[1].Value = "false" }),
+		"capitalised id": with(func(o *ConfigOption) { o.ID = "Fast" }),
+	} {
+		if grok.isFastOption(opt) {
+			t.Errorf("%s: grok read %+v as its fast toggle", name, opt)
+		}
+	}
+	for _, p := range []Provider{claude, cursor, AntigravityProvider(), CodexProvider(), NativeProvider()} {
+		if p.isFastOption(grokFast) {
+			t.Errorf("%s read grok's uncategorised fast as a fast toggle", p.Name())
+		}
+	}
+	modelConfig := ConfigOption{ID: "fast", Name: "Fast", Category: "model_config", Type: "select",
+		SelectValues: []SelectValue{{Value: "false"}, {Value: "true"}}}
+	for _, p := range []Provider{grok, claude, cursor} {
+		if !p.isFastOption(modelConfig) {
+			t.Errorf("%s: the model_config fast is still a fast toggle", p.Name())
+		}
+	}
+	// claude's refusal still reads its own model_config fast, and only that.
+	if !claude.Info().ConfigHidden(modelConfig) || claude.Info().ConfigHidden(grokFast) {
+		t.Fatal("claude's fast refusal moved")
+	}
+	snap := Snapshot{Provider: grok.Info(), Config: []ConfigOption{grokFast}}
+	if got := FastOption(snap); got == nil || got.ID != "fast" {
+		t.Fatalf("FastOption on a grok snapshot: %+v", got)
+	}
+	if got := FastOption(Snapshot{Config: []ConfigOption{grokFast}}); got != nil {
+		t.Fatalf("FastOption on a zero provider: %+v", got)
+	}
+	if off, on, ok := FastOnOff(&grokFast); !ok || off != "false" || on != "true" {
+		t.Fatalf("FastOnOff %q %q %v", off, on, ok)
+	}
+}
+
+// TestGrokFastOptionFromTheWire (review C1 #1): what grok's fast is read off
+// is the option as parsed from the agent's JSON. Only a select the agent
+// typed "select", with its own false and true values, is the toggle: an
+// uncategorised `fast` advertised as a boolean — whose values
+// parseConfigOption synthesizes — or with no type at all is not.
+func TestGrokFastOptionFromTheWire(t *testing.T) {
+	grok := GrokProvider().Info()
+	for _, tc := range []struct {
+		name, wire string
+		want       bool
+	}{
+		{"the unified build's select", `[{"id":"fast","name":"Speed","type":"select","currentValue":"false","options":[{"value":"false","name":"Standard"},{"value":"true","name":"Fast"}]}]`, true},
+		{"a boolean", `[{"id":"fast","name":"Speed","type":"boolean","currentValue":false}]`, false},
+		{"a boolean with options", `[{"id":"fast","name":"Speed","type":"boolean","currentValue":"false","options":[{"value":"false","name":"Standard"},{"value":"true","name":"Fast"}]}]`, false},
+		{"no type", `[{"id":"fast","name":"Speed","currentValue":"false","options":[{"value":"false","name":"Standard"},{"value":"true","name":"Fast"}]}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseReplyConfigOptions(json.RawMessage(tc.wire))
+			if err != nil || len(opts) != 1 {
+				t.Fatalf("parsed %+v, %v", opts, err)
+			}
+			if got := FastOption(Snapshot{Provider: grok, Config: opts}) != nil; got != tc.want {
+				t.Fatalf("fast toggle %v, want %v: %+v", got, tc.want, opts[0])
+			}
+			if got := FastOption(Snapshot{Provider: grok, Config: parseConfigOptions(json.RawMessage(tc.wire))}) != nil; got != tc.want {
+				t.Fatalf("over the push path: fast toggle %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

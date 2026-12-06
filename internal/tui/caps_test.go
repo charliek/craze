@@ -28,7 +28,11 @@ func (b *capsOverrideBackend) Info() backend.SessionInfo {
 	return info
 }
 
-func TestGrokHidesFastKeepsSubagentRows(t *testing.T) {
+// TestGrokShowsFastKeepsSubagentRows: grok has the fast bit since the unified
+// build's per-model fast (plan 060 § B1), so an advertised fast that is on is
+// on its chip, as cursor's is; a provider without the bit (antigravity) still
+// hides it. Sub-agent rows stay on both.
+func TestGrokShowsFastKeepsSubagentRows(t *testing.T) {
 	m := sized(t)
 	for i, c := range m.snap.Config {
 		if c.ID == "fast" {
@@ -49,8 +53,8 @@ func TestGrokHidesFastKeepsSubagentRows(t *testing.T) {
 	// own provider must change too, not only the mirror's.
 	stubOf(t, m).SetProvider(agent.GrokProvider())
 	m.snap.Provider = agent.GrokProvider().Info()
-	if strings.Contains(m.modelLabel(), "fast") {
-		t.Fatalf("grok must hide fast, got %q", m.modelLabel())
+	if !strings.Contains(m.modelLabel(), "fast") {
+		t.Fatalf("grok must show fast, got %q", m.modelLabel())
 	}
 	if !strings.Contains(m.modelLabel(), "medium") {
 		t.Fatalf("grok should still show effort, got %q", m.modelLabel())
@@ -60,6 +64,11 @@ func TestGrokHidesFastKeepsSubagentRows(t *testing.T) {
 	}
 	if m.agentCount() == "" {
 		t.Fatal("grok agent count should be set")
+	}
+	stubOf(t, m).SetProvider(agent.AntigravityProvider())
+	m.snap.Provider = agent.AntigravityProvider().Info()
+	if strings.Contains(m.modelLabel(), "fast") {
+		t.Fatalf("a provider without the bit must hide fast, got %q", m.modelLabel())
 	}
 }
 

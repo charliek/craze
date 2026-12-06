@@ -214,17 +214,19 @@ func TestModelDialogTabsComeFromTheCatalog(t *testing.T) {
 }
 
 // TestAnAdvertisedTabIsShownWhateverTheCapabilityBit is the rule written down
-// in catalogTabs (plan 025 design 4, CodeRabbit 11): grok's provider has no
-// FastToggle, and a fast option its catalog advertises is still a tab the
+// in catalogTabs (plan 025 design 4, CodeRabbit 11): antigravity's provider has
+// no FastToggle, and a fast option its catalog advertises is still a tab the
 // dialog draws and applies — while the chip, which the bit does gate, still
-// says nothing about it.
+// says nothing about it. (grok, which this pinned before, has the bit since
+// the unified build's per-model fast, plan 060 § B1:
+// TestGrokFastFollowsTheModel.)
 func TestAnAdvertisedTabIsShownWhateverTheCapabilityBit(t *testing.T) {
 	m := sized(t)
 	stub := stubOf(t, m)
-	stub.SetProvider(agent.GrokProvider())
+	stub.SetProvider(agent.AntigravityProvider())
 	m.recompute()
 	if m.caps().FastToggle {
-		t.Fatal("grok's provider has no fast toggle")
+		t.Fatal("antigravity's provider has no fast toggle")
 	}
 	m = openDialog(t, m)
 	view := plainView(m)

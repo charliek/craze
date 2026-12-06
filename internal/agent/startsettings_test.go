@@ -52,7 +52,7 @@ func TestEffortValueMatchRules(t *testing.T) {
 		{"Turbo", "Turbo", ""},
 		{"TURBO", "", effortAmbiguous},
 		{"same", "", effortAmbiguous},
-		{"ultra", "", effortNone},
+		{"ultra", "", effortNoMatch},
 	} {
 		value, why := effortValue(opt, tc.want)
 		if value != tc.value || why != tc.why {
@@ -229,7 +229,7 @@ func TestStartEffortMatchesTheSessionsValues(t *testing.T) {
 				}
 				return
 			}
-			if len(notes) != 1 || notes[0]["effort"] != "ultra" || notes[0]["reason"] != effortNone || notes[0]["option"] != "effort" {
+			if len(notes) != 1 || notes[0]["effort"] != "ultra" || notes[0]["reason"] != effortNoMatch || notes[0]["option"] != "effort" {
 				t.Fatalf("the effort_unmatched notes: %v", notes)
 			}
 			if !strings.Contains(diag.String(), `craze: --effort "ultra" matches none of this session's efforts (low, medium, high)`) {

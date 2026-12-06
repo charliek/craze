@@ -95,7 +95,7 @@ func (s *server) handleLoad(msg *acp.Message) {
 	case "grok-load":
 		s.grokReplay(sid)
 		// grok's load result: models alone — no modes, no configOptions.
-		s.reply(msg.ID, map[string]any{"models": grokModels()})
+		s.reply(msg.ID, map[string]any{"models": s.grokModels(sid, true)})
 	case "load-settings":
 		// A replay that changes settings, and a result that contradicts every
 		// one of them: the mode goes back to `agent`, the model to `default`,

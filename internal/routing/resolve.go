@@ -278,16 +278,22 @@ func choose(id string, t Target, r Route, req Request, configPaid bool, probe Pr
 	return c, ""
 }
 
-// ClampEffort chooses the closest supported effort at or below the request.
-// A nil catalog leaves a preference provisional until the provider starts.
+// ClampEffort chooses the closest supported effort at or below the request,
+// never none unless none itself was asked for: the walk down stops above it,
+// and with nothing there the choice is the first level the model advertises
+// that is not none (the first level at all when none is all it lists). A nil
+// catalog leaves a preference provisional until the provider starts.
 func ClampEffort(want string, levels []string) string {
 	if want == "" || levels == nil || slices.Contains(levels, want) {
 		return want
 	}
-	for i := slices.Index(efforts, want); i >= 0; i-- {
+	for i := slices.Index(efforts, want); i > slices.Index(efforts, effortNone); i-- {
 		if slices.Contains(levels, efforts[i]) {
 			return efforts[i]
 		}
+	}
+	if i := slices.IndexFunc(levels, func(l string) bool { return l != effortNone }); i >= 0 {
+		return levels[i]
 	}
 	if len(levels) > 0 {
 		return levels[0]

@@ -368,6 +368,36 @@ func TestModelListsTheCachedCatalog(t *testing.T) {
 	}
 }
 
+// TestGrokModelListKeepsTheAgentsOrder (plan 060 § B4, B-5): the session
+// list's /model on grok lists the cached catalog in the agent's own order —
+// no grok group first, no sort by name — because the provider rides into
+// OrderModels; the same catalog on cursor is still sorted, grok's group
+// first (the negative control, and the order pinned unchanged).
+func TestGrokModelListKeepsTheAgentsOrder(t *testing.T) {
+	catalog := ModelCatalog{
+		Models: []agent.ModelInfo{
+			{ID: "composer-2.5", Name: "Composer 2.5"},
+			{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"},
+			{ID: "muse-spark-1.3", Name: "Muse Spark 1.3"},
+			{ID: "kimi-k3", Name: "Kimi K3"},
+			{ID: "grok-4.7", Name: "Grok 4.7"},
+		},
+		ObservedAt: sessNow.Add(-time.Hour),
+	}
+	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": catalog, "grok": catalog})
+	m = modelsLoaded(t, m, "/model ")
+	if got, want := cmdItems(m), []string{"default", "Grok 4.7", "Composer 2.5", "GPT-6.2 Sol", "Kimi K3", "Muse Spark 1.3"}; !slices.Equal(got, want) {
+		t.Fatalf("cursor's /model lists %v, want %v", got, want)
+	}
+	m = clearInput(t, m)
+	m, _ = typeList(t, m, "/provider grok")
+	m, _ = press(m, enter())
+	m = modelsLoaded(t, m, "/model ")
+	if got, want := cmdItems(m), []string{"default", "Composer 2.5", "GPT-6.2 Sol", "Muse Spark 1.3", "Kimi K3", "Grok 4.7"}; !slices.Equal(got, want) {
+		t.Fatalf("grok's /model lists %v, want the agent's order %v", got, want)
+	}
+}
+
 // TestTheAgentsOwnDefaultIsNotACatalogModel (C15r, sol r31-c16 1): a cached
 // catalog with a model whose id is `default` — the fake agent's has one — is
 // listed as that model, and the agent's own default is still offered beside
@@ -793,7 +823,7 @@ func TestEffortAndFastAreRevealedByPrefix(t *testing.T) {
 	// On an ACP provider (cursor, here) every level craze's providers name
 	// (plan 047 D5).
 	mm, _ = typeList(t, m, "/effort ")
-	if got := cmdItems(mm); !slices.Equal(got, []string{"default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}) {
+	if got := cmdItems(mm); !slices.Equal(got, []string{"default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}) {
 		t.Fatalf("/effort lists %v", got)
 	}
 	if it := cmdItem(t, mm, "default"); it.Note != sessCurrentNote || it.Detail != sessSettingDetail {
@@ -807,7 +837,7 @@ func TestEffortAndFastAreRevealedByPrefix(t *testing.T) {
 		t.Fatalf("/effort x lists %v", got)
 	}
 	mm, _ = typeList(t, m, "/effort huge")
-	if p := mm.sessList.in.cmd; len(p.ans.Items) != 0 || !p.ans.NoteErr || p.ans.Note != "no effort huge: one of default, minimal, low, medium, high, xhigh, max, ultra" {
+	if p := mm.sessList.in.cmd; len(p.ans.Items) != 0 || !p.ans.NoteErr || p.ans.Note != "no effort huge: one of default, none, minimal, low, medium, high, xhigh, max, ultra" {
 		t.Fatalf("/effort huge: %+v", p.ans)
 	}
 }
@@ -896,10 +926,16 @@ func TestChoosingEffortAndFast(t *testing.T) {
 	if s := spec(m); s.Effort != "xhigh" {
 		t.Fatalf("after /effort XHigh: %+v", s)
 	}
+	// none, the unified grok build's no-reasoning level (plan 060 § B3).
+	m = typed(m, "/effort none")
+	if s := spec(m); s.Effort != "none" {
+		t.Fatalf("after /effort none: %+v", s)
+	}
+	m = typed(m, "/effort XHigh")
 
 	for _, tc := range []struct{ line, note string }{
-		{"/effort huge", "no effort huge: one of default, minimal, low, medium, high, xhigh, max, ultra"},
-		{"/effort ", "/effort needs a value: default, minimal, low, medium, high, xhigh, max, ultra"},
+		{"/effort huge", "no effort huge: one of default, none, minimal, low, medium, high, xhigh, max, ultra"},
+		{"/effort ", "/effort needs a value: default, none, minimal, low, medium, high, xhigh, max, ultra"},
 		{"/fast maybe", "no fast maybe: one of default, on, off"},
 		{"/fast ", "/fast needs a value: default, on, off"},
 	} {

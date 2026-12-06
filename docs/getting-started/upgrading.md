@@ -1,6 +1,7 @@
 # Upgrading
 
-Nine sections: [since v0.6.0](#since-v060), unreleased;
+Ten sections: [since v0.6.1](#since-v061), unreleased;
+[since v0.6.0](#since-v060), v0.6.1's;
 [since v0.5.0](#since-v050), v0.6.0's;
 [since v0.4.1](#since-v041), v0.5.0's;
 [since v0.4.0](#since-v040), v0.4.1's;
@@ -41,6 +42,54 @@ hub from before titles) now ends its refusal with the same way out: `this hub
 (craze <v>) cannot …; it exits once no session runs and no client is
 connected, or stop it now with kill <pid> (no session ends)`, where it used to
 end `it exits when idle`.
+
+## Since v0.6.1
+
+### grok on the unified build
+
+Cursor's installer now switches `cursor-agent`, `agent` and `grok` to one
+binary, the unified grok build (`grok --version` ends `[unified]`), which signs
+in through cursor.com and lists every model Cursor did beside grok's own. The
+grok provider now drives that build's controls:
+
+- **Fast mode.** grok has the fast toggle now. The unified build advertises a
+  per-model `fast` option (named `Speed`, values `false`/`true`) only while a
+  fast-capable model is selected — composer-2.5, gpt-6.2-sol, claude-opus-5-5
+  and others; gemini-4-neon, kimi-k3 and the muse models have none. While it is
+  there, the [model dialog](../reference/tui.md#model-dialog) shows a `fast`
+  tab, the status row shows `fast` when it is on, and the session list's
+  `/fast` and `craze --fast`/`--no-fast` set it at start. `--fast` is matched
+  against the model `--model` moves to, so `craze new --provider grok --model
+  gpt-6.2-sol --fast` starts with fast on even when grok's own default model
+  has no fast setting; `--fast` on a model without one is skipped with the
+  usual diagnostic. Before, grok never showed or set fast.
+- **Effort `none`.** The session list's `/effort` offers `none` (after
+  `default`), and routing's target `effort` and `craze resolve --effort` take
+  `none` and `minimal`. `none` runs a model that lists it (grok's GPT models:
+  gpt-6-sol, gpt-5.5, …) without reasoning. The journal's `effort_unmatched`
+  `reason` keeps spelling "no level matched" as `none`: that is the reason, not
+  the effort. Routing never adjusts another level down to `none`: a requested
+  effort the model lacks goes to the closest level at or below it above
+  `none`, else the model's first non-`none` level.
+- **Model order.** grok's model list — the model dialog and the session list's
+  `/model` — keeps the agent's own order after the current model, instead of
+  putting grok-named models first and sorting the rest by name. Every other
+  provider's order is unchanged.
+- **Sign-in order.** When grok's home (`GROK_HOME`, else `~/.grok`) holds
+  `auth.json`, craze authenticates with `cached_token` first, as grok itself
+  prefers a stored sign-in; without one (or when craze cannot check), `XAI_API_KEY` (or
+  `GROK_CODE_XAI_API_KEY`) still goes first where the build offers
+  `xai.api_key` (grok 1.0.x; the unified build offers only `cached_token` and
+  an interactive cursor.com sign-in craze never picks).
+  Before, an exported key always went first.
+- **Billing.** `craze resolve` (and `craze review`'s routing) infers `api_key`
+  for a grok route only when a key is exported **and** grok's home is confirmed
+  to hold no `auth.json` (a relative `GROK_HOME` is read from `craze review
+  -C`'s workspace). With a stored sign-in, or a home it cannot read, it
+  infers nothing and the route keeps the billing it declares. The inference
+  only marks a route as paid: it can replace a declared `subscription`, never
+  relax a declared `api_key`. Before, any exported key made every grok route
+  `api_key`.
 
 ## Since v0.6.0
 

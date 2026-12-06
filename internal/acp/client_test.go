@@ -89,16 +89,27 @@ func spawnScript(t *testing.T, script string) *Client {
 func handshake(t *testing.T, c *Client) {
 	t.Helper()
 	ctx := t.Context()
-	if _, err := c.Initialize(ctx); err != nil {
+	init, err := c.Initialize(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Authenticate(ctx, AuthCursorLogin, nil); err != nil {
+	if err := c.Authenticate(ctx, advertisedAuth(init), nil); err != nil {
 		t.Fatal(err)
 	}
 	cwd := t.TempDir()
 	if _, err := c.NewSession(ctx, cwd, SessionParams{}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// advertisedAuth is the first sign-in method initialize advertised — what a
+// fake script authenticates with, since the unified grok scripts refuse a
+// method they did not advertise — and cursor_login when none was.
+func advertisedAuth(init *InitializeResult) string {
+	if init != nil && len(init.AuthMethods) > 0 {
+		return init.AuthMethods[0].ID
+	}
+	return AuthCursorLogin
 }
 
 type updateLog struct {
@@ -1401,7 +1412,12 @@ func TestLoadSessionGrokScript(t *testing.T) {
 	if !init.LoadSession() {
 		t.Fatal("grok-load must advertise loadSession")
 	}
-	if err := c.Authenticate(t.Context(), AuthXAIAPIKey, nil); err != nil {
+	// The unified build advertises cached_token, not xai.api_key, and
+	// refuses a method it did not advertise.
+	if err := c.Authenticate(t.Context(), AuthXAIAPIKey, nil); err == nil {
+		t.Fatal("grok-load took xai.api_key, which it does not advertise")
+	}
+	if err := c.Authenticate(t.Context(), AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	res, err := c.LoadSession(t.Context(), "s-restored", t.TempDir(), SessionParams{})
@@ -1460,7 +1476,7 @@ func TestLoadScriptsRefuseSessionNew(t *testing.T) {
 			}
 			method := AuthCursorLogin
 			if strings.HasPrefix(script, "grok-") {
-				method = AuthXAIAPIKey
+				method = AuthCachedToken
 			}
 			if err := c.Authenticate(t.Context(), method, nil); err != nil {
 				t.Fatal(err)

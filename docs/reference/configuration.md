@@ -3177,7 +3177,7 @@ same turn is waited on again, and craze does not read them back.
 | `CRAZE_HUB_IDLE` | How long [the hub](cli.md#the-hub) waits, with no client and no live host, before it exits: a Go duration (`"30s"`, `"5m"`). Default 60 seconds; a value that is not a positive duration gives the default. Mostly of use in tests |
 | `CRAZE_RUNTIME_DIR` | Overrides [the control socket's](#the-control-socket) runtime base (default: `$XDG_RUNTIME_DIR/craze`, then `/run/user/<uid>/craze` on Linux, then `/tmp/craze-<uid>`): an absolute path, short enough to leave room for `<ns>/<hostId>.sock` under `sun_path`'s limit. Set it, in the environment of every craze command, on a machine people also log in to, so a logout (which removes `/run/user/<uid>`) doesn't stop running hosts, though under `KillUserProcesses=yes` logind still kills a host started from the login session ([a waiter run detached](cli.md#a-waiter-run-detached)); tests use it too. See [Protocol reference](protocol.md#reaching-a-host) |
 | `ANTHROPIC_API_KEY`, `FIREWORKS_API_KEY`, `META_API_KEY`, `OPENROUTER_API_KEY`, `ZHIPU_API_KEY` / `ZAI_API_KEY` | API keys for the native provider's [shipped providers](#the-shipped-catalog), tried before any inline `api_key`; a value under 8 bytes is skipped with a warning |
-| `XAI_API_KEY` | Grok API key; used when initialize advertises `xai.api_key` |
+| `XAI_API_KEY` | Grok API key; preferred when initialize advertises `xai.api_key` (grok 1.0.x does; the unified build offers only `cached_token` and an interactive sign-in craze never picks) and grok's home (`GROK_HOME`, else `~/.grok`, a relative one read from the session's workspace) has no `auth.json`, or one craze cannot check. With a stored sign-in there, craze authenticates with `cached_token` first, as grok itself prefers it, and the key is tried only if that is not offered. Routing's billing inference is stricter: it infers `api_key` for a grok route only when the `auth.json` is confirmed absent; a route that declares `api_key` keeps it regardless ([craze resolve](cli.md#craze-resolve)) |
 | `GROK_CODE_XAI_API_KEY` | Legacy alias for `XAI_API_KEY` |
 | `HERDR_ENV`, `HERDR_SOCKET_PATH`, `HERDR_PANE_ID` | Read, never set. `HERDR_ENV=1` with the other two set means craze is in a herdr pane and reports [host status](#host-status) to it; `HERDR_ENV` is then removed from the agent's environment |
 | `ROOST_SOCKET`, `ROOST_TAB_ID` | Read, never set. `ROOST_SOCKET` set with a positive integer `ROOST_TAB_ID` means craze is in a roost tab and reports [host status](#host-status) to it |
@@ -3191,8 +3191,10 @@ provider only) and `[agents]` names one, Cursor looks for
 
 `craze resolve` reads `routing`, `targets` and `roles` from config.toml.
 Built-in targets are sol, astra, neon, opus and fable. Each target has a
-`maker`, an `effort`, a positive duration `cap`, an optional numeric
-`version`, and ordered `routes`. An omitted field inherits its default.
+`maker`, an `effort` (one of `none`, `minimal`, `low`, `medium`, `high`,
+`xhigh` and `max`, lowest first; `none` runs a model that lists it without
+reasoning), a positive duration `cap`, an optional numeric `version`, and
+ordered `routes`. An omitted field inherits its default.
 Writing an array replaces the entire array. For example, `routes = []`
 disables a target's routes. Each role supplies either ordered `candidates`
 for a single target or ordered `seats` for a panel.
@@ -3238,7 +3240,14 @@ submitting a turn. Native review sessions offer and execute only read, grep and 
 
 Claude runs in Manual mode with Edit, Write, MultiEdit, NotebookEdit and
 Bash disallowed. Claude hooks and MCP servers have separate permissions.
-A configured Cursor API key or Grok API key makes the route API-key billed. Cursor and Grok run in the agent's Ask mode with automatic permission
+A configured Cursor API key makes a cursor route API-key billed. A Grok API
+key does so only while grok's home (a relative `GROK_HOME` read from the review
+workspace, `-C`) is confirmed to hold no `auth.json`: with a stored grok
+sign-in, which grok uses over the key, or a home craze cannot check, the route
+keeps the billing it declares ([craze resolve](cli.md#craze-resolve)). The
+probe can only mark a route as paid, never relax one: an inferred `api_key`
+replaces a declared `subscription`, and a declared `api_key` or `metered`
+route stays paid. Cursor and Grok run in the agent's Ask mode with automatic permission
 approval disabled. Antigravity receives a read-only request and starts as
 `agy acp`. The 1.5.18 adapter was observed writing inside and outside the
 workspace without requesting permission under this configuration. Git checks

@@ -150,7 +150,7 @@ Flags:
                       block its index and type, a text block's quoted text, an
                       image's mimeType, data=<base64 length>, bytes=<decoded
                       length> and uri
-          grok-prompt-dump the same over the grok dialect (image:false)
+          grok-prompt-dump the same over the grok dialect
           grok-btw    grok-echo, and _x.ai/btw is answered "btw: <question>" in
                       grok's nested shape ({"result":{"answer":...}}), recorded
                       in the prompt dump as {"btw":"<question>"}; a question
@@ -209,7 +209,23 @@ Flags:
                       "Authentication required"
 
 Every script advertises promptCapabilities as its dialect's live agent does:
-image true for the cursor scripts, false for the grok- ones.
+image true for the cursor scripts and the grok- ones (the unified build),
+false for the grok-legacy ones (grok 1.0.x).
+
+The grok- scripts answer as the unified grok build does (grok.go):
+cached_token and grok.com auth, modes default/plan/ask, and a per-model
+catalog of four models in the agent's order — composer-2.5 (fast, no effort),
+gpt-6.2-sol (effort low..max, fast), muse-spark-1.3 (effort minimal..max, no
+fast; the start model) and kimi-k3 (effort low/high/max, no fast) — with
+reasoning_effort under thought_level and fast under no category;
+set_config_option is stateful: a model change rebuilds the options, and every
+set pushes a config_option_update and answers the options.
+
+          grok-legacy grok 1.0.x's shape over grok-echo: xai.api_key and
+                      cached_token, image:false, no modes, one model
+                      (grok-4.6), effort low/high under model_option, no fast,
+                      and a set_config_option answered {}
+          grok-legacy-prompt-dump grok-prompt-dump over that same shape
 
 The six load scripts refuse session/new with an error, so a test can prove no
 client fell back to it. The permodel scripts advertise loadSession and answer
@@ -273,6 +289,12 @@ Environment:
                        while craze's first prompt is in flight, the schedule
                        the image resend's heard rule has to survive (craze
                        plan 033 C3r) without a race against the reader.
+  CRAZE_FAKE_GROK_REPLY_ONLY=1  on a unified grok- script, a
+                       session/set_config_option pushes no
+                       config_option_update: its reply alone carries the
+                       new catalog.
+  CRAZE_FAKE_GROK_FAST=true  on a unified grok- script, every fast-capable
+                       model starts with fast on.
   CRAZE_FAKE_SESSION_ID=<id>  session/new answers this session id instead of
                        fake-session-1, so several sessions in one test HOME
                        are several rows of its session index. {dir} in it is
@@ -375,6 +397,7 @@ func main() {
 		"permodel-pushbefore", "permodel-pushafter", "permodel-pushmodel-after",
 		"prompt-dump", "grok-prompt-dump", "reject-image", "grok-reject-image",
 		"grok-btw", "grok-btw-missing", "grok-btw-escape",
+		"grok-legacy", "grok-legacy-prompt-dump",
 		"exit-two-lines",
 		"claude-basic", "claude-load",
 		"claude-ask", "claude-ask-odd", "claude-plan", "claude-plan-odd", "claude-steer",

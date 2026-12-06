@@ -89,6 +89,11 @@ type server struct {
 	// agy is the antigravity scripts' session state (antigravity.go), nil for
 	// every other script.
 	agy *agyState
+	// grokUnified is every grok- script but the grok-legacy variants: the
+	// unified grok build (grok.go). grok is its catalog state per session id,
+	// under mu.
+	grokUnified bool
+	grok        map[string]*grokState
 	// order is every session/set_mode and session/prompt in arrival order, with
 	// the mode each set_mode asked for. It is what lets the planmode scripts
 	// prove craze chained the two rather than racing them; recording it anywhere
@@ -255,14 +260,18 @@ func run(script string) error {
 // which is not started yet: run's, over stdio, and the in-process tests', over
 // a pipe, so the two cannot drift.
 func newServer(conn *acp.Conn, script string) *server {
+	script, legacy := grokLegacyBase(script)
 	cfg := defaultConfigOptions()
 	switch {
 	case grokScript(script):
-		cfg = grokConfigOptions()
+		cfg = grokLegacyConfigOptions()
 	case modelConfigScript(script):
 		cfg = modelConfigOptions()
 	}
 	s := &server{conn: conn, script: script, config: cfg}
+	// The unified build (grok.go); a legacy variant keeps grok 1.0.x's
+	// shape.
+	s.grokUnified = grokScript(script) && !legacy
 	conn.SetRequestHandler(withCalls(s.onRequest))
 	if permodelScript(script) {
 		s.pm = newPermodelState(script)
@@ -436,31 +445,6 @@ func commandsCatalog() []acp.AvailableCommand {
 	}
 }
 
-func grokConfigOptions() []map[string]any {
-	return []map[string]any{
-		{
-			"id":           "reasoning_effort",
-			"name":         "Effort",
-			"category":     "model_option",
-			"type":         "select",
-			"currentValue": "high",
-			"options": []map[string]string{
-				{"value": "low", "name": "Low"},
-				{"value": "high", "name": "High"},
-			},
-		},
-	}
-}
-
-func grokModels() map[string]any {
-	return map[string]any{
-		"currentModelId": "grok-4.6",
-		"availableModels": []map[string]string{
-			{"modelId": "grok-4.6", "name": "Grok 4.6"},
-		},
-	}
-}
-
 func (s *server) onRequest(msg *acp.Message) {
 	switch msg.Method {
 	case acp.MethodInitialize:
@@ -469,10 +453,7 @@ func (s *server) onRequest(msg *acp.Message) {
 			auth = []map[string]string{}
 		}
 		if grokScript(s.script) {
-			auth = []map[string]string{
-				{"id": acp.AuthXAIAPIKey, "name": "API Key"},
-				{"id": acp.AuthCachedToken, "name": "Cached Token"},
-			}
+			auth = s.grokAuthMethods()
 		}
 		result := map[string]any{
 			"protocolVersion": acp.ProtocolVersion,
@@ -484,11 +465,11 @@ func (s *server) onRequest(msg *acp.Message) {
 				// loadScript's refusal of session/new never applies to them.
 				"loadSession": loadScript(s.script) || permodelScript(s.script),
 				// Each dialect's live shape (images.go).
-				"promptCapabilities": promptCapabilities(s.script),
+				"promptCapabilities": s.promptCapabilities(),
 			},
 		}
 		if grokScript(s.script) {
-			result["_meta"] = map[string]any{"modelState": grokModels()}
+			result["_meta"] = s.grokInitMeta()
 		}
 		s.reply(msg.ID, result)
 	case acp.MethodAuthenticate:
@@ -501,6 +482,10 @@ func (s *server) onRequest(msg *acp.Message) {
 		}
 		if s.script == "authfail" {
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "authentication failed"})
+			return
+		}
+		if why := s.grokAuthRefused(msg.Params); why != "" {
+			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: why})
 			return
 		}
 		s.reply(msg.ID, map[string]any{})
@@ -516,19 +501,24 @@ func (s *server) onRequest(msg *acp.Message) {
 		cfg := s.config
 		s.mu.Unlock()
 		if grokScript(s.script) {
-			s.reply(msg.ID, map[string]any{
-				"sessionId": fakeSessionID,
-				"modes": map[string]any{
+			result := map[string]any{
+				"sessionId":     fakeSessionID,
+				"models":        s.grokModels(fakeSessionID, true),
+				"configOptions": s.grokConfigOptions(fakeSessionID),
+			}
+			if s.grokUnified {
+				// The unified build advertises its modes; grok 1.0.x did
+				// not, and took set_mode for them all the same.
+				result["modes"] = map[string]any{
 					"currentModeId": "default",
 					"availableModes": []map[string]string{
-						{"id": "default", "name": "Default"},
+						{"id": "default", "name": "Agent"},
 						{"id": "plan", "name": "Plan"},
 						{"id": "ask", "name": "Ask"},
 					},
-				},
-				"models":        grokModels(),
-				"configOptions": grokConfigOptions(),
-			})
+				}
+			}
+			s.reply(msg.ID, result)
 			s.advertiseCommands()
 			return
 		}
@@ -607,6 +597,10 @@ func (s *server) onRequest(msg *acp.Message) {
 	case acp.MethodGrokBtw, acp.MethodGrokBtwWrapped:
 		s.handleBtw(msg)
 	case acp.MethodSessionSetModel:
+		if s.grokUnified {
+			s.grokSetModel(msg)
+			return
+		}
 		if refusesSetModel(s.script) {
 			// An agent that has no session/set_model at all: the live wire for
 			// one of those is -32601, and the model moves through set_config.
@@ -648,6 +642,10 @@ func (s *server) onRequest(msg *acp.Message) {
 // family: the option takes the value, the whole list is pushed, and the
 // answer is {}.
 func (s *server) setConfig(msg *acp.Message) {
+	if s.grokUnified {
+		s.grokSetConfig(msg)
+		return
+	}
 	var p struct {
 		ConfigID string `json:"configId"`
 		Value    string `json:"value"`

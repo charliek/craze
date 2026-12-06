@@ -93,7 +93,7 @@ func sessCmdRevealed(cmd, word string) bool {
 // sessions start on are not known (sessEffortOffered): every level craze's
 // providers name.
 var (
-	sessEffortLevels = []string{sessDefaultModel, "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+	sessEffortLevels = []string{sessDefaultModel, "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 	sessFastValues   = []string{sessDefaultModel, sessFastOn, sessFastOff}
 )
 
@@ -809,7 +809,9 @@ func (s sessCmdSource) loadModels(p agent.Provider) func(context.Context) comple
 			}
 		} else if starter != nil {
 			if c, ok := starter.ModelCatalog(p.Name()); ok {
-				models, at = agent.OrderModels(agent.Snapshot{Models: c.Models}), c.ObservedAt
+				// The session's provider orders the list (grok keeps the
+				// agent's own order, plan 060 § B4).
+				models, at = agent.OrderModels(agent.Snapshot{Provider: p.Info(), Models: c.Models}), c.ObservedAt
 			}
 		}
 		items := make([]completeItem, 0, len(models))

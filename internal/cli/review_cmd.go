@@ -136,7 +136,8 @@ func (f reviewFlags) routes() (routing.Result, bool, error) {
 	if req.Role == "panel" || cfg.Roles[req.Role].Seats != nil {
 		return routing.Result{}, paid, usagef("craze review: use craze resolve --role %s for a panel", req.Role)
 	}
-	res, ok, err := cfg.Resolve(req, offlineRouteProbe())
+	// The probe reads the workspace the review's agent is launched in (-C).
+	res, ok, err := cfg.Resolve(req, offlineRouteProbe(f.dir))
 	if err != nil {
 		return res, paid, usageKindf(errkind.Config, "craze review: %s", err)
 	}
