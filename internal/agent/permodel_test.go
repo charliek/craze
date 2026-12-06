@@ -335,6 +335,9 @@ func TestAReplysCatalogIsOrderedWithPushesAtTheBoundary(t *testing.T) {
 			wantOnModel(t, snap, tc.model, tc.cfg)
 			evs := flushAll(s)
 			wantFoldMatchesSnapshot(t, evs, snap)
+			// No event pairs one model with another's options (review of
+			// plan 060 C2, item 3).
+			wantModelAndConfigAgree(t, evs)
 			own := ownDeltas(evs, "c-1/1")
 			if len(own) != 1 || own[0].State.Model == nil || own[0].State.Config == nil {
 				t.Fatalf("the setter published %d deltas, want one carrying both sections:\n%s", len(own), formatEvents(evs))

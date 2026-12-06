@@ -332,7 +332,9 @@ type session struct {
 	// install announces nothing of its own — its setter's section does. Any
 	// delta that carries the Model section at the current value clears it
 	// (enqueueDeltaLocked), and every delta craze enqueues itself carries that
-	// section while it is set (owedModelLocked). Guarded by s.mu.
+	// section while it is set (owedModelLocked) — so does an agent's own
+	// config_option_update, whose options are the installed model's and must
+	// not reach a client without it (onUpdate). Guarded by s.mu.
 	//
 	// It is the session's and not the call's because what is owed is a fact
 	// about the stream, not about any one reply: a client folding the deltas
@@ -3757,7 +3759,13 @@ func (s *session) onUpdate(n acp.SessionNotification) {
 			st.Model = &model
 			s.markAgentWroteLocked(&s.agentWrote.model)
 		}
-		s.enqueueDeltaLocked("", Event{}, st)
+		// A model a settings reply installed and no delta has said yet
+		// (modelUnannounced) is said here, ahead of its setter's section: grok
+		// pushes the new model's catalog right behind its reply, and a config
+		// section published without the model would pair the model a client
+		// folded last with the new model's options until the setter's delta
+		// (review of plan 060 C2, item 3). Not the agent's write: the reply's.
+		s.enqueueDeltaLocked("", Event{}, s.owedModelLocked(st))
 		// claude's model in use belongs to the options it was reported
 		// under (L3 F1).
 		s.inUseCheckLocked()

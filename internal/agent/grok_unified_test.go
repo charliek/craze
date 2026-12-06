@@ -299,6 +299,7 @@ func TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary(t *testing.T) {
 			wantOnModel(t, snap, tc.model, tc.cfg)
 			evs := flushAll(s)
 			wantFoldMatchesSnapshot(t, evs, snap)
+			wantModelAndConfigAgree(t, evs)
 			own := ownDeltas(evs, "c-1/1")
 			if len(own) != 1 || own[0].State.Model == nil || own[0].State.Config == nil {
 				t.Fatalf("the setter published %d deltas, want one carrying both sections:\n%s", len(own), formatEvents(evs))
@@ -318,5 +319,80 @@ func TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary(t *testing.T) {
 				t.Fatalf("the agent holds\n  %s\nand the session ended on\n  %s", got, tc.cfg)
 			}
 		})
+	}
+}
+
+// wantModelAndConfigAgree fails at the first event of evs after which the
+// fold's model and its config's model option name different models: a client
+// folding the stream there would show one model with another's settings.
+func wantModelAndConfigAgree(t *testing.T, evs []Event) {
+	t.Helper()
+	for i := range evs {
+		f := foldDeltas(evs[:i+1])
+		opt := ModelConfigOptionIn(f.Config)
+		if opt != nil && opt.Current != f.Model {
+			t.Fatalf("after event %d the fold is on model %q with %q's config:\n%s", i, f.Model, opt.Current, formatEvents(evs[:i+1]))
+		}
+	}
+}
+
+// TestAGrokPushAheadOfTheSettersSectionSaysTheModel (review of C2, item 3):
+// grok answers a model set with the new model's catalog and then pushes the
+// same list. The reply's install moves the model and leaves it unannounced
+// for the setter's section; a push applied before that section runs publishes
+// a config delta of its own, which must say the model too, or a client
+// folding the stream sits on muse-spark-1.3 with composer-2.5's options until
+// the setter's delta. The setter is parked at its barrier until the push has
+// been applied, and the events published by then are folded before it is let
+// go; the final state is the one the session always ended on.
+func TestAGrokPushAheadOfTheSettersSectionSaysTheModel(t *testing.T) {
+	s := startGrokScript(t, "grok-echo", false)
+	awaitCatalog(t, s)
+	if got := s.Snapshot().CurrentModel; got != grokStartModel {
+		t.Fatalf("the session started on %q", got)
+	}
+	g := gatePushes(t, s, false)
+	var early []Event
+	s.beforeSetSection = func() {
+		g.awaitApplied(t)
+		early = flushAll(s)
+	}
+	out, err := s.SetModel(context.Background(), "c-1/1", "composer-2.5")
+	if err != nil {
+		t.Fatalf("SetModel: %v", err)
+	}
+	// Before the setter's section: the push's own delta, and nothing of the
+	// setter's yet.
+	if len(ownDeltas(early, "c-1/1")) != 0 {
+		t.Fatalf("the setter published before its section:\n%s", formatEvents(early))
+	}
+	pushed := false
+	for _, ev := range early {
+		if ev.Type == EventMeta && ev.State != nil && ev.State.Config != nil && ev.Cause == "" &&
+			cfgString(ev.State.Config.Options) == grokComposer {
+			pushed = true
+		}
+	}
+	if !pushed {
+		t.Fatalf("the push's delta was not published before the setter's section:\n%s", formatEvents(early))
+	}
+	wantModelAndConfigAgree(t, early)
+	evs := append(early, flushAll(s)...)
+	wantModelAndConfigAgree(t, evs)
+	// The end state is unchanged: the setter confirms composer-2.5 with one
+	// delta of both sections, and fold, snapshot and agent agree.
+	if out.Value != "composer-2.5" {
+		t.Fatalf("SetModel confirmed %q", out.Value)
+	}
+	snap := s.Snapshot()
+	wantOnModel(t, snap, "composer-2.5", grokComposer)
+	wantFoldMatchesSnapshot(t, evs, snap)
+	own := ownDeltas(evs, "c-1/1")
+	if len(own) != 1 || own[0].State.Model == nil || *own[0].State.Model != "composer-2.5" ||
+		own[0].State.Config == nil || cfgString(own[0].State.Config.Options) != grokComposer {
+		t.Fatalf("the setter's deltas:\n%s", formatEvents(own))
+	}
+	if got := grokProviderCatalog(t, s); got != grokComposer {
+		t.Fatalf("the agent holds %s", got)
 	}
 }
