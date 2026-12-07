@@ -422,9 +422,13 @@ A restored session does not reconstruct everything:
 - **Sub-agent transcripts** are not reconstructed. A finished sub-agent's
   row comes back from the replayed spawn/finish lifecycle, but there is no
   transcript behind it to open.
-- **Grok** shows no tabs in the [model dialog](#model-dialog) right
-  after a resume — their `session/load` result carries no catalog, unlike a
-  fresh `session/new`. A later live turn may supply one again.
+- **Grok 1.0.x** shows no tabs in the [model dialog](#model-dialog) right
+  after a resume — its `session/load` result carries no catalog, unlike a
+  fresh `session/new`. A later live turn may supply one again. The unified
+  grok build (`grok --version` ends `[unified]`) restores the session's model
+  with its options, so the effort and fast tabs that model has are there at
+  once: a session resumed on composer-2.5 with fast on shows its `fast` tab,
+  still on.
 - A rename is craze's own and is never sent to the agent: `agent ls` and
   `grok --resume` still show whatever title the agent itself gave the
   session.
