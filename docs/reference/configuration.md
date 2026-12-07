@@ -3221,8 +3221,10 @@ same turn is waited on again, and craze does not read them back.
 | `CRAZE_HUB_IDLE` | How long [the hub](cli.md#the-hub) waits, with no client and no live host, before it exits: a Go duration (`"30s"`, `"5m"`). Default 60 seconds; a value that is not a positive duration gives the default. Mostly of use in tests |
 | `CRAZE_RUNTIME_DIR` | Overrides [the control socket's](#the-control-socket) runtime base (default: `$XDG_RUNTIME_DIR/craze`, then `/run/user/<uid>/craze` on Linux, then `/tmp/craze-<uid>`): an absolute path, short enough to leave room for `<ns>/<hostId>.sock` under `sun_path`'s limit. Set it, in the environment of every craze command, on a machine people also log in to, so a logout (which removes `/run/user/<uid>`) doesn't stop running hosts, though under `KillUserProcesses=yes` logind still kills a host started from the login session ([a waiter run detached](cli.md#a-waiter-run-detached)); tests use it too. See [Protocol reference](protocol.md#reaching-a-host) |
 | `ANTHROPIC_API_KEY`, `FIREWORKS_API_KEY`, `META_API_KEY`, `OPENROUTER_API_KEY`, `ZHIPU_API_KEY` / `ZAI_API_KEY` | API keys for the native provider's [shipped providers](#the-shipped-catalog), tried before any inline `api_key`; a value under 8 bytes is skipped with a warning |
-| `XAI_API_KEY` | Grok API key; preferred when initialize advertises `xai.api_key` (grok 1.0.x does; the unified build offers only `cached_token` and an interactive sign-in craze never picks) and grok's home (`GROK_HOME`, else `~/.grok`, a relative one read from the session's workspace) has no `auth.json`, or one craze cannot check. With a stored sign-in there, craze authenticates with `cached_token` first, as grok itself prefers it, and the key is tried only if that is not offered. Routing's billing inference is stricter: it infers `api_key` for a grok route only when the `auth.json` is confirmed absent; a route that declares `api_key` keeps it regardless ([craze resolve](cli.md#craze-resolve)) |
+| `XAI_API_KEY` | Grok API key; preferred when initialize advertises `xai.api_key` (grok 1.0.x does; the unified build offers only `cached_token` and an interactive sign-in craze never picks) and grok has no stored sign-in, or one craze cannot check. grok's stored sign-in is a login in `GROK_AUTH`, else the file `GROK_AUTH_PATH` names when it is set, else `auth.json` in grok's home (`GROK_HOME`, else `~/.grok`); a relative `GROK_AUTH_PATH` or `GROK_HOME` is read from the session's workspace. With a stored sign-in, craze authenticates with `cached_token` first, as grok itself prefers it, and the key is tried only if that is not offered. Routing's billing inference is stricter: it infers `api_key` for a grok route only when the sign-in is confirmed absent; a route that declares `api_key` keeps it regardless ([craze resolve](cli.md#craze-resolve)) |
 | `GROK_CODE_XAI_API_KEY` | Legacy alias for `XAI_API_KEY` |
+| `GROK_AUTH`, `GROK_AUTH_PATH` | Read, never set: where grok takes its sign-in from besides its home. A login in `GROK_AUTH` counts as a stored sign-in; `GROK_AUTH_PATH` names the sign-in file grok reads in place of `auth.json` in its home, so an `auth.json` left there does not count while it names another file. Both decide grok's sign-in order and its billing inference (`XAI_API_KEY` above) |
+| `CURSOR_API_KEY` | Read, never set. The unified grok build reads it at start and uses it ahead of its stored sign-in, so while it is exported routing infers `api_key` for every grok route, with or without a stored sign-in: a route declared `subscription` then needs `--allow-paid-fallback` ([craze resolve](cli.md#craze-resolve)) |
 | `HERDR_ENV`, `HERDR_SOCKET_PATH`, `HERDR_PANE_ID` | Read, never set. `HERDR_ENV=1` with the other two set means craze is in a herdr pane and reports [host status](#host-status) to it; `HERDR_ENV` is then removed from the agent's environment |
 | `ROOST_SOCKET`, `ROOST_TAB_ID` | Read, never set. `ROOST_SOCKET` set with a positive integer `ROOST_TAB_ID` means craze is in a roost tab and reports [host status](#host-status) to it |
 | `ROOST_AGENT_HOOK` | Never read, never set by craze; plays no part in detecting roost. While craze reports [host status](#host-status) to roost, it is removed from the agent child's environment, so roost's own agent hooks stay inert inside craze's agent |
@@ -3290,10 +3292,15 @@ submitting a turn. Native review sessions offer and execute only read, grep and 
 
 Claude runs in Manual mode with Edit, Write, MultiEdit, NotebookEdit and
 Bash disallowed. Claude hooks and MCP servers have separate permissions.
-A Grok API key makes a grok route API-key billed only while grok's home (a relative `GROK_HOME` read from the review
-workspace, `-C`) is confirmed to hold no `auth.json`: with a stored grok
-sign-in, which grok uses over the key, or a home craze cannot check, the route
-keeps the billing it declares ([craze resolve](cli.md#craze-resolve)). The
+An exported `CURSOR_API_KEY` makes a grok route API-key billed whatever grok
+has stored: the unified grok build uses it ahead of its stored sign-in. A Grok
+API key (`XAI_API_KEY`) makes a grok route API-key billed only while grok is
+confirmed to have no stored sign-in: `GROK_AUTH` unset, and no file where grok
+reads one — the one `GROK_AUTH_PATH` names, else `auth.json` in grok's home (a
+relative `GROK_AUTH_PATH` or `GROK_HOME` read from the review workspace,
+`-C`). With a stored grok sign-in, which grok uses over an xAI key, or a file
+craze cannot check, the route keeps the billing it declares
+([craze resolve](cli.md#craze-resolve)). The
 probe can only mark a route as paid, never relax one: an inferred `api_key`
 replaces a declared `subscription`, and a declared `api_key` or `metered`
 route stays paid. Grok runs in the agent's Ask mode with automatic permission

@@ -120,6 +120,17 @@ func TestMain(m *testing.M) {
 	for _, name := range []string{claudeCodeEnv, grokAgentEnv, "CURSOR_AGENT", antigravityAgentEnv, codexThreadEnv, agent.SessionProviderEnv} {
 		_ = os.Unsetenv(name)
 	}
+	// What grok's billing inference and sign-in order read (plan 060 § B2;
+	// resolve_cmd.go's grok probe, agent.GrokSignedIn): the review tests run
+	// grok, so a key exported in the developer's shell (XAI_API_KEY, the
+	// legacy GROK_CODE_XAI_API_KEY, or CURSOR_API_KEY, which the unified
+	// build pays with ahead of its sign-in) would mark their route api_key
+	// and block it as paid, and a GROK_HOME, GROK_AUTH_PATH or GROK_AUTH
+	// pointing at a real sign-in would undo the inference a test expects.
+	// None is set for the package; a test that wants one sets it.
+	for _, name := range []string{"XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "CURSOR_API_KEY", "GROK_HOME", "GROK_AUTH_PATH", "GROK_AUTH"} {
+		_ = os.Unsetenv(name)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(runtimeDir)
 	if leaked := journaledBy(os.Getpid(), dirs, before); len(leaked) > 0 {

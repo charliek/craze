@@ -3508,12 +3508,18 @@ none), which the offline probe can only mark as paid, never relax: an
 inferred `api_key` replaces a declared `subscription`, so the route needs
 `--allow-paid-fallback` (or `routing.allow_paid_fallback = true`), and nothing the probe sees turns a declared
 `api_key` or `metered` route into a subscription. A grok route is inferred
-`api_key` only when `XAI_API_KEY` (or `GROK_CODE_XAI_API_KEY`) is set **and**
-grok's home (`GROK_HOME`, else `~/.grok`; a relative `GROK_HOME` is read from
-the directory the agent runs in, `craze review`'s `-C` or else the working
-directory) is confirmed to hold no `auth.json`. A stored grok sign-in is what
-grok uses over the key, so with one, or when the home cannot be read, nothing
-is inferred and the route keeps the billing it declares. Inspect `warnings` for effort changes and `skipped` for each `reason`.
+`api_key` whenever `CURSOR_API_KEY` is set: the unified grok build reads it at
+start and uses it ahead of any stored sign-in, so it pays whatever grok has
+stored. With `XAI_API_KEY` (or `GROK_CODE_XAI_API_KEY`) set, a grok route is
+inferred `api_key` only when grok is confirmed to have no stored sign-in:
+`GROK_AUTH` (a login in the environment) is unset, and the file grok reads its
+sign-in from — the one `GROK_AUTH_PATH` names when it is set, else `auth.json`
+in grok's home (`GROK_HOME`, else `~/.grok`) — does not exist. A relative
+`GROK_AUTH_PATH` or `GROK_HOME` is read from the directory the agent runs in,
+`craze review`'s `-C` or else the working directory. A stored grok sign-in is
+what grok uses over an xAI key (unlike `CURSOR_API_KEY`), so with one, or when
+the file cannot be checked, an xAI key infers nothing and the route keeps the
+billing it declares. Inspect `warnings` for effort changes and `skipped` for each `reason`.
 
 | Reason | Meaning |
 | --- | --- |

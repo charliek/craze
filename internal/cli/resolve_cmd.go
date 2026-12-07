@@ -100,8 +100,9 @@ func newResolveCmd() *cobra.Command {
 // offlineRouteProbe defers each local lookup until a matching route needs it.
 // Never probe a provider through an RPC, discovery call, or a host spawn.
 // workspace is the directory a route's agent would be launched in — craze
-// review's -C, else the working directory — which a relative GROK_HOME is
-// read from, as the launched grok reads it ("" is the working directory).
+// review's -C, else the working directory — which a relative GROK_HOME or
+// GROK_AUTH_PATH is read from, as the launched grok reads it ("" is the
+// working directory).
 func offlineRouteProbe(workspace string) routing.Probe {
 	in := hubAvailInputs()
 	native := sync.OnceValue(loadNativeProbe)
@@ -120,9 +121,17 @@ func offlineRouteProbe(workspace string) routing.Probe {
 				return routing.Facts{Reason: routing.OverageHold}
 			}
 		case "grok":
-			// An env key bills the API only while grok has no stored sign-in
-			// to prefer over it: with auth.json present — or not known to be
-			// absent — nothing is inferred, and the route keeps its own class.
+			// The unified build reads CURSOR_API_KEY at its start and uses it
+			// ahead of the account signed in, so the key pays whatever grok
+			// has stored (v0.6.1 marked a cursor route api_key for it).
+			if os.Getenv("CURSOR_API_KEY") != "" {
+				return routing.Facts{Billing: routing.APIKey}
+			}
+			// An xAI key bills the API only while grok has no stored sign-in
+			// to prefer over it: with one present (GrokSignedIn: GROK_AUTH,
+			// the GROK_AUTH_PATH file or the home's auth.json) — or not known
+			// to be absent — nothing is inferred, and the route keeps its own
+			// class.
 			if os.Getenv("XAI_API_KEY") != "" || os.Getenv("GROK_CODE_XAI_API_KEY") != "" {
 				if ws, ok := probeWorkspace(workspace); ok {
 					if _, absent := agent.GrokSignedIn(os.Getenv, ws); absent {

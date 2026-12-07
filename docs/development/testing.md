@@ -219,8 +219,9 @@ picker golden can never see — or touch — a developer's real
 `craze frame` is not for the real `grok`. It points `HOME` at an
 empty directory and unsets `CRAZE_HOME` for the duration of the run — that is
 what keeps a developer's config and skills out of a golden — so `grok` loses
-its sign-in (`~/.grok/auth.json`) unless `GROK_HOME` is exported, which
-`craze frame` leaves alone and a golden must never depend on. Use
+its sign-in (`~/.grok/auth.json`) unless `GROK_HOME`, `GROK_AUTH_PATH` or
+`GROK_AUTH` is exported, which `craze frame` leaves alone and a golden must
+never depend on. Use
 `./bin/craze-fake-agent`. To see the TUI in a real terminal, use the
 [tmux smoke](#tmux-smoke), which drives the fake too; to drive a live agent,
 just run `craze`, or follow the `craze-live-smoke` skill.

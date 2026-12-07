@@ -64,8 +64,9 @@ grok provider now drives that build's controls:
   has no fast setting; `--fast` on a model without one is skipped with the
   usual diagnostic. Before, grok never showed or set fast.
 - **Effort `none`.** The session list's `/effort` offers `none` (after
-  `default`), and routing's target `effort` and `craze resolve --effort` take
-  `none` and `minimal`. `none` runs a model that lists it (grok's GPT models:
+  `default`), and routing's target `effort` and `craze resolve --effort` now
+  also take `none`, beside `minimal` and `low` … `max` (which they took
+  before). `none` runs a model that lists it (grok's GPT models:
   gpt-6-sol, gpt-5.5, …) without reasoning. The journal's `effort_unmatched`
   `reason` keeps spelling "no level matched" as `none`: that is the reason, not
   the effort. Routing never adjusts another level down to `none`: a requested
@@ -75,21 +76,28 @@ grok provider now drives that build's controls:
   `/model` — keeps the agent's own order after the current model, instead of
   putting grok-named models first and sorting the rest by name. Every other
   provider's order is unchanged.
-- **Sign-in order.** When grok's home (`GROK_HOME`, else `~/.grok`) holds
-  `auth.json`, craze authenticates with `cached_token` first, as grok itself
-  prefers a stored sign-in; without one (or when craze cannot check), `XAI_API_KEY` (or
+- **Sign-in order.** When grok has a stored sign-in — a login in `GROK_AUTH`,
+  or the file grok reads its sign-in from: the one `GROK_AUTH_PATH` names when
+  it is set, else `auth.json` in grok's home (`GROK_HOME`, else `~/.grok`) —
+  craze authenticates with `cached_token` first, as grok itself prefers a
+  stored sign-in; without one (or when craze cannot check), `XAI_API_KEY` (or
   `GROK_CODE_XAI_API_KEY`) still goes first where the build offers
   `xai.api_key` (grok 1.0.x; the unified build offers only `cached_token` and
   an interactive cursor.com sign-in craze never picks).
   Before, an exported key always went first.
 - **Billing.** `craze resolve` (and `craze review`'s routing) infers `api_key`
-  for a grok route only when a key is exported **and** grok's home is confirmed
-  to hold no `auth.json` (a relative `GROK_HOME` is read from `craze review
-  -C`'s workspace). With a stored sign-in, or a home it cannot read, it
-  infers nothing and the route keeps the billing it declares. The inference
-  only marks a route as paid: it can replace a declared `subscription`, never
-  relax a declared `api_key`. Before, any exported key made every grok route
-  `api_key`.
+  for a grok route when `CURSOR_API_KEY` is exported, whatever grok has
+  stored: the unified build reads it at start and uses it ahead of the account
+  signed in. For `XAI_API_KEY` (or `GROK_CODE_XAI_API_KEY`) it infers
+  `api_key` only when grok is confirmed to have no stored sign-in: `GROK_AUTH`
+  unset, and no file where grok reads one (`GROK_AUTH_PATH`'s, else the
+  home's `auth.json`; a relative `GROK_AUTH_PATH` or `GROK_HOME` is read from
+  `craze review -C`'s workspace). With a stored sign-in, or a file it cannot
+  check, an xAI key infers nothing and the route keeps the billing it
+  declares. The inference only marks a route as paid: it can replace a
+  declared `subscription`, never relax a declared `api_key`. Before, any
+  exported xAI key made every grok route `api_key`, and `CURSOR_API_KEY` made
+  every cursor route `api_key`.
 
 ### The cursor provider is gone
 
@@ -164,8 +172,10 @@ codex, native. Nothing that names cursor breaks silently:
   (`caller provider "cursor" is retired; …`), and so is `craze review
   --provider cursor`: `craze review: unknown provider "cursor" (want grok,
   claude, antigravity, codex, or native); Cursor's models now run on grok: …`.
-  Point the route at `grok`, with the model's id. `CURSOR_API_KEY` no longer
-  marks any route `api_key`.
+  Point the route at `grok`, with the model's id. `CURSOR_API_KEY` now marks
+  a grok route `api_key`, as it marked a cursor route, since the unified build
+  uses it ahead of its stored sign-in: a grok route declared `subscription`
+  needs `--allow-paid-fallback` while it is exported (see Billing above).
 - **`--plugin-dir` is deprecated.** It added directories to the plugin
   commands and skills craze expanded for the cursor provider. Native's own
   expansion reads Claude Code's enabled plugins, as it always has, and never

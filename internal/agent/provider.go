@@ -602,8 +602,9 @@ func (p Provider) authFor(initRes *acp.InitializeResult, getenv func(string) str
 }
 
 // authOrder is p's auth preference for an agent that sees getenv and runs in
-// cwd: authMethods as listed, except on grok when its home holds a stored
-// sign-in (GrokSignedIn), where cached_token goes first — the order grok
+// cwd: authMethods as listed, except on grok when a stored sign-in is
+// present (GrokSignedIn: GROK_AUTH, the GROK_AUTH_PATH file, or the home's
+// auth.json), where cached_token goes first — the order grok
 // itself keeps, where a stored session token takes precedence over the API
 // key. Without one the env key, when set, is tried first.
 func (p Provider) authOrder(getenv func(string) string, cwd string) []authMethod {
@@ -627,20 +628,31 @@ func (p Provider) authOrder(getenv func(string) string, cwd string) []authMethod
 	return out
 }
 
-// GrokSignedIn reads grok's stored sign-in off disk, for an agent that sees
-// getenv and runs in cwd: present is true when auth.json exists under the
-// grok home (GROK_HOME, else ~/.grok, as grokHome resolves it), and absent is
-// true only when a stat confirms there is none. Neither — no home to look in,
-// or a stat that failed otherwise — is not knowing.
+// GrokSignedIn reads grok's stored sign-in, for an agent that sees getenv and
+// runs in cwd, from where grok reads it: a login in GROK_AUTH is present;
+// otherwise the file GROK_AUTH_PATH names (a relative one taken from cwd, as
+// a relative GROK_HOME is) when it is set, else auth.json under the grok home
+// (GROK_HOME, else ~/.grok, as grokHome resolves it). present is true when
+// that file exists, and absent is true only when a stat confirms there is
+// none — an auth.json left in the grok home does not count while
+// GROK_AUTH_PATH names another file. Neither — no home to look in, or a stat
+// that failed otherwise — is not knowing.
 func GrokSignedIn(getenv func(string) string, cwd string) (present, absent bool) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	home := grokHome(getenv, cwd)
-	if home == "" {
+	if getenv("GROK_AUTH") != "" {
+		return true, false
+	}
+	path := getenv("GROK_AUTH_PATH")
+	if path != "" {
+		path = resolveEditPath(cwd, path)
+	} else if home := grokHome(getenv, cwd); home != "" {
+		path = filepath.Join(home, grokAuthFile)
+	} else {
 		return false, false
 	}
-	_, err := os.Stat(filepath.Join(home, grokAuthFile))
+	_, err := os.Stat(path)
 	switch {
 	case err == nil:
 		return true, false
