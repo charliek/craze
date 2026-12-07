@@ -166,28 +166,20 @@ var v8Goldens = []struct {
 	run  func(*testing.T)
 }{
 	// The queue.
-	{"TestFrameGoldenQueueRows", TestFrameGoldenQueueRows},
+	{"TestGrokQueueRowsAndDrain", TestGrokQueueRowsAndDrain},
 	{"TestFrameGoldenQueueHover100x30", TestFrameGoldenQueueHover100x30},
 	{"TestFrameGoldenQueueSelected80x24", TestFrameGoldenQueueSelected80x24},
 	{"TestFrameGoldenQueueEdit100x30", TestFrameGoldenQueueEdit100x30},
-	{"TestFrameGoldenQueueSendNowConfirm100x30", TestFrameGoldenQueueSendNowConfirm100x30},
-	{"TestFrameGoldenQueueDrain80x24", TestFrameGoldenQueueDrain80x24},
 	{"TestFrameGoldenQueueDegrade40x12", TestFrameGoldenQueueDegrade40x12},
 	// The interjection.
 	{"TestFrameGoldenGrokInterject100x30", TestFrameGoldenGrokInterject100x30},
 	// The cancels and Esc.
 	{"TestFrameGoldenGrokSubagentCancel100x30", TestFrameGoldenGrokSubagentCancel100x30},
-	{"TestFramePlanEscCancels", TestFramePlanEscCancels},
 	{"TestFrameGoldenNativeSubagentStopRows80x24", TestFrameGoldenNativeSubagentStopRows80x24},
 	{"TestFrameGoldenNativeSubagentStopView100x30", TestFrameGoldenNativeSubagentStopView100x30},
 	{"TestFrameEscStopsARunningWake", TestFrameEscStopsARunningWake},
 	{"TestFrameEscWhileIdleLeavesABackgroundChildRunning", TestFrameEscWhileIdleLeavesABackgroundChildRunning},
 	// The asks: the cards and their answers.
-	{"TestFrameGoldenAsk100x30", TestFrameGoldenAsk100x30},
-	{"TestFrameAskAnswersBothQuestions", TestFrameAskAnswersBothQuestions},
-	{"TestFrameAskEscSkips", TestFrameAskEscSkips},
-	{"TestFrameGoldenPlan100x30", TestFrameGoldenPlan100x30},
-	{"TestFramePlanDecisions", TestFramePlanDecisions},
 	{"TestFrameGoldenPermissionNoForce100x30", TestFrameGoldenPermissionNoForce100x30},
 	{"TestFramePermissionAlwaysPicksTheRequestsOwnID", TestFramePermissionAlwaysPicksTheRequestsOwnID},
 	{"TestFrameGoldenGrokAsk", TestFrameGoldenGrokAsk},

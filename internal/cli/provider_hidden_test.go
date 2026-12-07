@@ -109,8 +109,8 @@ func TestKnownProviderIsFalseForAHiddenProvider(t *testing.T) {
 		id   string
 		want bool
 	}{
-		{"cursor", true},
 		{"grok", true},
+		{"claude", true},
 		{"gx", false}, // retired: an unknown id
 		{hiddenID, false},
 		{"nosuch", false},
@@ -129,29 +129,29 @@ func TestPlantedHiddenIndexRowIsNeverOffered(t *testing.T) {
 	plantHidden(t)
 	indexHome(t)
 	ws := t.TempDir()
-	seedRow(t, sessions.Row{SessionID: "cursor-1", Provider: "cursor", CWD: ws, Title: "cursor row", TitleKind: sessions.TitleKindAgent}, time.Hour)
+	seedRow(t, sessions.Row{SessionID: "grok-1", Provider: "grok", CWD: ws, Title: "grok row", TitleKind: sessions.TitleKindAgent}, time.Hour)
 	seedRow(t, sessions.Row{SessionID: "hush-1", Provider: hiddenID, CWD: ws, Title: "hidden row", TitleKind: sessions.TitleKindAgent}, time.Minute)
 
 	store := &sessions.Store{KnownProvider: knownProvider}
 	row, ok, err := store.Latest(ws, "")
-	if err != nil || !ok || row.SessionID != "cursor-1" {
-		t.Fatalf("Latest = %+v, %v, %v; want the cursor row", row, ok, err)
+	if err != nil || !ok || row.SessionID != "grok-1" {
+		t.Fatalf("Latest = %+v, %v, %v; want the grok row", row, ok, err)
 	}
 
 	_, built, err := runResolveLoad(t, ws, "--continue")
 	if err != nil {
 		t.Fatalf("continue: %v", err)
 	}
-	if len(built) != 1 || built[0].LoadSessionID != "cursor-1" {
-		t.Fatalf("--continue built %+v, want the cursor row", built)
+	if len(built) != 1 || built[0].LoadSessionID != "grok-1" {
+		t.Fatalf("--continue built %+v, want the grok row", built)
 	}
 
 	cfg, _, err := runResolveLoad(t, ws, "--resume")
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	if len(cfg.Resume) != 1 || cfg.Resume[0].SessionID != "cursor-1" {
-		t.Fatalf("--resume offered %+v, want the cursor row alone", cfg.Resume)
+	if len(cfg.Resume) != 1 || cfg.Resume[0].SessionID != "grok-1" {
+		t.Fatalf("--resume offered %+v, want the grok row alone", cfg.Resume)
 	}
 
 	// Asking for the hidden provider explicitly finds nothing to continue:
@@ -189,7 +189,7 @@ func TestProviderIDsNeverNameAHiddenProvider(t *testing.T) {
 	if err := cmd.Execute(); !errors.As(err, &ee) {
 		t.Fatalf("%v", err)
 	}
-	if want := `craze: unknown provider "nosuch" (want cursor, grok, claude, antigravity, codex, or native)`; ee.msg != want {
+	if want := `craze: unknown provider "nosuch" (want grok, claude, antigravity, codex, or native)`; ee.msg != want {
 		t.Fatalf("msg %q, want %q", ee.msg, want)
 	}
 }
@@ -317,7 +317,7 @@ func modeRefusal(mode string) string {
 // the in-process usage error, before the index is written, a craze id minted
 // or a session claimed — in craze and in craze frame — while --plan goes
 // through, since native has modes. A native provider resolved from the
-// environment refuses nothing for a cursor row, nor when there is nothing to
+// environment refuses nothing for a grok row, nor when there is nothing to
 // continue. The resume picker asks the same closure (Config.RefuseLoad) of the
 // row chosen: a refusal is its error row, before any claim command exists, and
 // nothing is built.
@@ -329,8 +329,8 @@ func TestALoadIsRefusedByItsRowsProvider(t *testing.T) {
 	nativeRow := func(ws string) sessions.Row {
 		return sessions.Row{SessionID: "native-1", Provider: "native", CWD: ws, Title: "a native thread", TitleKind: sessions.TitleKindAgent}
 	}
-	cursorRow := func(ws string) sessions.Row {
-		return sessions.Row{SessionID: "cursor-1", Provider: "cursor", CWD: ws, Title: "a cursor thread", TitleKind: sessions.TitleKindAgent}
+	grokRow := func(ws string) sessions.Row {
+		return sessions.Row{SessionID: "grok-1", Provider: "grok", CWD: ws, Title: "a grok thread", TitleKind: sessions.TitleKindAgent}
 	}
 	// noClaim fails if anything was claimed or minted: the lock tree holds no
 	// lock, and the index is byte for byte what was seeded.
@@ -424,10 +424,10 @@ func TestALoadIsRefusedByItsRowsProvider(t *testing.T) {
 				t.Fatalf("%s: exit %d %q, want the no-session exit 1", flag, code, msg)
 			}
 		}
-		seedRow(t, cursorRow(ws), time.Minute)
+		seedRow(t, grokRow(ws), time.Minute)
 		_, built, err := runResolveLoad(t, ws, "--continue", "--agent-bin", "/bin/true", "--ask")
-		if err != nil || len(built) != 1 || built[0].LoadSessionID != "cursor-1" {
-			t.Fatalf("--continue of a cursor row under a native default: %+v, %v", built, err)
+		if err != nil || len(built) != 1 || built[0].LoadSessionID != "grok-1" {
+			t.Fatalf("--continue of a grok row under a native default: %+v, %v", built, err)
 		}
 	})
 
@@ -435,7 +435,7 @@ func TestALoadIsRefusedByItsRowsProvider(t *testing.T) {
 		indexHome(t)
 		t.Setenv("CRAZE_AGENT_BIN", "")
 		ws := t.TempDir()
-		seedRow(t, cursorRow(ws), time.Hour)
+		seedRow(t, grokRow(ws), time.Hour)
 		seedRow(t, nativeRow(ws), time.Minute)
 		cfg, _, err := runResolveLoad(t, ws, "--resume", "--agent-bin", "/bin/true", "--plan")
 		if err != nil || cfg.RefuseLoad == nil || len(cfg.Resume) != 2 || cfg.Resume[0].SessionID != "native-1" {
@@ -447,7 +447,7 @@ func TestALoadIsRefusedByItsRowsProvider(t *testing.T) {
 			pcfg := tui.Config{
 				Theme:      "tokyo-night",
 				Workspace:  t.TempDir(),
-				Provider:   agent.CursorProvider(),
+				Provider:   agent.GrokProvider(),
 				Resume:     cfg.Resume,
 				RefuseLoad: cfg.RefuseLoad,
 				LoadSession: func(p agent.Provider, row sessions.Row) agent.Session {
@@ -476,21 +476,21 @@ func TestALoadIsRefusedByItsRowsProvider(t *testing.T) {
 			if claims.Load() != 0 || len(loaded) != 0 {
 				t.Fatalf("claiming %v: the refused row was claimed %d times, built %v", claiming, claims.Load(), loaded)
 			}
-			// The cursor row goes through under the same flags.
+			// The grok row goes through under the same flags.
 			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 			_, cmd = m.Update(enterKey)
 			if claiming {
 				if cmd == nil {
-					t.Fatal("Enter on the cursor row returned no claim command")
+					t.Fatal("Enter on the grok row returned no claim command")
 				}
 				runCmd(t, cmd, 5*time.Second)
 				if claims.Load() != 1 {
-					t.Fatalf("the cursor row was claimed %d times, want once", claims.Load())
+					t.Fatalf("the grok row was claimed %d times, want once", claims.Load())
 				}
 				continue
 			}
-			if len(loaded) != 1 || loaded[0] != "cursor-1" {
-				t.Fatalf("Enter on the cursor row built %v, want it", loaded)
+			if len(loaded) != 1 || loaded[0] != "grok-1" {
+				t.Fatalf("Enter on the grok row built %v, want it", loaded)
 			}
 		}
 	})

@@ -24,7 +24,7 @@ func TestCodexProviderListedAndMetadata(t *testing.T) {
 	if p.Hidden() {
 		t.Fatal("CodexProvider must be listed (not hidden) in M3")
 	}
-	if want := []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ProviderNames(), want) {
+	if want := []string{"grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ProviderNames(), want) {
 		t.Fatalf("ProviderNames() = %v, want %v", ProviderNames(), want)
 	}
 	if p.Transport() != TransportCodex {
@@ -55,12 +55,12 @@ func TestCodexProviderListedAndMetadata(t *testing.T) {
 	if p.Aside() {
 		t.Fatal("CodexProvider.Aside() must be false")
 	}
-	if len(p.SkillScan().RelRoots) != 0 || p.PluginScan() != (PluginScan{}) {
-		t.Fatalf("CodexProvider must have zero skillScan/pluginScan")
+	if len(p.SkillScan().RelRoots) != 0 {
+		t.Fatalf("CodexProvider must have a zero skillScan")
 	}
 
 	// Verify Transport() across all providers.
-	if CursorProvider().Transport() != TransportACP || GrokProvider().Transport() != TransportACP ||
+	if GrokProvider().Transport() != TransportACP ||
 		ClaudeProvider().Transport() != TransportACP || AntigravityProvider().Transport() != TransportACP {
 		t.Fatal("ACP providers must report TransportACP")
 	}

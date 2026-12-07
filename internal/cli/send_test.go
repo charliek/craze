@@ -255,13 +255,13 @@ func TestNewWaitOnlyFlagsNeedWait(t *testing.T) {
 	serveHome(t)
 	for _, argv := range [][]string{{"--timeout", "1s"}, {"--max-message", "5"}, {"--prompt-file", "x"},
 		{"--remove-prompt-file"}, {"--plan"}, {"--ask"}} {
-		stdout, stderr, code := executeErr(append([]string{"new", "--provider", "cursor", "-C", t.TempDir()}, argv...))
+		stdout, stderr, code := executeErr(append([]string{"new", "--provider", "grok", "-C", t.TempDir()}, argv...))
 		if code != 2 || stdout != "" || stderr != "craze new: "+argv[0]+" needs --wait\n" {
 			t.Errorf("plain craze new %v: exit %d, %q %q", argv, code, stdout, stderr)
 		}
 	}
 	for _, argv := range [][]string{{"--plan", "--ask"}, {"--fast", "--no-fast"}, {"--timeout", "-1s"}, {"--max-message", "-1"}} {
-		stdout, stderr, code := executeErr(append([]string{"new", "--wait", "--provider", "cursor", "-C", t.TempDir(), "task"}, argv...))
+		stdout, stderr, code := executeErr(append([]string{"new", "--wait", "--provider", "grok", "-C", t.TempDir(), "task"}, argv...))
 		if code != 2 || stdout != "" || strings.Count(stderr, "\n") != 1 || !strings.HasPrefix(stderr, "craze new: ") {
 			t.Errorf("craze new --wait %v: exit %d, %q %q", argv, code, stdout, stderr)
 		}

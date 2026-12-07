@@ -50,16 +50,15 @@ func longTurnStep(turn int) time.Duration {
 // pinned.
 func queueScript(script string) bool {
 	switch script {
-	case "long-turn", "grok-long-turn", "grok-long-turn-fallback":
+	case "grok-long-turn", "grok-long-turn-fallback":
 		return true
 	}
 	return false
 }
 
 // promptReq is one session/prompt the fake is still holding. Each carries its
-// own cancel channel and its own reply, so a second prompt cancelling the
-// first — the live cursor wire — cannot cancel itself, and no request is ever
-// answered twice.
+// own cancel channel and its own reply, so a cancel scoped to the session
+// answers each one once, and no request is ever answered twice.
 type promptReq struct {
 	id       json.RawMessage
 	promptID string
@@ -119,25 +118,9 @@ func (s *server) beginPrompt(msg *acp.Message) *promptReq {
 		turn:     s.promptSeq,
 		cancel:   make(chan struct{}),
 	}
-	// Everything already accepted, running or not: on cursor all of it is
-	// overtaken by this prompt, and a record the runner has not picked up yet
-	// is just as overtaken as the one in flight.
-	overtaken := append([]*promptReq(nil), s.queued...)
-	if s.running != nil {
-		overtaken = append(overtaken, s.running)
-	}
 	s.queued = append(s.queued, r)
 	s.mu.Unlock()
 
-	if s.script == "long-turn" {
-		// Cursor has no queue: a second prompt cancels the turn in flight and
-		// runs instead of it (cursor-second-prompt.jsonl 14.01). Nothing is
-		// broadcast: cursor has no queue extension at all.
-		for _, prev := range overtaken {
-			s.cancelReq(prev)
-		}
-		return r
-	}
 	// Grok broadcasts the queue as soon as the prompt lands, before it
 	// broadcasts what is running.
 	s.broadcastQueue()
@@ -522,8 +505,7 @@ const holdBtwMarker = "HOLD-BTW"
 // handleBtw answers _x.ai/btw the way live grok does: the answer in the nested
 // {"result":{"answer":…}} payload, at once and whether or not a turn runs —
 // except a question holding holdBtwMarker, which is never answered. The bare
-// x.ai/btw answers -32601, as live; so do the cursor scripts and
-// grok-btw-missing.
+// x.ai/btw answers -32601, as live; so does grok-btw-missing.
 func (s *server) handleBtw(msg *acp.Message) {
 	dumpBtw(msg.Params)
 	if !grokScript(s.script) || msg.Method != acp.MethodGrokBtwWrapped || s.script == "grok-btw-missing" {

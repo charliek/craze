@@ -354,7 +354,7 @@ func (failingStore) Upsert(sessions.Row) error { return errors.New("disk full") 
 // failed is index_write, and data.cause is the write's own failure — the text
 // a client draws beside "renamed".
 func TestAnIndexWriteFailureCarriesItsCause(t *testing.T) {
-	h := newHost(t, withIndex(engine.IndexOptions{Store: failingStore{}, CWD: "/w", Provider: "cursor"}))
+	h := newHost(t, withIndex(engine.IndexOptions{Store: failingStore{}, CWD: "/w", Provider: "claude"}))
 	a := h.dial()
 	a.sayHello(nil)
 	e := refusedWith(t, a.call(protocol.MethodSessionSetTitle, protocol.SetTitleParams{SessionID: sid(h), CommandID: a.cmd(), Title: "renamed"}),

@@ -514,7 +514,7 @@ func writeSlashSkill(t *testing.T, dir, name, desc string) {
 }
 
 // TestTheInstallListsTheSkillsAndATurnPicksUpNewOnes is D2 over the real walk
-// (cursor's roots, which the fake agent's default provider has): a skill on
+// (grok's roots, the workspace's .grok/skills here): a skill on
 // disk before Start is in the install delta's catalog — the install trigger's
 // scan runs before the install, so no delta has to follow it — and one written
 // while the session runs is picked up when a turn ends, in a delta of its own.

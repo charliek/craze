@@ -42,7 +42,7 @@ func TestNewRefusesBeforeTheHub(t *testing.T) {
 			t.Fatalf("%v exited %d: stdout %q, stderr %q; want %d, %q", tc.argv, code, stdout, stderr, tc.code, tc.want)
 		}
 	}
-	stdout, stderr, code := executeErr([]string{"new", "--provider", "cursor", "-C", t.TempDir(), "hello"})
+	stdout, stderr, code := executeErr([]string{"new", "--provider", "grok", "-C", t.TempDir(), "hello"})
 	if code != 1 || stdout != "" || !regexp.MustCompile(`^craze new: hub: no hub in a test binary[^\n]*\n$`).MatchString(stderr) {
 		t.Fatalf("craze new with no hub exited %d: stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -59,8 +59,8 @@ func TestNewRefusesBeforeTheHub(t *testing.T) {
 // case that reaches the hub meets this test binary's none (hub.ErrNoHub).
 func TestNewProviderBeforeTheHub(t *testing.T) {
 	const (
-		unknown   = `craze: unknown provider "nosuch" (want cursor, grok, claude, antigravity, codex, or native)` + "\n"
-		noDefault = "craze new: no default provider yet; pass --provider cursor, grok, claude, antigravity, codex or native\n"
+		unknown   = `craze: unknown provider "nosuch" (want grok, claude, antigravity, codex, or native)` + "\n"
+		noDefault = "craze new: no default provider yet; pass --provider grok, claude, antigravity, codex or native\n"
 	)
 	noHub := regexp.MustCompile(`^craze new: hub: no hub in a test binary[^\n]*\n$`)
 	for _, tc := range []struct {
@@ -84,7 +84,7 @@ func TestNewProviderBeforeTheHub(t *testing.T) {
 		{name: "empty, no default", argv: []string{"--provider", ""}, code: 1, want: noDefault},
 		{name: "absent, no default, CRAZE_PROVIDER is not the hub's default", env: "grok", code: 1, want: noDefault},
 		{name: "absent, no default, --json goes to the hub", argv: []string{"--json"}, code: 1, wantLike: noHub},
-		{name: "absent, a configured default", config: "provider = \"cursor\"\n", code: 1, wantLike: noHub},
+		{name: "absent, a configured default", config: "provider = \"grok\"\n", code: 1, wantLike: noHub},
 		// The hub trims config.toml's provider (session.create), so a blank
 		// one is no default here too; an unknown one is the hub's own refusal.
 		{name: "absent, a blank configured default", config: "provider = \"  \"\n", code: 1, want: noDefault},
@@ -220,7 +220,7 @@ func TestNewThroughAHubFromAnotherDirectory(t *testing.T) {
 	if err := os.MkdirAll(crazeA, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	config := fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", agentBin)
+	config := fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", agentBin)
 	if err := os.WriteFile(filepath.Join(crazeA, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestNewThroughAHubFromAnotherDirectory(t *testing.T) {
 	}
 	hubAsChild(t, cliChildHubHosts+"=1")
 
-	stdout, stderr, code := executeErr([]string{"new", "-C", b, "--provider", "cursor", "fix", "the", "build"})
+	stdout, stderr, code := executeErr([]string{"new", "-C", b, "--provider", "grok", "fix", "the", "build"})
 	if code != 0 || stderr != "" {
 		t.Fatalf("craze new exited %d: stdout %q, stderr %q (hub log: %s)", code, stdout, stderr, hubLog(env)())
 	}
@@ -276,7 +276,7 @@ func TestNewThroughAHubFromAnotherDirectory(t *testing.T) {
 	// The host persists its provider just after its start publishes
 	// readiness, which is what the create's answer waits for: the save can
 	// follow the answer (r32 8, SF-117), so it is awaited, within 10 s.
-	persisted := regexp.MustCompile(`(?m)^provider = "cursor"$`)
+	persisted := regexp.MustCompile(`(?m)^provider = "grok"$`)
 	var cfg []byte
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		cfg, err = os.ReadFile(filepath.Join(crazeA, "config.toml"))
@@ -304,7 +304,7 @@ func TestNewThroughAHubFromAnotherDirectory(t *testing.T) {
 	}
 
 	// --json, no prompt: the hub's result as it wrote it.
-	stdout, stderr, code = executeErr([]string{"new", "-C", b, "--provider", "cursor", "--json"})
+	stdout, stderr, code = executeErr([]string{"new", "-C", b, "--provider", "grok", "--json"})
 	var res protocol.CreateResult
 	if code != 0 || stderr != "" || json.Unmarshal([]byte(stdout), &res) != nil || res.Prompt != protocol.CreatePromptNone ||
 		res.Session.Approximate || res.Session.Host.Workspace != b || strings.Count(stdout, "\n") != 1 {

@@ -109,7 +109,7 @@ func TestStubSetModelInstallsTheModelsCatalog(t *testing.T) {
 		t.Fatalf("a model with no entry advertises %s", catalogIDs(got))
 	}
 
-	// Per-model values persist, as cursor's do.
+	// Per-model values persist, as an ACP agent's do.
 	if _, err := s.SetModel(context.Background(), "c-4", "fast"); err != nil {
 		t.Fatal(err)
 	}

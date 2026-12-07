@@ -103,7 +103,7 @@ func newResolveCmd() *cobra.Command {
 // review's -C, else the working directory — which a relative GROK_HOME is
 // read from, as the launched grok reads it ("" is the working directory).
 func offlineRouteProbe(workspace string) routing.Probe {
-	in := hubAvailInputs(0)
+	in := hubAvailInputs()
 	native := sync.OnceValue(loadNativeProbe)
 	overage := sync.OnceValue(agent.ClaudeOverageHeld)
 	return func(provider, model string) routing.Facts {
@@ -129,10 +129,6 @@ func offlineRouteProbe(workspace string) routing.Probe {
 						return routing.Facts{Billing: routing.APIKey}
 					}
 				}
-			}
-		case "cursor":
-			if os.Getenv("CURSOR_API_KEY") != "" {
-				return routing.Facts{Billing: routing.APIKey}
 			}
 		case "antigravity":
 			return routing.Facts{Efforts: antigravityRouteEfforts(model)}

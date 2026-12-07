@@ -56,13 +56,13 @@ func TestPromptStartFailureTextDoesNotMove(t *testing.T) {
 		},
 		{
 			name: "a refused start with stderr", bin: fake, script: "authfail", stderrLine: "fake: SAID AT START",
-			stdout: `{"type":"error","message":"json-rpc error -32000: authentication failed (run ` + "`agent login`" + `)"}` + "\n",
-			stderr: "fake: SAID AT START\njson-rpc error -32000: authentication failed (run `agent login`)\n",
+			stdout: `{"type":"error","message":"json-rpc error -32000: authentication failed (run ` + "`grok login`" + `)"}` + "\n",
+			stderr: "fake: SAID AT START\njson-rpc error -32000: authentication failed (run `grok login`)\n",
 		},
 		{
 			name: "a refused start without stderr", bin: fake, script: "authfail",
-			stdout: `{"type":"error","message":"json-rpc error -32000: authentication failed (run ` + "`agent login`" + `)"}` + "\n",
-			stderr: "json-rpc error -32000: authentication failed (run `agent login`)\n",
+			stdout: `{"type":"error","message":"json-rpc error -32000: authentication failed (run ` + "`grok login`" + `)"}` + "\n",
+			stderr: "json-rpc error -32000: authentication failed (run `grok login`)\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,9 +84,9 @@ func TestPromptStartFailureTextDoesNotMove(t *testing.T) {
 // (TestServeTakesEverySessionFlag) — so the in-process TUI's start failures
 // read as before.
 func TestOnlyServeOptsIntoTheAgentsWords(t *testing.T) {
-	cursor := agent.CursorProvider()
+	grok := agent.GrokProvider()
 	t.Setenv(rundir.GUISessionEnv, "0")
-	if o := sessionOptions(&tuiFlags{force: true}, t.TempDir(), "", nil, nil, nil, cursor, cursor, sessions.Row{}); o.StartErrAgentStderr || o.StartErrExitHint != "" {
+	if o := sessionOptions(&tuiFlags{force: true}, t.TempDir(), "", nil, nil, nil, grok, grok, sessions.Row{}); o.StartErrAgentStderr || o.StartErrExitHint != "" {
 		t.Fatalf("the TUI's session options opt in: %v, %q", o.StartErrAgentStderr, o.StartErrExitHint)
 	}
 }
@@ -124,7 +124,7 @@ func a6Words(t *testing.T) {
 // the text: the shared head, then the hub's form or the terminal's.
 const (
 	loginHintHead = "; this session runs outside your macOS login session (its launcher was started over ssh): " +
-		"if the agent needs the login keychain, as cursor does,"
+		"if the agent needs the login keychain,"
 	terminalHint = loginHintHead + " start this session from a terminal in your Mac's login session (a Roost tab, Terminal.app)"
 )
 
@@ -227,7 +227,7 @@ func TestServeStartFailureSaysTheAgentsWords(t *testing.T) {
 			if tc.wantPrefix != "" && (!strings.HasPrefix(re.Cause, tc.wantPrefix) || strings.Contains(re.Cause, "login session")) {
 				t.Fatalf("data.cause %q, want %q… and no hint", re.Cause, tc.wantPrefix)
 			}
-			if want := tc.wantPrefix + tc.bin + "; install it, or set [agents].cursor in " + paths.ConfigPath(); tc.wantPrefix != "" && re.Cause != want {
+			if want := tc.wantPrefix + tc.bin + "; install it, or set [agents].grok in " + paths.ConfigPath(); tc.wantPrefix != "" && re.Cause != want {
 				t.Fatalf("data.cause %q\nwant       %q", re.Cause, want)
 			}
 			waitServeLog(t, r, "craze serve: the session did not start: "+re.Cause+"\n")
@@ -322,7 +322,7 @@ func TestNewSaysTheAgentsWordsThroughAHub(t *testing.T) {
 	} {
 		t.Run("forced "+tc.forced, func(t *testing.T) {
 			env, _ := serveHome(t)
-			config := fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t))
+			config := fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t))
 			if err := os.WriteFile(filepath.Join(env.CrazeDir, "config.toml"), []byte(config), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -333,7 +333,7 @@ func TestNewSaysTheAgentsWordsThroughAHub(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, _, err = createThroughHub(stepCtx(t), env, protocol.CreateParams{Cwd: ws, Provider: "cursor", RequestID: id})
+			_, _, err = createThroughHub(stepCtx(t), env, protocol.CreateParams{Cwd: ws, Provider: "grok", RequestID: id})
 			var perr *protocol.Error
 			if !errors.As(err, &perr) || perr.Data.Code != protocol.CodeNotAccepting || perr.Data.Reason != protocol.ReasonStartFailed {
 				t.Fatalf("the create: %v, want refused start_failed (hub log: %s)", err, hubLog(env)())
@@ -349,13 +349,13 @@ func TestNewSaysTheAgentsWordsThroughAHub(t *testing.T) {
 			if perr.Data.Cause != want || perr.Message != "the session did not start: "+want {
 				t.Fatalf("data.cause %q\nmessage    %q\nwant cause %q", perr.Data.Cause, perr.Message, want)
 			}
-			stdout, stderr, code := executeErr([]string{"new", "-C", ws, "--provider", "cursor"})
+			stdout, stderr, code := executeErr([]string{"new", "-C", ws, "--provider", "grok"})
 			if code != 1 || stdout != "" || stderr != "craze new: the session did not start: "+want+"\n" {
 				t.Fatalf("craze new exited %d: stdout %q, stderr %q", code, stdout, stderr)
 			}
 			// --json (plan 035 P5, A10): the same refusal on stdout, whole, so
 			// a script reads .error.data.cause where it reads it on the wire.
-			stdout, stderr, code = executeErr([]string{"new", "--json", "-C", ws, "--provider", "cursor"})
+			stdout, stderr, code = executeErr([]string{"new", "--json", "-C", ws, "--provider", "grok"})
 			var got struct {
 				Error protocol.Error `json:"error"`
 				Kind  string         `json:"kind"`

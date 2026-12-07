@@ -1379,7 +1379,7 @@ func TestNativeCancelSubagent(t *testing.T) {
 
 // TestSubagentCancelIsNativeOnly (§3.10, plan 052 § E3): the per-child stop is
 // native's and claude's. The ACP session implements SubagentCanceller for
-// claude, whose children grant cancel; grok and cursor neither advertise
+// claude, whose children grant cancel; grok neither advertises
 // SubagentCancel nor stop a child — the session answers ErrUnsupported for
 // them, the answer the engine gives a session without the verb — so the TUI
 // never offers the key there.
@@ -1387,7 +1387,7 @@ func TestSubagentCancelIsNativeOnly(t *testing.T) {
 	if _, ok := any((*nativeSession)(nil)).(SubagentCanceller); !ok {
 		t.Fatal("the native session does not implement SubagentCanceller")
 	}
-	for _, p := range []Provider{CursorProvider(), GrokProvider()} {
+	for _, p := range []Provider{GrokProvider()} {
 		if p.Capabilities().SubagentCancel {
 			t.Fatalf("%s advertises SubagentCancel", p.Name())
 		}

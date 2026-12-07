@@ -7,10 +7,14 @@
 
 The TUI is the default command. It refuses to start on a non-tty.
 
-Without `--provider`, a centred **provider** dialog lists `cursor`, `grok`,
+Without `--provider`, a centred **provider** dialog lists `grok`,
 `claude`, `antigravity`, `codex` and `native` (see [Configuration](configuration.md#provider-precedence)) —
 before the session is constructed. The preselected row is the resolved default
-(see [Configuration](configuration.md)). `↑`/`↓`/`Tab` move, `Enter` starts
+(see [Configuration](configuration.md)): `grok` unless `CRAZE_PROVIDER` or
+`provider` in `config.toml` names another. A `cursor` default there, from the
+retired cursor provider, preselects grok; the retired-provider line goes to
+stderr when craze exits, with craze's other diagnostics ([Provider
+precedence](configuration.md#provider-precedence)). `↑`/`↓`/`Tab` move, `Enter` starts
 that row, `Esc` starts the default. After Start the provider cannot change.
 
 A row the command line rules out is not started: `native` with `--agent-bin`
@@ -28,21 +32,19 @@ box starts the default.
 As the dialog opens, craze checks each provider the way
 [`craze providers`](cli.md#craze-providers) does — whether its binary
 resolves (claude's two: the adapter and Claude Code's `claude`, the missing
-one named; antigravity's `agy`; codex's `codex`), whether native has a model provider with a key, and on a Mac
-whether this craze runs in the login session cursor needs — and marks every
-row that cannot start:
+one named; antigravity's `agy`; codex's `codex`), and whether native has a model provider with a key —
+and marks every row that cannot start:
 
 ```text
 ╭────────────────────────────────────────────────────╮
 │provider                                            │
-│> cursor                       unavailable · default│
-│  grok                                              │
+│> grok                         unavailable · default│
 │  claude                                 unavailable│
 │  antigravity                            unavailable│
 │  codex                                  unavailable│
 │  native                                 needs setup│
-│cursor-agent not found on PATH                      │
-│install cursor-agent, or set [agents].cursor in     │
+│grok not found on PATH                              │
+│install grok, or set [agents].grok in               │
 │/home/you/.craze/config.toml                        │
 │↑↓ · tab · enter starts · esc uses default          │
 ╰────────────────────────────────────────────────────╯
@@ -65,7 +67,7 @@ row that cannot start:
   every row ready the dialog looks exactly as it always has.
 - `Enter` on a row that cannot start — or `Esc`, or a click outside the box,
   when the default cannot start — does not start it: the reason becomes
-  `can't start cursor: <reason>` in red, with that provider's fix under it,
+  `can't start grok: <reason>` in red, with that provider's fix under it,
   and the dialog stays open for another choice. Moving the cursor clears it.
   A refusal of the command line's (above) is checked first, and takes the
   reason's rows alone, with no fix under it. It is known only once it is
@@ -91,13 +93,9 @@ row that cannot start:
 
 The states are advice for the dialogs alone: `--provider <id>` and
 `--resume` start exactly as they always have, whatever the check says, so a
-provider it misjudges — cursor's keychain unlocked some other way — can still
-be started by name. On a Mac, cursor needs the GUI login session, so over `ssh`
-run craze from a terminal on the Mac, or through shed-host-agent. A start by
-name that this craze launches itself from outside that session does not hang
-silently: it adds a note, `cursor may not start here: this craze runs outside
-the macOS login session (over ssh), where cursor may not reach the login
-keychain; run craze from a terminal on the Mac`, and the start goes on. `CRAZE_PROVIDER` (like config.toml's `provider`) only
+provider it misjudges can still be started by name. The check does not look
+at the Mac's login session: a provider is never marked for being started over
+`ssh`. `CRAZE_PROVIDER` (like config.toml's `provider`) only
 chooses the dialog's default, which the check gates like any other row:
 `--provider <id>` is the way past it.
 
@@ -169,8 +167,7 @@ viewed stays as long as it is viewed. A row is `<gutter> <glyph> <label>
 <description> <suffix>`: the gutter is `❯` on the selected row (its
 description is accent-coloured too) and blank on the others; `○` while it runs, `✓` when it completed, `✗` when
 it failed, `–` when it was cancelled, and `●` for the one being viewed; the
-label is the sub-agent type (`explore`, `general-purpose`; cursor's rows read
-`task`). While it runs the suffix counts up — `0s · 4.7k tok` — and once it
+label is the sub-agent type (`explore`, `general-purpose`). While it runs the suffix counts up — `0s · 4.7k tok` — and once it
 finishes it reads the duration and model, `2.9s · grok-4.6`. Status row 2
 counts the running ones (`← 2 agents`; `↓ 2 agents` when sessions run in
 detached hosts, where `←` opens the [session list](#session-list) and `↓` is
@@ -199,7 +196,7 @@ On a provider that can stop one child (native and claude), `Delete` or
 `Backspace` on the selected **running** row stops just that child (or a
 [background command](#background-commands-bash-jobs)); the turn
 goes on and the parent reads that the user stopped it. On any other row —
-grok, cursor, antigravity, codex, a finished row, or a claude child that does not let itself be
+grok, antigravity, codex, a finished row, or a claude child that does not let itself be
 stopped — the key goes to the composer as before. This works the same on a
 background sub-agent's row (below).
 
@@ -509,7 +506,7 @@ another craze since counts; else X's default. A remembered level X no longer
 offers is its default. Asking for the model you are already on keeps its
 effort. `/model X <effort>` still sets a level directly, as two steps: the
 switch, then the effort. A model with no effort control has none either way.
-ACP providers (cursor, grok) are unchanged: their effort is whatever the
+The ACP providers (grok, claude, antigravity) are unchanged: their effort is whatever the
 agent's option says after the switch.
 
 #### What the model is told
@@ -565,7 +562,7 @@ off.
 | Key | Action |
 |---|---|
 | `Enter` | with the [`@` file popup](#file-mentions) open on a candidate, pick it; with the slash menu open on a token that is not already typed out in full, accept the highlighted row; on a draft that starts with `!`, run it in your own shell (see [Shell mode](#shell-mode)); otherwise send the draft, or **queue** it while a turn is running (see [Queued messages](#queued-messages)) |
-| `Ctrl+L` | the strong send: on Grok, claude and native, add the draft to the running turn without cancelling it; on Cursor, cancel the running turn and send (it asks first). On an idle session it is a plain send. On a `/btw` draft, where `/btw` is offered, it opens the [side view](#side-questions-btw) as `Enter` does and is never sent into the turn |
+| `Ctrl+L` | the strong send: on Grok, claude, codex and native, add the draft to the running turn without cancelling it; on antigravity, which takes nothing mid-turn, cancel the running turn and send (it asks first). On an idle session it is a plain send. On a `/btw` draft, where `/btw` is offered, it opens the [side view](#side-questions-btw) as `Enter` does and is never sent into the turn |
 | `Alt+Enter`, `Ctrl+J`, `Shift+Enter` | insert a newline. `Shift+Enter` requires a terminal that reports the Shift modifier (see below) |
 | `Esc` | answer the card on top; close a dialog (`/help` included); close the [side view](#side-questions-btw); leave the sub-agent view; kill a running `!` command; clear a `!` draft; hide the slash menu or the [`@` file popup](#file-mentions) for the token under the cursor — a second `Esc` then cancels the running turn; otherwise cancel the running turn (the transcript says `cancelled`), or stop a turn the agent runs on its own (a native [wake](#background-sub-agents), or [claude working on its own](#claude-working-on-its-own)), or, with nothing running, decline the plan offer. An Esc pressed immediately after Enter cancels that turn; craze never writes the cancel ahead of the prompt |
 | `Ctrl+C` | kill a running `!` command, and nothing else — it is the only way to stop one while a card has the keyboard. With none running: cancel the running turn **and everything queued behind it** — the queue, a confirm on screen, a send-now waiting to fire; a second press within one second ends the session; it ends it outright when idle or after an error. Inside the sub-agent view it still cancels the **main** turn, and the view stays open. Inside the [side view](#side-questions-btw), with no card up, it closes the view and does nothing else |
@@ -648,10 +645,10 @@ queue), and `Backspace` cancels it.
 
 ### The three verbs
 
-| Verb | Cursor | Grok, claude, codex, native | Cancels the turn? | Asks first? |
+| Verb | Antigravity | Grok, claude, codex, native | Cancels the turn? | Asks first? |
 |---|---|---|---|---|
 | queue (`Enter` on a draft during a turn) | craze's queue | craze's queue | no | no |
-| send now (`Ctrl+L` on a queued row; on a draft under Cursor) | cancels the turn, then sends | same | **yes** | **yes** |
+| send now (`Ctrl+L` on a queued row; on a draft under antigravity) | cancels the turn, then sends | same | **yes** | **yes** |
 | interject (`Ctrl+L` on a draft under Grok, claude, codex or native) | not offered — `Ctrl+L` is send now | merged into the running turn | no | no |
 
 Grok, codex and native have a mid-turn path: grok's `x.ai/interject` hands it
@@ -666,8 +663,8 @@ queued (or goes at once, if nothing is running), so a turn that ends just
 before the interjection loses nothing — unless the turn was cancelled or the
 queue cleared meanwhile, when the message is not sent: the note says `nothing
 to interject into` and the draft stays in the composer.
-Cursor has none — a second prompt there silently cancels the first — so craze
-never sends one and offers send now instead, always with
+Antigravity has none, so craze never sends it one and offers send now instead,
+always with
 
 ```text
 cancel the running turn and send? enter · esc
@@ -787,9 +784,9 @@ as it is.
 
 What happens next is the provider's. **grok** reads the `@path` in the message
 itself and attaches the whole file to what it sends its model — the message
-unchanged, the file's contents beside it — so no tool row appears. **cursor**
-and **native** receive only the text and read the file with their read tool:
-a `✓ read  README.md` row before the reply (native sometimes searches for the
+unchanged, the file's contents beside it — so no tool row appears.
+**native** receives only the text and reads the file with its read tool:
+a `✓ read  README.md` row before the reply (it sometimes searches for the
 file first).
 
 ### Where the list comes from
@@ -925,7 +922,7 @@ Two other notes can appear when you paste:
 
 | Agent | Receives |
 |---|---|
-| Cursor, Grok | the visible message first, then one image block per chip in order, and, for a scaled image, a line `[Image #1 was downscaled from 3024×1964 to 2000×1299]`. An agent that says it does not take images gets `[Image #N: <path>]` text in place of each image block instead (the chip stays in the message text) (grok 1.0.x is sent images regardless, since it takes them without saying so; the unified grok build advertises image support) |
+| Grok | the visible message first, then one image block per chip in order, and, for a scaled image, a line `[Image #1 was downscaled from 3024×1964 to 2000×1299]`. An agent that says it does not take images gets `[Image #N: <path>]` text in place of each image block instead (the chip stays in the message text) (grok 1.0.x is sent images regardless, since it takes them without saying so; the unified grok build advertises image support) |
 | An agent that rejects the images | when it answers the prompt with an invalid-params error without having done anything with it, craze sends the message once more with each image as `[Image #N: <path>]` text. Updates about the session itself (its command list, mode, settings or title) do not count as doing something. After the agent has done anything for the turn, before its error or since, or you cancelled, the error is shown as it is |
 | Native | the same chips; how the image reaches the model depends on the model: see below |
 | An [interjection](#queued-messages) | always path text, `[Image #N: <path>]`, never image data |
@@ -1057,8 +1054,8 @@ limit. `/clear` and a session change drop it.
 
 On native, the block is **redacted** before it reaches the model, the transcript
 or the journal: a value craze knows as a key (an API key variable's value, a
-stored key) in a command's output becomes `[craze:redacted-credential]`. The ACP agents (cursor,
-grok) get the block verbatim.
+stored key) in a command's output becomes `[craze:redacted-credential]`. Every
+other provider's agent (grok, claude, antigravity, codex) gets the block verbatim.
 
 What is attached is never drawn: your transcript row, the queue band, the queue
 editor and the session title show the message you typed, not the block that
@@ -1071,13 +1068,10 @@ went with it. A `/name` inside a command's output is output and nothing else —
 to the row) — or a click on the row — opens that sub-agent in the main area,
 read-only. Grok and native each stream a sub-agent's own session, so its
 transcript is the child's own prompt, thoughts, tool calls and replies,
-rendered by the same machinery as the main one. Cursor streams no sub-agent
-transcript, so the view is what its `cursor/task` receipt carried: a note
-saying so, the prompt, a `model · duration · agent id` line once the receipt
-landed, and the output when there is one. There is no composer here — you
+rendered by the same machinery as the main one. There is no composer here — you
 cannot prompt or message a sub-agent from craze. On native and claude,
 `Delete`/`Backspace` in a running child's view stops it (see the banner
-below); a grok or cursor sub-agent cannot be stopped from craze. Claude
+below); a grok sub-agent cannot be stopped from craze. Claude
 streams each child's own session too.
 
 The composer's top rule carries the chip `(model) description` —
@@ -1094,9 +1088,6 @@ banner:
   there is one; the `esc to return` half never truncates away) — a child the
   user stopped on native reads exactly `– @general-purpose · cancelled ·
   stopped by the user · esc to return`
-- cursor: `○ @task · receipt only · esc to return` while it runs, then the
-  same warning-coloured finish line with `· receipt only` kept:
-  `✓ @task · completed · receipt only · esc to return`
 
 Entering or leaving cancels nothing. The main turn keeps running underneath —
 while the viewed sub-agent runs, the spinner line is its own
@@ -1119,8 +1110,8 @@ and its card (see [Cards](#cards)).
 
 `/btw <question>` asks the session a quick question about its work without
 interrupting it and without adding to it. It is offered where the session can
-answer one — **native and Grok**; on Cursor `/btw` is not in the menu and
-a typed `/btw …` goes to the agent as the text it is. Where it is offered, a
+answer one — **native and Grok**; on claude, antigravity and codex `/btw` is
+not in the menu and a typed `/btw …` goes to the agent as the text it is. Where it is offered, a
 plugin or skill named `btw` is shadowed, as `/connect` shadows one on native.
 
 It runs whatever the session is doing — mid-turn, and during a turn the agent
@@ -1259,7 +1250,7 @@ starts at. The rule above the input names where and as what the next one would
 start:
 
 ```text
-─────────────────────────── new session → ~/projects/lumen · cursor · Composer 2.5 ─
+───────────────────────────── new session → ~/projects/lumen · grok · Composer 2.5 ─
 ❯ type a prompt to start a session · @ picks a directory · / provider and model
 ```
 
@@ -1301,6 +1292,16 @@ the list up with `could not open <title>: <why>`; `Enter` on another row
 before the first answers opens that one instead, and leaving the list
 abandons the open.
 
+A running session whose provider this craze does not know — a cursor session
+still running in a host from before the upgrade ([The cursor provider is
+gone](../getting-started/upgrading.md#the-cursor-provider-is-gone)), or one a
+newer craze started — is listed and opens like any other, under its own
+provider's name. craze never lends it grok's, the default's, in its place: it
+has the controls its host reports and no others (none before the host
+answers: no interject, `/btw`, effort or fast chip, sub-agent rows, or
+question or plan cards), and craze scans no skill directories for its `/`
+menu.
+
 Once the list has been opened, every session's screen starts with a band — the
 session's title, provider and directory, and `← sessions` on the right:
 
@@ -1337,7 +1338,8 @@ once — `·`, its title, provider and directory. They are chosen as the hub's
 [`craze ps --saved`](cli.md#saved-sessions) choose theirs, with sub-agents'
 sessions shown here, tagged. A session is shown by its newest index row,
 the one a resume loads, and only when that row can be resumed: one whose
-newest row is of a provider this craze does not know (a newer craze's), or
+newest row is of a provider this craze does not know (a newer craze's, or the
+retired cursor's), or
 one the protocol could not carry — an id over 512 bytes, a directory over
 4096 bytes or not absolute — is not shown at all, never by an older row. `Enter` on one resumes it in
 this terminal: a session host is started in the directory the session ran in
@@ -1348,7 +1350,7 @@ is back. A saved session that another terminal has resumed meanwhile is
 opened where it runs. The command line's own session flags (`--provider`,
 `--model`, `--effort`, `--fast`/`--no-fast`, `--ask`, `--plan`) were for the
 session it started and are not applied to a resumed one; its permission mode
-and `--plugin-dir` are, and so is `--agent-bin` (with `CRAZE_AGENT_BIN`) when
+is, and so is `--agent-bin` (with `CRAZE_AGENT_BIN`) when
 the session's provider is the launch's own — any other runs the binary
 [`[agents]`](configuration.md#agent-binaries) or `PATH` gives it. A
 session whose directory is gone, or whose provider this craze cannot resume,
@@ -1392,7 +1394,7 @@ The new session runs:
 - at the effort and fast mode chosen with [`/effort` and
   `/fast`](#effort-and-fast-mode), else the model's own.
 - with the **permission mode** of the session you came from (`--force` or
-  `--no-force`, as its host reports it), the launch's `--plugin-dir`, and —
+  `--no-force`, as its host reports it), and —
   when its provider is the launch's own — its `--agent-bin` (and
   `CRAZE_AGENT_BIN`); a session of any other provider runs the binary
   [`[agents]`](configuration.md#agent-binaries) or `PATH` gives it. The
@@ -1460,7 +1462,7 @@ pick one with @`), and nothing starts.
 
 ```text
 ───────────────────────────────────────────────────────── commands ─
-❯ /provider  provider for new sessions             cursor
+❯ /provider  provider for new sessions             grok
   /model     model for new sessions                Composer 2.5
   /exit      quit; sessions keep running
 ```
@@ -1468,7 +1470,7 @@ pick one with @`), and nothing starts.
 `/provider` and `/model` set what every session started from the list runs,
 until you change them or craze quits — across every opening of the list and
 whichever session you came from. The rule over the input names them, and the
-hint line says `new sessions use cursor · Composer 2.5` when one is chosen.
+hint line says `new sessions use grok · Composer 2.5` when one is chosen.
 Choosing a command lists its values; `↑` `↓` choose, typing narrows,
 `Tab` or `Enter` uses the highlighted one, `Esc` hides the popup. A `/` word no
 command starts with is a prompt (an agent's own slash command), and opens
@@ -1491,8 +1493,8 @@ nothing.
   the provider new sessions run — with what came of it on the hint line and
   the states checked again; choose native again once it is ready. Choosing one
   that can start **resets the model** to that
-  provider's default: for cursor and grok, the agent's own (`default`: no
-  model is passed); for native, the model a native session started with no
+  provider's default: for every provider but native, the agent's own
+  (`default`: no model is passed); for native, the model a native session started with no
   `--model` would use ([which model a session starts
   on](#which-model-a-session-starts-on)) — the newest remembered model whose
   provider has a key and that the source order does not hide, else your
@@ -1507,18 +1509,18 @@ nothing.
   order they were last picked and the rest by name, with no label — the same
   order a native session's own `/model` lists. The list reads the memory and
   never writes it: only a switch made inside a native session does.
-  cursor and grok name their models only once a session has started, so
+  Every other provider names its models only once a session has started, so
   craze lists **the catalog the last session of that provider installed** —
-  cursor's grok group first and the rest by name, grok's in the agent's own
-  order (as in [the model dialog](#model-dialog)) —
+  in [the model dialog](#model-dialog)'s order, so grok's in the agent's own
+  order —
   every detached host records it in the [model catalog
-  cache](configuration.md#model-catalog-cache) — titled with its age (`cursor
+  cache](configuration.md#model-catalog-cache) — titled with its age (`grok
   models for new sessions · last seen 3h ago`), the agent's own `default`
   first — always offered, and no model is passed with it; a model of the
   catalog whose id happens to be `default` is a row of its own, and passes
   `--model default`. A catalog can be stale: it is a list of choices, nothing
   more. With
-  no catalog recorded yet the popup says `no cursor catalog seen yet · enter
+  no catalog recorded yet the popup says `no grok catalog seen yet · enter
   uses the id as typed`: `/model <id>` then takes the id as typed, as `craze
   --model <id>` would, and so does `Enter` on an id no listed model matches. A
   bad id fails that session's start the way `--model` does, on the hint line.
@@ -1534,8 +1536,19 @@ typed provider is taken as it always was.
 
 A session started from the list is saved as the last provider started, as any
 launch is (see [Configuration](configuration.md)), so the next `craze` without
-`--provider` preselects its provider in the provider dialog. The list's own
-choice still lasts only until craze quits.
+`--provider` preselects its provider in the provider dialog — except one on
+the launch's fallback provider that `/provider` did not choose: grok standing
+in for a retired `cursor` (or an unknown id) in `config.toml` or
+`$CRAZE_PROVIDER`. Its host resolves that default itself and saves nothing,
+and `config.toml` is left as it is ([Provider
+precedence](configuration.md#provider-precedence)). The list's own choice
+still lasts only until craze quits.
+
+A list opened over a session whose host still runs the retired `cursor`
+provider (an older craze's) starts no new session of it: with no `/provider`
+choice, `Enter` says `a new session cannot run provider "cursor"; Cursor's
+models now run on grok: --provider grok --model composer-2.5` on the hint
+line. Choose a provider with `/provider`.
 
 ### Effort and fast mode
 
@@ -1559,8 +1572,8 @@ listed once what you type is the start of its name and of no other command —
   older host), read from the table — `default` alone for a model with no
   effort control. The table is read again at each opening of the list and
   each choice of model, since the start model follows the [model
-  memory](configuration.md#model-memory-recentjson). On an ACP provider
-  (cursor, grok), whose levels are known only once a session runs, it
+  memory](configuration.md#model-memory-recentjson). On every other
+  provider, whose levels are known only once a session runs, it
   offers every level: `default`, `none`, `minimal`, `low`, `medium`, `high`,
   `xhigh`, `max` and `ultra` (and so does native for the moment between a choice of
   model and its table being read). `none` is a level some models list (on
@@ -1576,7 +1589,7 @@ highlighted value, the one in use is marked `current` — and `/effort high` or
 is refused on the hint line. A choice lasts as the provider and model do, until
 you change it or craze quits; choosing a provider or a model does not reset
 it. The rule over the input appends it — `new session → ~/projects/lumen ·
-cursor · Grok · high · fast`, or `· no fast` with fast mode off — and says
+grok · Grok · high · fast`, or `· no fast` with fast mode off — and says
 nothing while both are `default`. An effort kept from before you chose a model
 that does not offer it is still passed to the new session, but the rule and the
 hint line say so — `· max (not offered)` — and the popup marks nothing
@@ -1816,7 +1829,7 @@ spent, the turn's amount then the session's:
 | nothing priced at all | `34% ctx · 12.3k / 1.21M tok` |
 | a window craze does not know | `$0.04 / $1.20` (the `NN% ctx ·` prefix is left out) |
 | a claude or codex session | `3% ctx · 59.6k / 122k tok · max · 7d 45%` |
-| no usage yet (cursor, grok, antigravity, or before native's first step or claude's/codex's first report) | no part at all |
+| no usage yet (grok, antigravity, or before native's first step or claude's/codex's first report) | no part at all |
 
 `NN% ctx` is the context's share of the context the model works within: its
 [context default](configuration.md#native-context-default) when it has one,
@@ -1894,7 +1907,7 @@ options with nothing typed kept. On a single-choice question the text is the
 answer on its own; on a multiple-choice one it joins the options toggled, and
 `Enter` in the input confirms both. The row the answer leaves quotes the text
 (`? Do you prefer red or blue? → "teal"`). Claude reads text beside a pick as a
-note on it. A text answer is at most 4096 bytes. Cursor and grok questions take
+note on it. A text answer is at most 4096 bytes. Grok questions take
 no free text and have no such row.
 
 **claude's cards.** `Esc` on a claude question card cancels the question, as
@@ -2017,7 +2030,7 @@ row.
 The menu opens on the `/` token under the cursor, not only on a whole-line
 `/name`: a `/` at offset 0 of the draft or right after any whitespace starts a
 token, so typing `see /gau` mid-sentence opens the menu on `/gau` the way
-Cursor's and Grok's own TUIs already let you invoke a skill there. `foo/bar`
+Grok's own TUI already lets you invoke a skill there. `foo/bar`
 and `https://x` never trigger — the `/` has to sit at the start of the draft
 or follow whitespace, not mid-word. A bare `/`, anywhere in the draft, opens
 on an empty token and lists the whole catalog; that is how you browse it.
@@ -2106,31 +2119,23 @@ file.
 
 Skills come from the agent's own ACP catalog first: Grok's ACP server loads a
 plugins service, so its catalog already carries every plugin skill it has
-enabled, named and expanded by Grok itself — craze changes nothing there.
-Cursor's ACP server never constructs a plugins service, so its catalog never
-carries anything a plugin ships, command or skill, and never expands one
-either: sent as prompt text, `/watch-pr` reaches the model as the two words
-`/watch-pr`, and the model is left to guess what they meant. Everything
-Cursor's catalog *does* carry — project and user skills, `.cursor/commands`,
-`.claude/commands`, and workspace and global commands — is still expanded by
-cursor itself exactly as before. The on-disk scan is a supplement, for
-project skills the session's own catalog does not carry (Grok in particular
-does not advertise its own project skills over ACP, so the walk is their
-only path to the menu): Cursor walks `.cursor/skills`, `.agents/skills`,
-`.codex/skills`, `.claude/skills` under the workspace and `$HOME`, still
-skipping `.cursor/plugins`; Grok walks `.grok/skills` and `.agents/skills`.
+enabled, named and expanded by Grok itself — craze changes nothing there, and
+`/plugin:name` typed by hand for a skill Grok advertises bare is honoured by
+Grok's own resolver. On every agent provider craze expands no command or
+skill itself (codex's structural skill input, above, aside): a `/name` typed
+by hand reaches the agent as typed, and the agent's own catalog decides what
+it means. The on-disk scan is a supplement, for project skills the session's
+own catalog does not carry — Grok does not advertise its own project skills
+over ACP, so the walk is their only path to the menu: for grok, craze walks
+`.grok/skills` and `.agents/skills`, under the workspace and then `$HOME`.
 The unified grok build scans `.claude` and `.cursor` itself and advertises
-what it finds there over ACP, so those reach the menu through its catalog;
-craze's own walk for grok is still the two roots above.
+what it finds there over ACP, so those reach the menu through its catalog.
 Under `$HOME`, top-level symlinked skill directories are followed safely (to
-read their direct `SKILL.md`) and deduplicated by file identity; workspace-level
-symlinks (and, on Cursor, symlink targets inside `.cursor/plugins`) are skipped.
-Cursor and Grok disagree on how a skill on disk gets its name — **Cursor
-names it after the skill's directory**, whatever its frontmatter says;
-**Grok names it after the frontmatter `name`**, falling back to the
-directory only when there is none — and on both, `user-invocable: false` in
-the frontmatter hides the skill from the menu the same way it hides it from
-the agent's own catalog.
+read their direct `SKILL.md`) and deduplicated by file identity;
+workspace-level symlinks are skipped. A skill on disk is named as Grok names
+it, **after the frontmatter `name`**, falling back to the directory only when
+there is none, and `user-invocable: false` in the frontmatter hides the skill
+from the menu the same way it hides it from the agent's own catalog.
 
 The menu is drawn from the session's [slash catalog](protocol.md#slash-catalog),
 which the session's host builds and publishes, so every client attached to the
@@ -2155,24 +2160,21 @@ reconnect whose snapshot could not carry the catalog — gets the menu the TUI
 builds itself, as before: the TUI walks the disk when the session comes up,
 when it goes over to its own menu, and each time a bare `/` is typed.
 
-For Cursor, craze makes up the difference itself: it finds a plugin's
-commands and skills on disk and expands them into the prompt the way
-cursor's own TUI does, so `/watch-pr` and the rest of a plugin's commands
-reach the menu and work when sent even though Cursor's ACP server never
-sees them. It looks in three places, first source wins on a `plugin:name`
-collision: `--plugin-dir` directories, in the order given; then the cursor
-plugin cache (`~/.cursor/plugins/cache/<marketplace>/<plugin>/<version>/`,
-the version with the newest modification time among those carrying that
-plugin's `.cache-complete` sentinel — a plugin with no finished install
-contributes nothing); then Claude Code's enabled plugins
+A **native** session has no agent of its own to expand anything, so craze
+does: its menu carries the commands and skills of this project and your own,
+in Claude Code's layout (`.claude/commands`, `.claude/skills`,
+`.agents/skills`, `~/.claude/skills`, `~/.agents/skills` and the rest), and
+what Claude Code's enabled plugins ship
 (`~/.claude/plugins/installed_plugins.json`, filtered by the workspace's and
-the user's `.claude/settings.json` the way cursor's own loader filters
-them). An entry is offered under its own bare name when nothing else —
-Cursor, a builtin, another plugin — claims that name, and under
-`plugin:name` on a collision or when Cursor or a builtin already owns the
-bare spelling. The menu's order stays builtins, then whatever Cursor
-advertised, then these plugin rows, then disk skills, the same
-case-insensitive first-name-wins dedupe as everywhere else.
+the user's `.claude/settings.json`), each class under its
+[`[compat.claude]`](configuration.md#claude-content-compatclaude) key. An
+entry is offered under its own bare name when nothing else — a builtin,
+native's own `/compact`, another entry — claims that name, and under
+`plugin:name` on a collision or when a builtin already owns the bare
+spelling. The menu's order stays builtins, then the session's own commands,
+then these rows, the same case-insensitive first-name-wins dedupe as
+everywhere else. `user-invocable: false` keeps an entry out of the menu, and
+it does not expand.
 
 Typing `:` is how you ask for a plugin's qualified spelling: `/git-c` finds
 `watch-pr` and `merge-pr` through the plugin's own name even when neither
@@ -2181,56 +2183,25 @@ collides with anything else, `Tab` on `/git-commands:w` inserts
 `Enter` sends on either fully-typed spelling. A name several plugins share
 (four installs on this machine each ship a `/rescue`) is never offered
 bare, so a bare `/rescue` typed by hand is not a plugin reference at all —
-it goes to the agent as ordinary text, the same as any other name nothing
+it goes to the model as ordinary text, the same as any other name nothing
 advertises.
 
-Under the user's transcript entry, a plugin reference leaves a dim
+In a native draft a reference counts only as the first word of a line, after
+any leading spaces or tabs, so `cd /build && make` never expands a project
+command called `build`; several references compose by being written on lines
+of their own, and a `/name` inside a `!` command's output never expands.
+Under the user's transcript entry, a reference leaves a dim
 `⤷ plugin:name (kind)` line — the qualified spelling and whether it was a
-command or a skill, never the body itself. A command's body substitutes
-`$ARGUMENTS` and `$1`..`$99` from the typed arguments, cursor's own rule for
-plugin commands; a skill's body is sent whole and unsubstituted, because
-that is what cursor itself does with a skill's content — the arguments show
-up only in the block's lead sentence and its `args` attribute. Both substitute `${CLAUDE_PLUGIN_ROOT}`
-and `${CURSOR_PLUGIN_ROOT}` with the plugin's own install path. Up to 8
-references expand per prompt, first occurrence of each name only; a
-headless `craze prompt --json` run can read the whole block in the
-`command` event's `text` field (see [CLI reference](cli.md#json-events)).
-Grok changes on none of this: it already advertises and expands every
-plugin skill itself, so craze's menu and wire are exactly what they were
-before, and `/plugin:name` typed by hand for a skill Grok advertises bare is
-honoured by Grok's own resolver.
-
-Cursor's ACP catalog lands a few seconds after the session starts
-(`session/new` itself carries none of it), so a `/` typed right away shows
-only craze's builtins, whatever plugin rows resolved from disk — qualified,
-see below — and whatever the disk scan already found; the rest appears once
-the agent advertises it. Plugin rows stay qualified for exactly that window:
-a row shown as `plugin:name` before Cursor's first catalog update goes bare
-the moment that update confirms nothing else owns the name, so the menu
-renames itself once per session; a draft already typed with the qualified
-spelling keeps resolving no matter which way the row is drawn, so nothing
-sent during that window is ever wrong. If Cursor ever stopped sending the
-catalog altogether, plugin rows would simply stay qualified for the whole
-session — safe, just less tidy.
-
-`craze prompt`'s one-shot turn does not get to wait out that window by
-watching the menu, so when the very first prompt of a session carries a
-slash token that does not yet resolve, craze holds it for up to 5 seconds so
-a bare name is not sent before the catalog can say whether it is really
-unclaimed. `Esc` cancels the wait like any other turn — the prompt never
-reaches the wire. A draft with no slash token, an already-qualified name, or
-any prompt after the first never waits, and falling through the 5 seconds
-unresolved is exactly the old behaviour: the draft goes out verbatim.
-
-Two things worth knowing about where plugin rows come from. The cursor
-plugin cache is read as *installed*, not as currently enabled, so a plugin
-the account has since turned off keeps its cache until cursor prunes it and
-craze can still offer it — because craze expands the command itself rather
-than counting on the agent to recognise it, that is optimistic about what
-the account still has on, not a lie about what will happen. And because the
-token scan reads the whole prompt line the way cursor's own regex does, a
-stray `/watch-pr` in the middle of a sentence ("see /watch-pr for context")
-expands exactly as if it had been typed at the start.
+command or a skill, never the body itself. A command's or a skill's body
+substitutes `$ARGUMENTS` and `$1`..`$99` from the typed arguments,
+`${CLAUDE_PLUGIN_ROOT}` with the plugin's own install path (but no longer
+`${CURSOR_PLUGIN_ROOT}`, which reaches the model as written),
+`${CLAUDE_SKILL_DIR}` with the skill's directory and `${CLAUDE_SESSION_ID}`
+with the session's id; arguments a body has no placeholder for follow it
+under `**ARGUMENTS:**`. Up to 8 references expand per prompt, first
+occurrence of each name only; a headless `craze prompt --json` run can read
+the whole block in the `command` event's `text` field (see [CLI
+reference](cli.md#json-events)).
 
 ### `/connect`
 
@@ -2244,7 +2215,7 @@ key with the provider: a wrong one shows as an error on first use. The
 signed in to instead, in the same box (below). **OpenAI** in the list is
 OpenAI's API on a key, billed per token
 ([OpenAI](configuration.md#openai)); the ChatGPT plan is the subscription.
-It exists in native sessions only: in a cursor or grok session it is not in
+It exists in native sessions only: in any other provider's session it is not in
 the menu, and a typed `/connect` goes to the agent as ordinary text. It is also
 what the last row of native's [`/model`](#model-dialog) opens, while some
 provider has no key, and what picking native opens before any session while
@@ -2545,8 +2516,7 @@ advertises, other than `mode` and `model` (semantic category first, then id,
 in the agent's own order). `effort`
 (`low medium high xhigh`, the picked one bracketed) and `fast` (`on`/`off`)
 are drawn exactly as they always were, whichever id or name the agent files
-them under; any other option the model offers — `context` or `thinking` on
-cursor's Claude models — gets a tab too, labelled with the agent's own name,
+them under; any other option the model offers gets a tab too, labelled with the agent's own name,
 lowercased, showing its raw values. A tab is shown whenever the catalog
 advertises the option; there is no capability-bit gate on a tab (the
 provider's effort/fast bits gate only the status-row chips, never a control
@@ -2554,8 +2524,7 @@ the model itself advertises). The one exception is a `claude` session's
 `fast`, which is never offered: Claude's fast mode bills as extra usage on a
 Claude plan, and craze keeps it off ([The claude
 provider](configuration.md#what-craze-sets)).
-Composer-2.5 shows `fast` alone; claude-opus-5 shows `effort`, `fast`,
-`context` and `thinking`. On grok the tabs follow the model the same way:
+On grok the tabs follow the model:
 grok's per-model `Speed` option (values `false`/`true`, advertised only by the
 models that have a fast tier) is the `fast` tab, and its `Reasoning Effort`
 the `effort` tab — gpt-6.2-sol shows `effort` and `fast`, composer-2.5 `fast`
@@ -2578,8 +2547,8 @@ its own, so nothing is regrouped or sorted) — except that the
 ChatGPT plan's models stay together in the account's own order, and
 Anthropic's together newest first, each block placed by its provider's name
 (so Anthropic's come first among the rest). An ACP provider
-(cursor, grok) has no model memory, so cursor's list starts at the `grok`
-group and grok's, after the current model, at the agent's first.
+(grok, claude, antigravity) has no model memory, so grok's list, after the
+current model, starts at the agent's first.
 
 A native session lists only the models of providers that have a key — an
 exported variable or a stored one ([Keys](configuration.md#keys)) — never
@@ -2652,7 +2621,7 @@ asked for and its row is that model's levels, as its facts state them; `Enter`
 then sends that row's effort for it, after the switch lands, so the switch
 ends on the effort the box showed.
 
-On an ACP provider (cursor, grok), and against a host from before
+On an ACP provider (grok, claude, antigravity), and against a host from before
 `effortFacts`, the dialog does not rebuild itself for the model under the
 cursor: the tabs on screen are the current model's, and highlighting another
 model in the list never previews its options. A choice made on a tab still

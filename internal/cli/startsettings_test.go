@@ -74,7 +74,7 @@ func boolPtr(v bool) *bool { return &v }
 // override used to reach (SF-93's negative control). A config value craze
 // cannot take is said on diag and ignored; native has no binary.
 func TestAgentBinaryOrder(t *testing.T) {
-	cursor, grok, native := agent.CursorProvider(), agent.GrokProvider(), agent.NativeProvider()
+	grok, agy, native := agent.GrokProvider(), agent.AntigravityProvider(), agent.NativeProvider()
 	for _, tc := range []struct {
 		name      string
 		p, launch agent.Provider
@@ -83,14 +83,14 @@ func TestAgentBinaryOrder(t *testing.T) {
 		want      agentBin
 		wantDiag  bool
 	}{
-		{name: "own: the flag first", p: cursor, launch: cursor, flag: "/f", env: "/e", config: "cursor = \"/c\"", want: agentBin{path: "/f"}},
-		{name: "own: then the variable", p: cursor, launch: cursor, env: "/e", config: "cursor = \"/c\"", want: agentBin{}},
-		{name: "own: then [agents]", p: cursor, launch: cursor, config: "cursor = \"/c\"", want: agentBin{path: "/c", noEnv: true}},
-		{name: "own: then PATH", p: cursor, launch: cursor, want: agentBin{noEnv: true}},
-		{name: "another: [agents], never the flag or the variable", p: grok, launch: cursor, flag: "/f", env: "/e", config: "grok = \"/g\"", want: agentBin{path: "/g", noEnv: true}},
-		{name: "another: PATH, never the flag or the variable", p: grok, launch: cursor, flag: "/f", env: "/e", config: "cursor = \"/c\"", want: agentBin{noEnv: true}},
-		{name: "a relative [agents] is ignored", p: grok, launch: cursor, config: "grok = \"bin/grok\"", want: agentBin{noEnv: true}, wantDiag: true},
-		{name: "native has none", p: native, launch: cursor, flag: "/f", env: "/e", config: "cursor = \"/c\"", want: agentBin{}},
+		{name: "own: the flag first", p: grok, launch: grok, flag: "/f", env: "/e", config: "grok = \"/c\"", want: agentBin{path: "/f"}},
+		{name: "own: then the variable", p: grok, launch: grok, env: "/e", config: "grok = \"/c\"", want: agentBin{}},
+		{name: "own: then [agents]", p: grok, launch: grok, config: "grok = \"/c\"", want: agentBin{path: "/c", noEnv: true}},
+		{name: "own: then PATH", p: grok, launch: grok, want: agentBin{noEnv: true}},
+		{name: "another: [agents], never the flag or the variable", p: agy, launch: grok, flag: "/f", env: "/e", config: "antigravity = \"/g\"", want: agentBin{path: "/g", noEnv: true}},
+		{name: "another: PATH, never the flag or the variable", p: agy, launch: grok, flag: "/f", env: "/e", config: "grok = \"/c\"", want: agentBin{noEnv: true}},
+		{name: "a relative [agents] is ignored", p: agy, launch: grok, config: "antigravity = \"bin/agy\"", want: agentBin{noEnv: true}, wantDiag: true},
+		{name: "native has none", p: native, launch: grok, flag: "/f", env: "/e", config: "grok = \"/c\"", want: agentBin{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(envAgentBin, tc.env)
@@ -123,17 +123,17 @@ func TestSessionOptionsCarryTheStartSettings(t *testing.T) {
 	t.Setenv(envAgentBin, "")
 	crazeHome(t)
 	_, f := parseTUIFlags(t, "--effort", " high ", "--no-fast", "--agent-bin", "/f")
-	cursor, grok := agent.CursorProvider(), agent.GrokProvider()
-	own := sessionOptions(f, t.TempDir(), "", nil, nil, nil, cursor, cursor, sessions.Row{})
+	grok, agy := agent.GrokProvider(), agent.AntigravityProvider()
+	own := sessionOptions(f, t.TempDir(), "", nil, nil, nil, grok, grok, sessions.Row{})
 	if own.Effort != "high" || own.Fast == nil || *own.Fast || own.Binary != "/f" || own.NoBinaryEnv {
 		t.Fatalf("the launch's own session: %+v", own)
 	}
-	other := sessionOptions(f, t.TempDir(), "", nil, nil, nil, grok, cursor, sessions.Row{})
+	other := sessionOptions(f, t.TempDir(), "", nil, nil, nil, agy, grok, sessions.Row{})
 	if other.Effort != "high" || other.Fast == nil || other.Binary != "" || !other.NoBinaryEnv {
 		t.Fatalf("another provider's session: %+v", other)
 	}
 	_, none := parseTUIFlags(t)
-	if o := sessionOptions(none, t.TempDir(), "", nil, nil, nil, cursor, cursor, sessions.Row{}); o.Effort != "" || o.Fast != nil {
+	if o := sessionOptions(none, t.TempDir(), "", nil, nil, nil, grok, grok, sessions.Row{}); o.Effort != "" || o.Fast != nil {
 		t.Fatalf("no start settings: %+v", o)
 	}
 }
@@ -157,22 +157,21 @@ func ran(marker string) bool {
 	return err == nil
 }
 
-// grokBinary sets up a grok agent binary that runs the fake as script, the
-// way where says — "config" in `[agents].grok` of this test's CRAZE_HOME,
-// "path" as `grok` on PATH — and answers its marker.
-func grokBinary(t *testing.T, where, script string) string {
+// agyBinary sets up an antigravity agent binary (agy) that runs the fake as
+// script, the way where says — "config" in `[agents].antigravity` of this
+// test's CRAZE_HOME, "path" as `agy` on PATH — and answers its marker: another
+// provider's binary than the launch's grok, told apart from the fake itself.
+func agyBinary(t *testing.T, where, script string) string {
 	t.Helper()
-	t.Setenv("XAI_API_KEY", "")
-	t.Setenv("GROK_CODE_XAI_API_KEY", "")
-	marker := filepath.Join(t.TempDir(), "grok-ran")
+	marker := filepath.Join(t.TempDir(), "agy-ran")
 	dir := t.TempDir()
-	bin := agentWrapper(t, dir, "grok", script, marker)
+	bin := agentWrapper(t, dir, "agy", script, marker)
 	switch where {
 	case "config":
 		// Into the CRAZE_HOME the test already has: the registry's namespace
 		// is keyed by it.
 		home := os.Getenv("CRAZE_HOME")
-		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(fmt.Sprintf("[agents]\ngrok = %q\n", bin)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(fmt.Sprintf("[agents]\nantigravity = %q\n", bin)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	case "path":
@@ -202,20 +201,20 @@ func hasEnv(env []string, key string) bool {
 }
 
 // TestTheListGivesAnotherProvidersSessionItsOwnBinary is A13's second leg: a
-// cursor launch with --agent-bin, or with CRAZE_AGENT_BIN, starts a cursor
-// session and then a grok one from the list. The cursor host is the launch's
-// own provider's — the flag on its command line, the variable in its
-// environment, and the fake (not the grok binary) runs — the negative control
-// of the grok host, which is passed neither, the variable left out of its
-// environment, and runs the grok binary `[agents].grok` names, or `grok` on
-// PATH. A saved grok row resumed from the list is the same.
+// grok launch with --agent-bin, or with CRAZE_AGENT_BIN, starts a grok
+// session and then an antigravity one from the list. The grok host is the
+// launch's own provider's — the flag on its command line, the variable in its
+// environment, and the fake (not the agy binary) runs — the negative control
+// of the antigravity host, which is passed neither, the variable left out of
+// its environment, and runs the agy binary `[agents].antigravity` names, or
+// `agy` on PATH. A saved antigravity row resumed from the list is the same.
 func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 	for _, via := range []string{"flag", "env"} {
 		for _, where := range []string{"config", "path"} {
 			t.Run(via+"/"+where, func(t *testing.T) {
 				env, ws, cmds := launchHome(t, nil)
 				t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-				marker := grokBinary(t, where, "grok-echo")
+				marker := agyBinary(t, where, "antigravity-basic")
 				f := launchFlags(t, ws)
 				fake := f.agentBin
 				if via == "env" {
@@ -243,14 +242,14 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 					}
 				}
 				fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
-					for _, p := range []agent.Provider{agent.CursorProvider(), agent.GrokProvider()} {
+					for _, p := range []agent.Provider{agent.GrokProvider(), agent.AntigravityProvider()} {
 						ref, err := cfg.Sessions.Spawn(tui.SpawnSpec{Workspace: elsewhere, Provider: p, PermissionMode: backend.PermissionBypass})
 						if err != nil {
 							t.Fatalf("Spawn %s: %v", p.Name(), err)
 						}
 						open(cfg, ref)
-						if got, want := ran(marker), p.Name() == "grok"; got != want {
-							t.Fatalf("after the %s session started the grok binary ran: %v, want %v", p.Name(), got, want)
+						if got, want := ran(marker), p.Name() == "antigravity"; got != want {
+							t.Fatalf("after the %s session started the agy binary ran: %v, want %v", p.Name(), got, want)
 						}
 					}
 					return tui.Result{}, nil
@@ -258,18 +257,18 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 				if err := runTUI(nil, f, hostEnv{}); err != nil {
 					t.Fatalf("runTUI: %v", err)
 				}
-				cursorArgv, grokArgv := argvOf(t, cmds, 0), argvOf(t, cmds, 1)
-				if !hasArg(cursorArgv, "--provider=cursor") || !hasArg(grokArgv, "--provider=grok") {
-					t.Fatalf("the hosts' command lines: %q, %q", cursorArgv, grokArgv)
+				grokArgv, agyArgv := argvOf(t, cmds, 0), argvOf(t, cmds, 1)
+				if !hasArg(grokArgv, "--provider=grok") || !hasArg(agyArgv, "--provider=antigravity") {
+					t.Fatalf("the hosts' command lines: %q, %q", grokArgv, agyArgv)
 				}
-				if got := hasArg(cursorArgv, "--agent-bin="+fake); got != (via == "flag") {
-					t.Fatalf("the cursor host's command line %q passes the launch's --agent-bin: %v", cursorArgv, got)
+				if got := hasArg(grokArgv, "--agent-bin="+fake); got != (via == "flag") {
+					t.Fatalf("the grok host's command line %q passes the launch's --agent-bin: %v", grokArgv, got)
 				}
 				if got := hasEnv(hostEnvOf(t, cmds, 0), envAgentBin); got != (via == "env") {
-					t.Fatalf("the cursor host's environment has %s: %v", envAgentBin, got)
+					t.Fatalf("the grok host's environment has %s: %v", envAgentBin, got)
 				}
-				if hasArg(grokArgv, "--agent-bin=") || hasEnv(hostEnvOf(t, cmds, 1), envAgentBin) {
-					t.Fatalf("the grok host was handed the cursor launch's binary: %q", grokArgv)
+				if hasArg(agyArgv, "--agent-bin=") || hasEnv(hostEnvOf(t, cmds, 1), envAgentBin) {
+					t.Fatalf("the antigravity host was handed the grok launch's binary: %q", agyArgv)
 				}
 				if left, _ := os.ReadDir(filepath.Join(env.Home, ".cache", "craze", "hosts")); len(left) != 0 {
 					t.Fatalf("the hosts the list started and never left running are still there: %v", left)
@@ -277,15 +276,15 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 			})
 		}
 	}
-	t.Run("a saved grok row", func(t *testing.T) {
+	t.Run("a saved antigravity row", func(t *testing.T) {
 		env, ws, cmds := launchHome(t, nil)
 		t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-		// The grok binary loads: the row's session is the fake's to replay.
-		marker := grokBinary(t, "config", "grok-load")
+		// The agy binary loads: the row's session is the fake's to replay.
+		marker := agyBinary(t, "config", "antigravity-basic")
 		t.Setenv(envAgentBin, fakeAgentPath(t))
 		f := launchFlags(t, ws)
 		elsewhere := absDir(t.TempDir())
-		row := sessions.Row{SessionID: "saved-grok-1", Provider: "grok", CWD: elsewhere, Title: "a grok one",
+		row := sessions.Row{SessionID: "saved-agy-1", Provider: "antigravity", CWD: elsewhere, Title: "an antigravity one",
 			CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000f1", UpdatedAt: time.Now()}
 		seedIndexRow(t, row)
 		fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
@@ -294,7 +293,7 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 				t.Fatalf("Open of the saved row: %v", err)
 			}
 			started(t, b)
-			if info := b.Info(); info.Provider != "grok" {
+			if info := b.Info(); info.Provider != "antigravity" {
 				t.Fatalf("the resumed session is %q", info.Provider)
 			}
 			_ = b.Close()
@@ -305,10 +304,10 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 		}
 		argv := argvOf(t, cmds, 0)
 		if !hasArg(argv, "--load="+row.CrazeID) || hasArg(argv, "--agent-bin=") || hasEnv(hostEnvOf(t, cmds, 0), envAgentBin) {
-			t.Fatalf("the saved grok row's host: %q", argv)
+			t.Fatalf("the saved antigravity row's host: %q", argv)
 		}
 		if !ran(marker) {
-			t.Fatal("the saved grok row's host did not run [agents].grok")
+			t.Fatal("the saved antigravity row's host did not run [agents].antigravity")
 		}
 		stopEntry(t, onlyHost(t, env), cmds.pids()[0])
 	})
@@ -317,37 +316,37 @@ func TestTheListGivesAnotherProvidersSessionItsOwnBinary(t *testing.T) {
 // TestTheInProcessPathScopesTheBinaryAndAppliesTheStartSettings is the
 // opt-out's half of A13 and P6: under `detach = false` the TUI builds its
 // sessions itself, in a process that has CRAZE_AGENT_BIN. Its own provider's
-// session runs the launch's binary at --effort; the provider picker's grok
-// runs `[agents].grok`, or `grok` on PATH — the agent's own lookup leaves the
-// variable out (agent.Options.NoBinaryEnv) — the fake never standing in for
-// it.
+// (grok's) session runs the launch's binary at --effort; the provider
+// picker's antigravity runs `[agents].antigravity`, or `agy` on PATH — the
+// agent's own lookup leaves the variable out (agent.Options.NoBinaryEnv) —
+// the fake never standing in for it.
 func TestTheInProcessPathScopesTheBinaryAndAppliesTheStartSettings(t *testing.T) {
 	for _, where := range []string{"config", "path"} {
 		t.Run(where, func(t *testing.T) {
 			_, ws := serveHome(t)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "effort")
-			marker := grokBinary(t, where, "grok-echo")
+			marker := agyBinary(t, where, "antigravity-basic")
 			t.Setenv(envAgentBin, fakeAgentPath(t))
 			f := &tuiFlags{workspace: ws, force: true, effort: "low"}
 			fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
-				own := cfg.NewSession(agent.CursorProvider())
+				own := cfg.NewSession(agent.GrokProvider())
 				defer func() { _ = own.Close() }()
 				if err := own.Start(stepCtx(t)); err != nil {
-					t.Fatalf("the cursor session: %v", err)
-				}
-				if ran(marker) {
-					t.Fatal("the launch's own session ran the grok binary")
-				}
-				if opt := agent.EffortOption(own.Snapshot()); opt == nil || opt.Current != "low" {
-					t.Fatalf("the cursor session started at effort %+v, want low", opt)
-				}
-				other := cfg.NewSession(agent.GrokProvider())
-				defer func() { _ = other.Close() }()
-				if err := other.Start(stepCtx(t)); err != nil {
 					t.Fatalf("the grok session: %v", err)
 				}
+				if ran(marker) {
+					t.Fatal("the launch's own session ran the agy binary")
+				}
+				if opt := agent.EffortOption(own.Snapshot()); opt == nil || opt.Current != "low" {
+					t.Fatalf("the grok session started at effort %+v, want low", opt)
+				}
+				other := cfg.NewSession(agent.AntigravityProvider())
+				defer func() { _ = other.Close() }()
+				if err := other.Start(stepCtx(t)); err != nil {
+					t.Fatalf("the antigravity session: %v", err)
+				}
 				if !ran(marker) {
-					t.Fatal("the picker's grok session did not run its own binary")
+					t.Fatal("the picker's antigravity session did not run its own binary")
 				}
 				return tui.Result{}, nil
 			})
@@ -363,8 +362,8 @@ func TestTheInProcessPathScopesTheBinaryAndAppliesTheStartSettings(t *testing.T)
 // picker's — and hostOptions hands the launch's binary to a host of that
 // provider alone, leaving CRAZE_AGENT_BIN out of every other's environment.
 func TestALaunchsOwnProviderFollowsItsLoad(t *testing.T) {
-	cursor, grok, native := agent.CursorProvider(), agent.GrokProvider(), agent.NativeProvider()
-	l := newLauncher(nil, &tuiFlags{agentBin: "/f"}, resolvedProvider{Provider: cursor}, nil)
+	grok, agy, native := agent.GrokProvider(), agent.AntigravityProvider(), agent.NativeProvider()
+	l := newLauncher(nil, &tuiFlags{agentBin: "/f"}, resolvedProvider{Provider: grok}, nil)
 	defer l.finish()
 	check := func(p agent.Provider, own bool) {
 		t.Helper()
@@ -373,12 +372,12 @@ func TestALaunchsOwnProviderFollowsItsLoad(t *testing.T) {
 			t.Fatalf("%s's host under a %s launch: --agent-bin %q, foreign %v", p.Name(), l.launchProvider().Name(), o.flags.agentBin, o.foreign)
 		}
 	}
-	check(cursor, true)
-	check(grok, false)
-	check(native, false)
-	l.setLaunchProvider(grok)
-	check(cursor, false)
 	check(grok, true)
+	check(agy, false)
+	check(native, false)
+	l.setLaunchProvider(agy)
+	check(grok, false)
+	check(agy, true)
 }
 
 // TestADetachedHostSetsItsStartSettingsBeforeAnyPrompt is P6 on a spawned
@@ -389,7 +388,7 @@ func TestALaunchsOwnProviderFollowsItsLoad(t *testing.T) {
 // ready, after both sets.
 func TestADetachedHostSetsItsStartSettingsBeforeAnyPrompt(t *testing.T) {
 	env, ws := serveHome(t)
-	t.Setenv("CRAZE_FAKE_SCRIPT", "effort")
+	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	callsPath := filepath.Join(t.TempDir(), "calls")
 	t.Setenv("CRAZE_FAKE_DUMP_CALLS", callsPath)
 	calls := func() []string {
@@ -417,16 +416,19 @@ func TestADetachedHostSetsItsStartSettingsBeforeAnyPrompt(t *testing.T) {
 	cmds := spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
 	opts := spawnFor(t, env, ws)
-	opts.flags.effort, opts.flags.fast = "low", true
+	// grok's gpt-6.2-sol offers both reasoning effort and fast (the start
+	// model, muse-spark-1.3, offers no fast): its set comes first, and is
+	// held on the gate like the other two.
+	opts.flags.model, opts.flags.effort, opts.flags.fast = "gpt-6.2-sol", "low", true
 	ref, err := spawnNow(t, opts)
 	if err != nil {
 		t.Fatalf("spawnHost: %v", err)
 	}
 	argv := argvOf(t, cmds, 0)
-	if !slices.Contains(argv, "--effort=low") || !slices.Contains(argv, "--fast") {
+	if !slices.Contains(argv, "--model=gpt-6.2-sol") || !slices.Contains(argv, "--effort=low") || !slices.Contains(argv, "--fast") {
 		t.Fatalf("the host's command line %q", argv)
 	}
-	for _, set := range []string{"effort=low", "fast=true"} {
+	for _, set := range []string{"model=gpt-6.2-sol", "reasoning_effort=low", "fast=true"} {
 		deadline := time.Now().Add(serveStep)
 		for !slices.Contains(calls(), "session/set_config_option "+set) {
 			if time.Now().After(deadline) {
@@ -448,7 +450,8 @@ func TestADetachedHostSetsItsStartSettingsBeforeAnyPrompt(t *testing.T) {
 	}
 	got := calls()
 	prompt := slices.Index(got, "session/prompt")
-	if prompt < 0 || slices.Index(got, "session/set_config_option effort=low") > prompt ||
+	if prompt < 0 || slices.Index(got, "session/set_config_option model=gpt-6.2-sol") > prompt ||
+		slices.Index(got, "session/set_config_option reasoning_effort=low") > prompt ||
 		slices.Index(got, "session/set_config_option fast=true") > prompt {
 		t.Fatalf("the agent's calls: %q", got)
 	}
@@ -467,30 +470,30 @@ func TestADetachedHostSetsItsStartSettingsBeforeAnyPrompt(t *testing.T) {
 
 // TestAnInProcessLoadIsTheLaunchsOwnProvider: under the opt-out a load's
 // provider is the launch's own whatever was resolved — `craze -c --agent-bin X`
-// of a cursor row with grok the configured default runs X — while a new
+// of an antigravity row with grok the configured default runs X — while a new
 // session of a provider other than the resolved one (the provider picker's
-// cursor, under that same grok default) does not take X: with nothing else
-// naming cursor's binary its start fails, which is the negative control.
+// antigravity, under that same grok default) does not take X: with nothing
+// else naming agy's binary its start fails, which is the negative control.
 func TestAnInProcessLoadIsTheLaunchsOwnProvider(t *testing.T) {
 	for _, load := range []bool{true, false} {
 		t.Run(fmt.Sprintf("load %v", load), func(t *testing.T) {
 			_, ws := serveHome(t)
 			fake := fakeAgentPath(t)
 			t.Setenv("PATH", t.TempDir())
-			t.Setenv("CRAZE_FAKE_SCRIPT", "load")
+			t.Setenv("CRAZE_FAKE_SCRIPT", "antigravity-basic")
 			if err := os.WriteFile(filepath.Join(os.Getenv("CRAZE_HOME"), "config.toml"), []byte("provider = \"grok\"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			f := &tuiFlags{agentBin: fake, workspace: ws, force: true}
 			if load {
 				f.cont = true
-				seedIndexRow(t, sessions.Row{SessionID: "sess-load-1", Provider: "cursor", CWD: absDir(ws), Title: "a cursor one",
+				seedIndexRow(t, sessions.Row{SessionID: "sess-load-1", Provider: "antigravity", CWD: absDir(ws), Title: "an antigravity one",
 					CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000f2", UpdatedAt: time.Now()})
 			}
 			fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
 				s := cfg.Session
 				if !load {
-					s = cfg.NewSession(agent.CursorProvider())
+					s = cfg.NewSession(agent.AntigravityProvider())
 				}
 				if s == nil {
 					t.Fatal("no session was built")
@@ -499,9 +502,9 @@ func TestAnInProcessLoadIsTheLaunchsOwnProvider(t *testing.T) {
 				err := s.Start(stepCtx(t))
 				switch {
 				case load && err != nil:
-					t.Fatalf("the cursor row's load under a grok default: %v", err)
+					t.Fatalf("the antigravity row's load under a grok default: %v", err)
 				case !load && (err == nil || !strings.Contains(err.Error(), "agent binary not found")):
-					t.Fatalf("the picker's cursor under a grok default: %v, want no binary found", err)
+					t.Fatalf("the picker's antigravity under a grok default: %v, want no binary found", err)
 				}
 				return tui.Result{}, nil
 			})

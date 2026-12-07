@@ -23,7 +23,7 @@ import (
 // still serves the session.
 func TestASignalledReloadLeavesTheHostAnotherSendFound(t *testing.T) {
 	_, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	env := rundir.ProcessEnv()
 	kids := spawnAsChild(t, func(n int) []string {
 		if n == 1 {
@@ -35,7 +35,7 @@ func TestASignalledReloadLeavesTheHostAnotherSendFound(t *testing.T) {
 	t.Cleanup(func() { stopEveryHost(t, env) })
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	id := "0199c0de-bbbb-7000-8000-00000000b00b"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: id,
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 	sigs := withWaitSignals(t)
 

@@ -83,8 +83,8 @@ var _ backend.Backend = (*hostBackend)(nil)
 
 func newHostBackend(id, ws string, log *callLog) *hostBackend {
 	return &hostBackend{
-		info: backend.SessionInfo{CrazeSessionID: id, Incarnation: "inc-" + id, Workspace: ws, Provider: "cursor",
-			Label: "cursor", PermissionMode: backend.PermissionPrompt},
+		info: backend.SessionInfo{CrazeSessionID: id, Incarnation: "inc-" + id, Workspace: ws, Provider: "grok",
+			Label: "grok", PermissionMode: backend.PermissionPrompt},
 		log: log, stream: make(chan backend.Item, 2), closed: make(chan struct{}), startIn: make(chan struct{}),
 	}
 }
@@ -298,7 +298,7 @@ func TestADispatchStartsTheSessionInTheBackground(t *testing.T) {
 	m.hostPerm = backend.PermissionPrompt
 	// What the rule names: the session the list came from's provider and
 	// model.
-	provider, model := "cursor", m.snap.CurrentModel
+	provider, model := "grok", m.snap.CurrentModel
 	if !strings.Contains(ruleOf(t, m), " · "+provider+" · ") || model == "" {
 		t.Fatalf("fixture: the rule %q, the model %q", ruleOf(t, m), model)
 	}

@@ -47,7 +47,6 @@ func TestClaudeAvailability(t *testing.T) {
 			in := availInputs{
 				resolve:    resolvesAs(tc.resolve),
 				native:     nativeAs(availReady, "", ""),
-				gui:        session(true, true),
 				configPath: availConfig,
 				getenv:     func(k string) string { return tc.env[k] },
 			}
@@ -89,8 +88,8 @@ func TestFastRefusedOnClaude(t *testing.T) {
 	if err := refuseFast("craze", agent.ClaudeProvider(), fastFlags(false, true)); err != nil {
 		t.Fatalf("--no-fast: %v", err)
 	}
-	if err := refuseFast("craze", agent.CursorProvider(), fastFlags(true, false)); err != nil {
-		t.Fatalf("cursor --fast: %v", err)
+	if err := refuseFast("craze", agent.GrokProvider(), fastFlags(true, false)); err != nil {
+		t.Fatalf("grok --fast: %v", err)
 	}
 }
 
@@ -100,8 +99,8 @@ func TestFastRefusedOnClaude(t *testing.T) {
 func TestPromptAgentGetsTheCallerMarker(t *testing.T) {
 	dump := filepath.Join(t.TempDir(), "env")
 	t.Setenv("CRAZE_FAKE_DUMP_ENV", dump)
-	t.Setenv(agent.SessionProviderEnv, "grok")
-	runPromptStdout(t, "echo", []string{"--provider", "cursor"}, "hi")
+	t.Setenv(agent.SessionProviderEnv, "claude")
+	runPromptStdout(t, "echo", []string{"--provider", "grok"}, "hi")
 	raw, err := os.ReadFile(dump)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +110,7 @@ func TestPromptAgentGetsTheCallerMarker(t *testing.T) {
 	for _, l := range lines {
 		if strings.HasPrefix(l, agent.SessionProviderEnv) {
 			n++
-			if l != agent.SessionProviderEnv+"=cursor" {
+			if l != agent.SessionProviderEnv+"=grok" {
 				t.Fatalf("marker %q", l)
 			}
 		}
@@ -130,7 +129,7 @@ func TestDetachedHostAgentGetsTheCallerMarker(t *testing.T) {
 	dump := filepath.Join(t.TempDir(), "env")
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	t.Setenv("CRAZE_FAKE_DUMP_ENV", dump)
-	t.Setenv(agent.SessionProviderEnv, "grok")
+	t.Setenv(agent.SessionProviderEnv, "claude")
 	spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
 	ref, err := spawnNow(t, spawnFor(t, env, ws))
@@ -146,7 +145,7 @@ func TestDetachedHostAgentGetsTheCallerMarker(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !strings.Contains(string(raw), agent.SessionProviderEnv+"=cursor\n") || strings.Contains(string(raw), agent.SessionProviderEnv+"=grok") {
+	if !strings.Contains(string(raw), agent.SessionProviderEnv+"=grok\n") || strings.Contains(string(raw), agent.SessionProviderEnv+"=claude") {
 		t.Fatalf("the host's agent environment carries the marker as %q", markerLines(string(raw)))
 	}
 }
@@ -187,15 +186,15 @@ func TestNewFastRefusedOnAClaudeDefault(t *testing.T) {
 // another it reads afresh; with no --fast nothing is bound and the hub's
 // default stands, as ever.
 func TestNewFastBindsTheCheckedDefault(t *testing.T) {
-	cursor := func() string { return "cursor" }
-	got, err := newProvider(&newFlags{fast: true}, cursor)
-	if err != nil || got != "cursor" {
+	grok := func() string { return "grok" }
+	got, err := newProvider(&newFlags{fast: true}, grok)
+	if err != nil || got != "grok" {
 		t.Fatalf("--fast: %q %v, want the checked default bound", got, err)
 	}
-	if got, err := newProvider(&newFlags{}, cursor); err != nil || got != "" {
+	if got, err := newProvider(&newFlags{}, grok); err != nil || got != "" {
 		t.Fatalf("no --fast: %q %v, want the hub's default left to it", got, err)
 	}
-	if got, err := newProvider(&newFlags{noFast: true}, cursor); err != nil || got != "" {
+	if got, err := newProvider(&newFlags{noFast: true}, grok); err != nil || got != "" {
 		t.Fatalf("--no-fast: %q %v", got, err)
 	}
 	if _, err := newProvider(&newFlags{fast: true}, func() string { return "claude" }); err == nil {
@@ -203,5 +202,10 @@ func TestNewFastBindsTheCheckedDefault(t *testing.T) {
 	}
 	if got, err := newProvider(&newFlags{fast: true}, func() string { return "" }); err != nil || got != "" {
 		t.Fatalf("no default: %q %v, want the create's own refusal", got, err)
+	}
+	// A retired default (plan 060 A2) is checked as its successor and left
+	// to the hub: bound, its session would save grok as the default.
+	if got, err := newProvider(&newFlags{fast: true}, func() string { return "cursor" }); err != nil || got != "" {
+		t.Fatalf("--fast on a cursor default: %q %v, want it checked as grok and left to the hub", got, err)
 	}
 }

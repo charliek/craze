@@ -29,7 +29,7 @@ import (
 
 func TestResolveTargetByEachID(t *testing.T) {
 	target := rundir.Entry{CrazeSessionID: "craze-1", ProviderSessionID: "prov-1", HostID: "aaaaaaaaaaaa",
-		Provider: "cursor", Workspace: "/ws/one"}
+		Provider: "grok", Workspace: "/ws/one"}
 	other := rundir.Entry{CrazeSessionID: "craze-2", ProviderSessionID: "prov-2", HostID: "bbbbbbbbbbbb",
 		Provider: "grok", Workspace: "/ws/two"}
 	entries := []rundir.Entry{target, other}
@@ -56,12 +56,12 @@ func TestResolveTargetSeveralMatchTheSameID(t *testing.T) {
 	// a hostId that happens to equal another entry's craze session id is
 	// still an error naming both, never a silent pick of one.
 	entries := []rundir.Entry{
-		{CrazeSessionID: "x", HostID: "aaaaaaaaaaaa", Provider: "cursor", Workspace: "/a"},
+		{CrazeSessionID: "x", HostID: "aaaaaaaaaaaa", Provider: "claude", Workspace: "/a"},
 		{CrazeSessionID: "aaaaaaaaaaaa", HostID: "bbbbbbbbbbbb", Provider: "grok", Workspace: "/b"},
 	}
 	_, err := resolveTarget(entries, "aaaaaaaaaaaa")
 	assertBridgeError(t, err, 1,
-		"craze bridge: 2 sessions match --session aaaaaaaaaaaa: x (cursor, /a), aaaaaaaaaaaa (grok, /b)")
+		"craze bridge: 2 sessions match --session aaaaaaaaaaaa: x (claude, /a), aaaaaaaaaaaa (grok, /b)")
 }
 
 func TestResolveTargetNoFlagZeroHosts(t *testing.T) {
@@ -82,24 +82,24 @@ func TestResolveTargetNoFlagOneHost(t *testing.T) {
 
 func TestResolveTargetNoFlagSeveralHosts(t *testing.T) {
 	entries := []rundir.Entry{
-		{CrazeSessionID: "craze-1", HostID: "aaaaaaaaaaaa", Provider: "cursor", Workspace: "/a"},
+		{CrazeSessionID: "craze-1", HostID: "aaaaaaaaaaaa", Provider: "claude", Workspace: "/a"},
 		{CrazeSessionID: "craze-2", HostID: "bbbbbbbbbbbb", Provider: "grok", Workspace: "/b"},
 	}
 	_, err := resolveTarget(entries, "")
 	assertBridgeError(t, err, 1,
-		"craze bridge: 2 sessions running; pass --session <id>: craze-1 (cursor, /a), craze-2 (grok, /b)")
+		"craze bridge: 2 sessions running; pass --session <id>: craze-1 (claude, /a), craze-2 (grok, /b)")
 }
 
 func TestResolveTargetEntryIDFallsBackToHostID(t *testing.T) {
 	// Before the engine is ready an entry's craze session id is still "":
 	// its host id names it instead (§3.8's ordering: the socket is bound
 	// before the id is known).
-	entry := rundir.Entry{HostID: "aaaaaaaaaaaa", Provider: "cursor", Workspace: "/a"}
+	entry := rundir.Entry{HostID: "aaaaaaaaaaaa", Provider: "grok", Workspace: "/a"}
 	_, err := resolveTarget([]rundir.Entry{entry, entry}, "")
 	// Two entries with the same identity collapse to one message mentioning
 	// the host id, proving the fallback ran.
 	assertBridgeError(t, err, 1,
-		"craze bridge: 2 sessions running; pass --session <id>: aaaaaaaaaaaa (cursor, /a), aaaaaaaaaaaa (cursor, /a)")
+		"craze bridge: 2 sessions running; pass --session <id>: aaaaaaaaaaaa (grok, /a), aaaaaaaaaaaa (grok, /a)")
 }
 
 // TestBridgeSessionValidatedBeforeARegistryRead: an invalid --session is
@@ -183,7 +183,7 @@ func bindLiveHost(t *testing.T, env rundir.Env, entry rundir.Entry) {
 // (Execute's own diagnose), not just against a synthetic string.
 func TestBridgeControlCharsNeverBreakTheOneLineContract(t *testing.T) {
 	env := bridgeTestEnv(t)
-	bindLiveHost(t, env, rundir.Entry{Provider: "cursor", Workspace: "/ws/one", CrazeSessionID: "s-1"})
+	bindLiveHost(t, env, rundir.Entry{Provider: "grok", Workspace: "/ws/one", CrazeSessionID: "s-1"})
 	bindLiveHost(t, env, rundir.Entry{Provider: "grok", Workspace: "/ws/two\r\nrm -rf /", CrazeSessionID: "s-2"})
 
 	stdout, stderr, code := executeErr([]string{"bridge"})
@@ -208,7 +208,7 @@ func TestBridgeControlCharsNeverBreakTheOneLineContract(t *testing.T) {
 // the bypass really would have had something to connect to.
 func TestBridgeExplicitEmptySessionRejectedWithALiveHost(t *testing.T) {
 	env := bridgeTestEnv(t)
-	bindLiveHost(t, env, rundir.Entry{Provider: "cursor", Workspace: "/ws", CrazeSessionID: "s-1"})
+	bindLiveHost(t, env, rundir.Entry{Provider: "grok", Workspace: "/ws", CrazeSessionID: "s-1"})
 
 	stdout, stderr, code := executeErr([]string{"bridge", "--session", ""})
 	if code != 1 {
@@ -1069,11 +1069,11 @@ func TestMatchSessionCountsAnEntryOnce(t *testing.T) {
 // an ambiguous one in the same words as an exact clash, and says the same
 // no-match line.
 func TestResolveTargetShortIDs(t *testing.T) {
-	a := rundir.Entry{CrazeSessionID: "0193aaaa-1111-7000-8000-00000000abcd", HostID: "aaaaaaaaaaaa", Provider: "cursor", Workspace: "/a"}
+	a := rundir.Entry{CrazeSessionID: "0193aaaa-1111-7000-8000-00000000abcd", HostID: "aaaaaaaaaaaa", Provider: "claude", Workspace: "/a"}
 	d := rundir.Entry{CrazeSessionID: "0193dddd-4444-7000-8000-00000000abcd", HostID: "dddddddddddd", Provider: "grok", Workspace: "/d"}
 	_, err := resolveTarget([]rundir.Entry{a, d}, "0000abcd")
 	assertBridgeError(t, err, 1, "craze bridge: 2 sessions match --session 0000abcd: "+
-		a.CrazeSessionID+" (cursor, /a), "+d.CrazeSessionID+" (grok, /d)")
+		a.CrazeSessionID+" (claude, /a), "+d.CrazeSessionID+" (grok, /d)")
 	if got, err := resolveTarget([]rundir.Entry{a}, "0000abcd"); err != nil || got != a {
 		t.Fatalf("--session 0000abcd: %+v, %v; want %+v", got, err, a)
 	}

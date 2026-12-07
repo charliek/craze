@@ -59,15 +59,6 @@ func TestInterjectNonQueuedStatusIsAnError(t *testing.T) {
 	}
 }
 
-func TestInterjectUnsupportedOnCursorWritesNothing(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	p.setSession("s1")
-	if err := p.client.Interject(t.Context(), "hi", "craze-1"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err %v", err)
-	}
-	p.noReply(t)
-}
-
 func TestInterjectNeedsASession(t *testing.T) {
 	p := newRawPipeDialect(t, DialectGrok)
 	if err := p.client.Interject(t.Context(), "hi", "craze-1"); !errors.Is(err, ErrNoSession) {
@@ -330,24 +321,6 @@ func TestTurnCompletedForCrazesOwnTurnIsNotForeign(t *testing.T) {
 	case f := <-events:
 		t.Fatalf("craze's own turn reported as foreign: %+v", f)
 	case <-time.After(150 * time.Millisecond):
-	}
-}
-
-func TestQueueNotificationsIgnoredOnCursor(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	p.setSession("s1")
-	p.client.SetInterjectionHandler(func(InterjectionNotification) {
-		t.Error("cursor must not route interjections")
-	})
-	p.client.SetForeignTurnHandler(func(ForeignTurn) {
-		t.Error("cursor must not route foreign turns")
-	})
-	p.send(t, nil, MethodGrokInterjectionWrapped, `{"sessionId":"s1","text":"BANANA"}`)
-	p.send(t, nil, MethodGrokQueueChangedWrapped,
-		`{"sessionId":"s1","entries":[],"runningPromptId":"interject-fallback-1"}`)
-	time.Sleep(120 * time.Millisecond)
-	if p.client.ForeignTurnRunning() {
-		t.Fatal("cursor tracked a foreign turn")
 	}
 }
 

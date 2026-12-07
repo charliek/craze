@@ -366,8 +366,9 @@ func (m Model) subagentBanner() string {
 		}
 		tail += m.stopBannerHint(info)
 	} else {
-		// A finished sub-agent gets the Warn banner on both providers; the
-		// receipt note stays so the cursor view still says what it holds.
+		// A finished sub-agent gets the Warn banner on every provider; the
+		// receipt note stays so a receipt-only view (codex's, antigravity's)
+		// still says what it holds.
 		st = styleFG(m.theme.Warn)
 		glyph := "✓"
 		status := "completed"

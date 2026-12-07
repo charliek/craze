@@ -67,7 +67,7 @@ func startedTwinEngine(t *testing.T, opts engine.Options) *engine.Engine {
 func indexWriteTwin(t *testing.T) error {
 	t.Helper()
 	e := startedTwinEngine(t, engine.Options{Index: engine.IndexOptions{
-		Store: failIndex{errors.New("craze: not saving the session: permission denied")}, CWD: "/w", Provider: "cursor"}})
+		Store: failIndex{errors.New("craze: not saving the session: permission denied")}, CWD: "/w", Provider: "claude"}})
 	err := e.SetTitle(engine.Command{Client: e.NewClientID(), ID: "1"}, "a better name")
 	if !errors.Is(err, engine.ErrIndexWrite) || errors.Unwrap(err) == nil {
 		t.Fatalf("the premise: a failed index write came back as %v", err)

@@ -81,7 +81,7 @@ func launchConfig(t *testing.T, ws string, rec *spawnRec, used *int) Config {
 		Theme:        "tokyo-night",
 		Workspace:    ws,
 		Yolo:         true,
-		Provider:     agent.CursorProvider(),
+		Provider:     agent.GrokProvider(),
 		NewBackend:   rec.newBackend,
 		LoadBackend:  rec.loadBackend,
 		NewSession:   func(agent.Provider) agent.Session { count(); return NewStub() },
@@ -200,8 +200,8 @@ func TestAPickersChoiceIsSpawned(t *testing.T) {
 		keys []tea.KeyPressMsg
 		want spawnCall
 	}{
-		{"enter on a row", []tea.KeyPressMsg{{Code: tea.KeyDown}, enter()}, spawnCall{provider: "grok", explicit: true}},
-		{"esc", []tea.KeyPressMsg{{Code: tea.KeyEsc}}, spawnCall{provider: "cursor"}},
+		{"enter on a row", []tea.KeyPressMsg{{Code: tea.KeyDown}, enter()}, spawnCall{provider: "claude", explicit: true}},
+		{"esc", []tea.KeyPressMsg{{Code: tea.KeyEsc}}, spawnCall{provider: "grok"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ws := t.TempDir()
@@ -315,7 +315,7 @@ func TestASpawnFailureIsAStartFailure(t *testing.T) {
 			rec := &spawnRec{answer: func() (backend.Backend, error) { return nil, tc.err }}
 			used := 0
 			cfg := launchConfig(t, ws, rec, &used)
-			row := sessions.Row{SessionID: "s-3", Provider: "cursor", CWD: ws, Title: "t", UpdatedAt: time.Now()}
+			row := sessions.Row{SessionID: "s-3", Provider: "claude", CWD: ws, Title: "t", UpdatedAt: time.Now()}
 			switch tc.from {
 			case "init":
 				cfg.ProviderLocked = true

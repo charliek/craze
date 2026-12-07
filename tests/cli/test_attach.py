@@ -72,7 +72,7 @@ def test_attach_joins_the_session_and_its_quit_follows_the_host(
     why (`that session runs in an older craze`) and the host goes on taking
     prompts."""
     with _host(craze_bin, fake_agent_bin, tmp_path, tmp_path) as host:
-        host.wait_contains("cursor")
+        host.wait_contains("grok")
         host.write(b"from the host\r")
         host.wait_contains("echo: from the host")
         _wait_running_entry(tmp_path / ".cache" / "craze")
@@ -113,7 +113,7 @@ def test_attach_sees_the_host_quit(
     `craze: session ended` once its screen is restored (§3.9), in either mode
     (a detached host's quit is a stop; the opt-out's TUI just closes)."""
     with _host(craze_bin, fake_agent_bin, tmp_path, tmp_path) as host:
-        host.wait_contains("cursor")
+        host.wait_contains("grok")
         host.write(b"before the view\r")
         host.wait_contains("echo: before the view")
         _wait_running_entry(tmp_path / ".cache" / "craze")
@@ -135,7 +135,7 @@ def test_attach_and_its_host_both_show_two_attached(
     the attach; detached, the launching TUI is a client like the attach. The
     host TUI alone shows no chip before the attach."""
     with _host(craze_bin, fake_agent_bin, tmp_path, tmp_path) as host:
-        host.wait_contains("cursor")
+        host.wait_contains("grok")
         host.write(b"before the view\r")
         host.wait_contains("echo: before the view")
         _wait_running_entry(tmp_path / ".cache" / "craze")
@@ -197,8 +197,8 @@ def test_attach_lists_what_runs_when_it_cannot_choose(
     with _host(craze_bin, fake_agent_bin, busy, tmp_path) as one, _host(
         craze_bin, fake_agent_bin, busy, tmp_path
     ) as two:
-        one.wait_contains("cursor")
-        two.wait_contains("cursor")
+        one.wait_contains("grok")
+        two.wait_contains("grok")
         hosts = tmp_path / ".cache" / "craze" / "hosts"
         _wait_glob(hosts, "*.json")
         entries = _wait_entries(hosts, 2)

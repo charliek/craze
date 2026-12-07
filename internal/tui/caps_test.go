@@ -30,7 +30,7 @@ func (b *capsOverrideBackend) Info() backend.SessionInfo {
 
 // TestGrokShowsFastKeepsSubagentRows: grok has the fast bit since the unified
 // build's per-model fast (plan 060 § B1), so an advertised fast that is on is
-// on its chip, as cursor's is; a provider without the bit (antigravity) still
+// on its chip; a provider without the bit (antigravity) still
 // hides it. Sub-agent rows stay on both.
 func TestGrokShowsFastKeepsSubagentRows(t *testing.T) {
 	m := sized(t)
@@ -40,14 +40,14 @@ func TestGrokShowsFastKeepsSubagentRows(t *testing.T) {
 		}
 	}
 	if !strings.Contains(m.modelLabel(), "fast") {
-		t.Fatalf("setup: cursor should show fast, got %q", m.modelLabel())
+		t.Fatalf("setup: the default provider should show fast, got %q", m.modelLabel())
 	}
 	m.snap.Tools = []agent.ToolEvent{taskTool("t1", "count main.go lines", "in_progress")}
 	m.snap.Subagents = []agent.SubagentInfo{{
 		ID: "t1", Status: agent.SubagentRunning, Description: "count main.go lines",
 	}}
 	if len(m.agentItems()) == 0 {
-		t.Fatal("setup: cursor should show a sub-agent row")
+		t.Fatal("setup: the default provider should show a sub-agent row")
 	}
 	// caps() now reads the backend's advertised set (§3.13), so the stub's
 	// own provider must change too, not only the mirror's.
@@ -88,6 +88,34 @@ func TestGrokHelpKeepsSubagentKeys(t *testing.T) {
 	}
 }
 
+// TestHelpCtrlLFollowsInterject: the help box's ctrl+l line says what the key
+// does on this provider — an interjection on grok, the default, and the
+// confirmed send-now on a provider that cannot interject. The help goldens
+// draw the default's line only, so this is the send-now line's one check.
+func TestHelpCtrlLFollowsInterject(t *testing.T) {
+	ctrlL := func(m Model) string {
+		for _, l := range m.helpKeyLines() {
+			if l.key == "ctrl+l" {
+				return l.desc
+			}
+		}
+		t.Fatal("the help has no ctrl+l line")
+		return ""
+	}
+	m := sized(t)
+	if got, want := ctrlL(m), "add to the running turn without cancelling it"; got != want {
+		t.Fatalf("the default's ctrl+l line is %q, want %q", got, want)
+	}
+	stubOf(t, m).SetProvider(agent.AntigravityProvider())
+	m.recompute()
+	if m.caps().Interject {
+		t.Fatal("setup: antigravity interjects")
+	}
+	if got, want := ctrlL(m), "send now, cancelling the running turn (asks first)"; got != want {
+		t.Fatalf("a provider without Interject has ctrl+l line %q, want %q", got, want)
+	}
+}
+
 // TestAHostWithDifferentCapabilitiesDrivesTheControls (§3.13, "The provider's
 // local vocabulary"; X33 4): a backend whose Info() advertises capabilities
 // different from its provider table's — standing in for a host over the
@@ -96,47 +124,48 @@ func TestGrokHelpKeepsSubagentKeys(t *testing.T) {
 // set, while the provider's local vocabulary (a mode id's kind, the implement
 // prompt) still comes from the name, untouched by the override.
 func TestAHostWithDifferentCapabilitiesDrivesTheControls(t *testing.T) {
-	m, _ := cursorStub(t, "claude-opus-5")
-	real := agent.CursorProvider().Capabilities()
+	m, _ := acpCatalogStub(t, "claude-opus-5")
+	stubOf(t, m).SetProvider(agent.GrokProvider())
+	m = republish(t, m)
+	real := agent.GrokProvider().Capabilities()
 	if got := m.caps(); got != real {
-		t.Fatalf("setup: caps() is %+v, want cursor's own table %+v", got, real)
+		t.Fatalf("setup: caps() is %+v, want grok's own table %+v", got, real)
 	}
 	if !m.showFast() || !m.showEffort() {
-		t.Fatal("setup: claude-opus-5's catalog should show both chips on cursor's table")
+		t.Fatal("setup: claude-opus-5's catalog should show both chips on grok's table")
 	}
 	m.status = statusWorking
-	if hint := m.composerHint(); hint != queueSendNowHint {
-		t.Fatalf("setup: cursor's hint is %q, want the send-now hint", hint)
+	if hint := m.composerHint(); hint != queueInterjectHint {
+		t.Fatalf("setup: grok's hint is %q, want the interject hint", hint)
 	}
 	child := agent.SubagentInfo{ID: "t1", Status: agent.SubagentRunning}
 	if m.canStopSubagent(child) {
-		t.Fatal("setup: cursor's table has no per-child stop")
+		t.Fatal("setup: grok's table has no per-child stop")
 	}
 	wantKind := m.snap.Provider.Kind("plan")
 	wantPrompt := m.snap.Provider.ImplementPrompt()
 
-	// The advertised set is cursor's exact opposite on every bit this test
-	// drives a control from: FastToggle and Effort go off (cursor has both
-	// on), Interject and SubagentCancel go on (cursor has neither). A reader
-	// still keyed to the table, not the backend, would fail every assertion
-	// below.
-	advertised := agent.Capabilities{Interject: true, SubagentCancel: true}
+	// The advertised set is grok's opposite on every bit this test drives a
+	// control from: FastToggle, Effort and Interject go off (grok has all
+	// three on), SubagentCancel goes on (grok has none). A reader still keyed
+	// to the table, not the backend, would fail every assertion below.
+	advertised := agent.Capabilities{SubagentCancel: true}
 	m.eng = &capsOverrideBackend{Backend: m.eng, caps: advertised}
 
 	if got := m.caps(); got != advertised {
 		t.Fatalf("caps() answered %+v, want the backend's advertised %+v", got, advertised)
 	}
 	if m.showFast() {
-		t.Fatal("showFast must follow the advertised capabilities, not cursor's table")
+		t.Fatal("showFast must follow the advertised capabilities, not grok's table")
 	}
 	if m.showEffort() {
-		t.Fatal("showEffort must follow the advertised capabilities, not cursor's table")
+		t.Fatal("showEffort must follow the advertised capabilities, not grok's table")
 	}
-	if hint := m.composerHint(); hint != queueInterjectHint {
-		t.Fatalf("composerHint is %q, want the interject hint from the advertised Interject bit", hint)
+	if hint := m.composerHint(); hint != queueSendNowHint {
+		t.Fatalf("composerHint is %q, want the send-now hint from the advertised Interject bit", hint)
 	}
 	if !m.canStopSubagent(child) {
-		t.Fatal("canStopSubagent must follow the advertised SubagentCancel bit, not cursor's table")
+		t.Fatal("canStopSubagent must follow the advertised SubagentCancel bit, not grok's table")
 	}
 
 	// The vocabulary rides the name alone, never the advertised Capabilities:

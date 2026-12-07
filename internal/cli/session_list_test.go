@@ -339,7 +339,7 @@ func TestTheSessionListCancelsATurnAndClearsItsQueue(t *testing.T) {
 		if err := withinStep(t, "a second Cancel", func() error { return cfg.Sessions.Cancel(ref) }); err != nil {
 			t.Fatalf("a second Cancel, with nothing to cancel: %v", err)
 		}
-		saved := roster.SavedRef(sessions.Row{SessionID: "x", Provider: "cursor"})
+		saved := roster.SavedRef(sessions.Row{SessionID: "x", Provider: "grok"})
 		if err := withinStep(t, "a saved session's Cancel", func() error { return cfg.Sessions.Cancel(saved) }); !errors.Is(err, errStopSaved) {
 			t.Fatalf("Cancel of a saved session: %v", err)
 		}

@@ -104,8 +104,6 @@ type Client struct {
 	permHandler     func(a Arrival, req PermissionRequest) PermissionDecision
 	askHandler      func(a Arrival, req AskQuestionRequest) AskDecision
 	planHandler     func(a Arrival, req CreatePlanRequest) PlanDecision
-	todosHandler    func(UpdateTodosRequest) []TodoItem
-	taskHandler     func(TaskRequest)
 	earlyHandler    func(EarlyAnswer)
 	onUpdate        func(SessionNotification)
 	settingsHandler func(SettingsReply) error
@@ -225,11 +223,11 @@ type promptResult struct {
 	err error
 }
 
-func newClient(conn *Conn, child *agentproc.Child) *Client {
+func newClient(conn *Conn, child *agentproc.Child, dialect DialectID) *Client {
 	c := &Client{
 		conn:      conn,
 		child:     child,
-		dialect:   DialectCursor,
+		dialect:   dialect,
 		incoming:  make(map[string]*pendingReq),
 		closeDone: make(chan struct{}),
 	}
@@ -245,15 +243,11 @@ func (c *Client) Dialect() DialectID {
 	return c.dialect
 }
 
-func Dial(in io.Reader, out io.Writer) *Client {
-	return DialWithDialect(in, out, DialectCursor)
-}
-
-// DialWithDialect is Dial for a provider dialect. Tests default to cursor.
+// DialWithDialect is an in-process client over in and out speaking dialect.
+// There is no default: every caller names the dialect it speaks.
 func DialWithDialect(in io.Reader, out io.Writer, dialect DialectID) *Client {
 	conn := NewConn(in, out)
-	c := newClient(conn, nil)
-	c.dialect = dialect
+	c := newClient(conn, nil, dialect)
 	conn.Start()
 	return c
 }
@@ -282,7 +276,8 @@ func (c *Client) SetPermissionHandler(h func(a Arrival, req PermissionRequest) P
 	c.mu.Unlock()
 }
 
-// SetAskHandler installs a cursor/ask_question handler. Without one the client
+// SetAskHandler installs the question handler (grok's ask_user_question,
+// claude's and antigravity's elicitation). Without one the client
 // auto-answers with each question's first option.
 func (c *Client) SetAskHandler(h func(a Arrival, req AskQuestionRequest) AskDecision) {
 	c.mu.Lock()
@@ -290,8 +285,9 @@ func (c *Client) SetAskHandler(h func(a Arrival, req AskQuestionRequest) AskDeci
 	c.mu.Unlock()
 }
 
-// SetPlanHandler installs a cursor/create_plan handler. Without one the client
-// auto-accepts.
+// SetPlanHandler installs the plan handler (grok's exit_plan_mode, claude's
+// ExitPlanMode plan exit). Without one the client auto-accepts grok's plan and
+// rejects claude's.
 func (c *Client) SetPlanHandler(h func(a Arrival, req CreatePlanRequest) PlanDecision) {
 	c.mu.Lock()
 	c.planHandler = h
@@ -313,14 +309,6 @@ func (c *Client) SetEarlyAnswerHandler(h func(EarlyAnswer)) {
 	c.mu.Unlock()
 }
 
-// SetTodosHandler installs a cursor/update_todos handler; it returns the
-// merged list craze echoes back. Without one the request's own list is echoed.
-func (c *Client) SetTodosHandler(h func(UpdateTodosRequest) []TodoItem) {
-	c.mu.Lock()
-	c.todosHandler = h
-	c.mu.Unlock()
-}
-
 // SetSubagentHandler installs the subagent lifecycle handler. It runs on the
 // read goroutine in wire order; it must not go async.
 func (c *Client) SetSubagentHandler(h func(SubagentNotification)) {
@@ -336,13 +324,6 @@ func (c *Client) DroppedUpdates() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.dropped
-}
-
-// SetTaskHandler installs a cursor/task receipt handler.
-func (c *Client) SetTaskHandler(h func(TaskRequest)) {
-	c.mu.Lock()
-	c.taskHandler = h
-	c.mu.Unlock()
 }
 
 func (c *Client) Initialize(ctx context.Context) (*InitializeResult, error) {
@@ -467,9 +448,8 @@ func (c *Client) resetSessionLocked() {
 // synchronously through onNotify *before* it delivers an RPC result (conn.go,
 // readLoop). So every replay notification has reached the session's update
 // handler by the time LoadSession returns, with no idle-gap race to guess at
-// and nothing left in flight to bracket. Cursor's synthetic replay tool ids
-// (replay-N-M) are ordinary tool ids on this path and flow through the tool
-// merge unchanged.
+// and nothing left in flight to bracket. Replayed tool ids are ordinary tool
+// ids on this path and flow through the tool merge unchanged.
 //
 // On an RPC error or a timeout the id is cleared back to "", so anything the
 // agent is still streaming lands in pendingUpdates again. That is only safe
@@ -566,7 +546,7 @@ func (c *Client) Prompt(ctx context.Context, text string) (*PromptResult, error)
 // PromptBlocks sends one session/prompt carrying every block, in order, and
 // blocks on the RPC for the whole turn while agent updates stream on the
 // reader goroutine. Block 1 is the draft; the blocks after it are craze's own
-// plugin expansions, which cursor reads in order like any other block.
+// additions, which the agent reads in order like any other block.
 //
 // accepted runs once the prompt is craze's to send — after the in-flight and
 // foreign-turn checks have passed and the turn has been opened — and before
@@ -578,8 +558,8 @@ func (c *Client) Prompt(ctx context.Context, text string) (*PromptResult, error)
 // and before the call's reply wait begins, so a session/cancel written after it
 // can only land behind the prompt. It never runs on a refusal, and never when
 // the write failed or the connection was already closed. It does no I/O and
-// must not block: it only publishes. On cursor it runs on the caller's own
-// goroutine, inside this call. On grok the writer is the goroutine below, which
+// must not block: it only publishes. On a dialect that writes inline it runs
+// on the caller's own goroutine, inside this call. On grok the writer is the goroutine below, which
 // this call abandons once prompt_complete has settled the turn, so sent may run
 // after PromptBlocks has returned; a caller must tolerate a late call.
 func (c *Client) PromptBlocks(ctx context.Context, blocks []ContentBlock, accepted, sent func()) (*PromptResult, error) {
@@ -858,7 +838,7 @@ func (c *Client) failPromptWaiters(res PromptResult, err error) {
 }
 
 // SetModel is session/set_model. Its reply is decoded like set_config_option's
-// (CodeRabbit 15): cursor answers {} and grok {"_meta": …}, neither of which
+// (CodeRabbit 15): grok answers {} or {"_meta": …}, neither of which
 // carries a catalog, but one that does is handed to the settings handler and
 // returned exactly as SetConfig's is.
 func (c *Client) SetModel(ctx context.Context, modelID string) (ConfigCatalog, error) {
@@ -876,7 +856,7 @@ func (c *Client) SetMode(ctx context.Context, modeID string) error {
 }
 
 // SetConfig is session/set_config_option, and it answers with the catalog the
-// reply carried (ConfigCatalog): cursor's is the current model's whole catalog,
+// reply carried (ConfigCatalog): grok's is the current model's whole catalog,
 // which after a set_config_option(model, X) is X's (plan 025 §1.2).
 func (c *Client) SetConfig(ctx context.Context, configID, value string) (ConfigCatalog, error) {
 	return c.callSettings(ctx, SetConfigParams{
@@ -975,8 +955,7 @@ func decodeConfigCatalog(result json.RawMessage) (ConfigCatalog, error) {
 
 // Cancel answers every blocking request cancelled and tells the agent to stop
 // the turn. It does not end the prompt itself: the turn is over when the
-// agent says so (the RPC reply, or grok's prompt_complete), the same as
-// cursor. Ending it here would let a follow-up prompt start while the agent
+// agent says so (the RPC reply, or grok's prompt_complete). Ending it here would let a follow-up prompt start while the agent
 // is still winding the old turn down, and grok's late prompt_complete for
 // that old turn would then end the new one. Close is the only path that
 // fails a waiter outright.
@@ -1171,8 +1150,9 @@ func (c *Client) Exited() <-chan struct{} {
 	return c.child.Exited()
 }
 
-// onRequest and onNotify route the cursor extension methods identically; the
-// only difference is that a request gets a reply and a notification does not.
+// onRequest routes an agent's request. A method the dialect has no row for
+// gets method-not-found; a request arriving after the connection is severed
+// gets no reply at all.
 //
 // Params are validated and the blocking kinds are registered here, on the read
 // loop, before their handler goroutine starts: a cancel landing in between
@@ -1227,20 +1207,6 @@ func (c *Client) dispatchRequest(msg *Message) {
 			return
 		}
 		c.dispatch(msg, RequestParams{Permission: &req}, func(in *pendingReq) { c.handlePermission(in, req) })
-	case MethodCursorAskQuestion:
-		var req AskQuestionRequest
-		if err := decodeObject(msg.Params, &req); err != nil {
-			c.replyInvalidParams(msg.ID, "invalid cursor/ask_question params")
-			return
-		}
-		c.dispatch(msg, RequestParams{Ask: &req}, func(in *pendingReq) { c.handleAskQuestion(in, req) })
-	case MethodCursorCreatePlan:
-		var req CreatePlanRequest
-		if err := decodeObject(msg.Params, &req); err != nil {
-			c.replyInvalidParams(msg.ID, "invalid cursor/create_plan params")
-			return
-		}
-		c.dispatch(msg, RequestParams{Plan: &req}, func(in *pendingReq) { c.handleCreatePlan(in, req) })
 	case MethodGrokAskUserQuestion, MethodGrokAskUserQuestionWrapped:
 		req, err := parseGrokAsk(msg.Params)
 		if err != nil {
@@ -1257,10 +1223,6 @@ func (c *Client) dispatchRequest(msg *Message) {
 		c.dispatch(msg, RequestParams{Plan: &req}, func(in *pendingReq) { c.handleCreatePlan(in, req) })
 	case MethodElicitationCreate:
 		c.routeElicitation(msg)
-	case MethodCursorUpdateTodos:
-		c.handleUpdateTodos(msg.ID, msg.Params)
-	case MethodCursorTask:
-		c.handleTask(msg.ID, msg.Params)
 	default:
 		_ = c.conn.ReplyErr(msg.ID, MethodNotFound(msg.Method))
 	}
@@ -1335,7 +1297,7 @@ func (c *Client) runIncoming(in *pendingReq, run func(*pendingReq)) {
 	defer in.gone()
 	defer c.dropIncoming(idKey(in.id))
 	if !c.liveIncoming(in) {
-		disp := c.replyIncomingBy(in, cancelledResult(c.Dialect(), in.method), repliedByStale)
+		disp := c.replyIncomingBy(in, replyOf(cancelledResult(c.Dialect(), in.method)), repliedByStale)
 		c.reportEarlyAnswer(in, disp)
 		return
 	}
@@ -1447,10 +1409,6 @@ func (c *Client) onNotify(msg *Message) {
 	switch msg.Method {
 	case MethodSessionUpdate:
 		c.handleSessionUpdate(msg)
-	case MethodCursorUpdateTodos:
-		c.handleUpdateTodos(nil, msg.Params)
-	case MethodCursorTask:
-		c.handleTask(nil, msg.Params)
 	case MethodGrokPromptComplete, MethodGrokPromptCompleteWrapped:
 		c.handlePromptComplete(msg)
 	case MethodGrokSessionNotification, MethodGrokSessionNotificationWrapped:
@@ -1664,44 +1622,6 @@ func (c *Client) handleSubagentNotification(msg *Message) {
 	}
 }
 
-// handleUpdateTodos is shared by both envelopes: id is nil for a notification.
-// Malformed params leave the todo list untouched, and only a request gets the
-// InvalidParams reply.
-func (c *Client) handleUpdateTodos(id json.RawMessage, params json.RawMessage) {
-	req, err := parseUpdateTodos(params)
-	if err != nil {
-		c.replyInvalidParams(id, "invalid cursor/update_todos params")
-		return
-	}
-	c.mu.Lock()
-	h := c.todosHandler
-	c.mu.Unlock()
-	merged := req.Todos
-	if h != nil {
-		merged = h(req)
-	}
-	if len(id) > 0 {
-		_ = c.conn.Reply(id, todosAcceptedOutcome(merged))
-	}
-}
-
-func (c *Client) handleTask(id json.RawMessage, params json.RawMessage) {
-	req, err := parseTaskRequest(params)
-	if err != nil {
-		c.replyInvalidParams(id, "invalid cursor/task params")
-		return
-	}
-	c.mu.Lock()
-	h := c.taskHandler
-	c.mu.Unlock()
-	if h != nil {
-		h(req)
-	}
-	if len(id) > 0 {
-		_ = c.conn.Reply(id, taskCompletedOutcome(req.AgentID, req.DurationMs))
-	}
-}
-
 func (c *Client) replyInvalidParams(id json.RawMessage, msg string) {
 	if len(id) == 0 {
 		return
@@ -1781,7 +1701,7 @@ func (c *Client) handleAskQuestion(in *pendingReq, req AskQuestionRequest) {
 	c.mu.Unlock()
 	if h != nil {
 		dec := h(c.arrival(in), req)
-		disp := c.replyIncoming(in, askOutcome(d, req, dec))
+		disp := c.replyIncoming(in, replyOf(askOutcome(d, req, dec)))
 		if dec.Replied != nil {
 			dec.Replied(disp)
 		}
@@ -1789,9 +1709,9 @@ func (c *Client) handleAskQuestion(in *pendingReq, req AskQuestionRequest) {
 	}
 	select {
 	case <-c.conn.Done():
-		c.replyIncoming(in, cancelledResult(d, in.method))
+		c.replyIncoming(in, replyOf(cancelledResult(d, in.method)))
 	default:
-		c.replyIncoming(in, askOutcome(d, req, AskDecision{Answers: AskAutoAnswers(req)}))
+		c.replyIncoming(in, replyOf(askOutcome(d, req, AskDecision{Answers: AskAutoAnswers(req)})))
 	}
 }
 
@@ -1802,7 +1722,7 @@ func (c *Client) handleCreatePlan(in *pendingReq, req CreatePlanRequest) {
 	c.mu.Unlock()
 	if h != nil {
 		dec := h(c.arrival(in), req)
-		disp := c.replyIncoming(in, planOutcome(d, dec))
+		disp := c.replyIncoming(in, replyOf(planOutcome(d, dec)))
 		if dec.Replied != nil {
 			dec.Replied(disp)
 		}
@@ -1810,9 +1730,9 @@ func (c *Client) handleCreatePlan(in *pendingReq, req CreatePlanRequest) {
 	}
 	select {
 	case <-c.conn.Done():
-		c.replyIncoming(in, cancelledResult(d, in.method))
+		c.replyIncoming(in, replyOf(cancelledResult(d, in.method)))
 	default:
-		c.replyIncoming(in, planOutcome(d, PlanDecision{Accept: true}))
+		c.replyIncoming(in, replyOf(planOutcome(d, PlanDecision{Accept: true})))
 	}
 }
 
@@ -1854,10 +1774,27 @@ func (c *Client) replyIncomingBy(in *pendingReq, result any, by string) ReplyDis
 		in.gone()
 	}
 	c.incomingMu.Unlock()
-	if err := c.conn.Reply(in.id, result); err != nil {
+	var err error
+	if rpcErr, ok := result.(*RPCError); ok {
+		err = c.conn.ReplyErr(in.id, rpcErr)
+	} else {
+		err = c.conn.Reply(in.id, result)
+	}
+	if err != nil {
 		return ReplyDisposition{Lost: ReplyLostWriteFailed}
 	}
 	return ReplyDisposition{Delivered: true}
+}
+
+// replyOf is the reply an outcome builder's answer earns: its body, or — for
+// a dialect the builder has no reply shape for, which no production path
+// reaches — the internal error naming it, so the agent is never left
+// waiting and never handed another dialect's envelope.
+func replyOf(raw json.RawMessage, err error) any {
+	if err != nil {
+		return &RPCError{Code: CodeInternalError, Message: err.Error()}
+	}
+	return raw
 }
 
 func (c *Client) dropIncoming(key string) {
@@ -1886,15 +1823,15 @@ func (c *Client) completeCancelled(pending []*pendingReq, by string) {
 			default:
 			}
 		}
-		c.replyIncomingBy(in, cancelledResult(d, in.method), by)
+		c.replyIncomingBy(in, replyOf(cancelledResult(d, in.method)), by)
 	}
 }
 
 func cancelDecision(method string) any {
 	switch method {
-	case MethodCursorAskQuestion, MethodGrokAskUserQuestion, MethodGrokAskUserQuestionWrapped, MethodElicitationCreate:
+	case MethodGrokAskUserQuestion, MethodGrokAskUserQuestionWrapped, MethodElicitationCreate:
 		return AskDecision{Cancelled: true}
-	case MethodCursorCreatePlan, MethodGrokExitPlanMode, MethodGrokExitPlanModeWrapped:
+	case MethodGrokExitPlanMode, MethodGrokExitPlanModeWrapped:
 		return PlanDecision{Cancelled: true}
 	default:
 		return PermissionDecision{Cancelled: true}

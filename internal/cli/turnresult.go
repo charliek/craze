@@ -182,7 +182,7 @@ func (a *turnAccumulator) start(at time.Time) { a.startAt = at }
 func (a *turnAccumulator) end(at time.Time) { a.endAt = at }
 
 // runBoundary reports whether ev ends the assistant text run before it: a
-// top-level (Agent == "") non-todo tool event, a non-empty thought (an empty
+// top-level (Agent == "") tool event, a non-empty thought (an empty
 // chunk opens nothing in the transcript, appendStream), or the wire's own
 // done. A child's events never are one. turnAccumulator splits on it, and so
 // does plain `craze prompt`'s paragraph break (plan 047 D7): one predicate.
@@ -194,7 +194,7 @@ func runBoundary(ev agent.Event) bool {
 	case agent.EventThought:
 		return ev.Text != ""
 	case agent.EventTool:
-		return ev.Tool != nil && !ev.Tool.IsTodoTool()
+		return ev.Tool != nil
 	case agent.EventDone:
 		return true
 	case agent.EventStepRetry:

@@ -7,10 +7,12 @@
     - **craze's own native provider**, which needs no other CLI: an API key for
       one of the model providers craze ships a catalog for, or a ChatGPT plan
       to sign in with (see [Native provider](#native-provider) below); or
-    - **an external agent CLI**: install the [Cursor CLI](https://cursor.com/cli) or the
-      [Grok CLI](https://docs.x.ai/build/cli/headless-scripting) (`grok`), and
-      log in: `cursor-agent login` (the same binary is also installed as
-      `agent`), or `grok login` / set `XAI_API_KEY`; or Claude Code signed in
+    - **an external agent CLI**: install the
+      [Grok CLI](https://docs.x.ai/build/cli/headless-scripting) (`grok`) and
+      sign in — the unified build, which [Cursor's installer](https://cursor.com/cli)
+      also puts in place, signs in through cursor.com and runs Cursor's models
+      (composer-2.5 and the rest) beside grok's own; an older grok takes
+      `grok login` or `XAI_API_KEY`; or Claude Code signed in
       to a Claude Pro or Max plan, with the `claude-agent-acp` adapter
       ([Claude on your plan](claude.md)); or Google's Antigravity CLI (`agy`),
       signed in with `agy acp --login`
@@ -19,7 +21,9 @@
       `codex login --with-api-key`
       ([the codex provider](../reference/configuration.md#the-codex-provider)).
 
-Coming from v0.0.1? Read [Upgrading](upgrading.md) first.
+Coming from v0.0.1? Read [Upgrading](upgrading.md) first. Used craze's
+`cursor` provider? It is gone, and grok is the default: Cursor's models run
+on grok ([The cursor provider is gone](upgrading.md#the-cursor-provider-is-gone)).
 
 ## Install
 
@@ -96,8 +100,8 @@ make build
 ```
 
 `make build` writes `./bin/craze` and `./bin/craze-fake-agent`. The fake agent
-is for tests; a live session uses the native provider, or `cursor-agent` or
-`grok` on `PATH` (or `--agent-bin` / `CRAZE_AGENT_BIN`). This path needs Go 1.27.3+ (this repo pins 1.27.3 via
+is for tests; a live session uses the native provider, or an agent CLI such
+as `grok` on `PATH` (or `--agent-bin` / `CRAZE_AGENT_BIN`). This path needs Go 1.27.3+ (this repo pins 1.27.3 via
 `.mise.toml`; `mise install`).
 
 ## First run
@@ -107,7 +111,7 @@ is for tests; a live session uses the native provider, or `cursor-agent` or
 
 ```bash
 ./bin/craze                      # picker, then the TUI in the current directory
-./bin/craze --provider cursor    # skip the picker (also grok, claude, antigravity, codex, native)
+./bin/craze --provider grok      # skip the picker (also claude, antigravity, codex, native)
 ./bin/craze --workspace ../proj  # somewhere else
 ./bin/craze --no-force           # ask before each tool call
 ./bin/craze --theme gruvbox --no-mouse
@@ -275,7 +279,7 @@ them detached ([a waiter run detached](../reference/cli.md#a-waiter-run-detached
 ## Exit codes
 
 craze exits **nonzero when the session never started** — not logged in to the
-provider, no native credential, or an agent binary (`cursor-agent`, `grok`) that would not come up. It still draws the TUI and puts the
+provider, no native credential, or an agent binary (`grok`, `agy`, …) that would not come up. It still draws the TUI and puts the
 error in the transcript, because that is where you can read it, but the process
 tells a script that nothing ran. An error *during* a session leaves a usable
 craze, so quitting out of one is an ordinary exit 0. The commands that wait for

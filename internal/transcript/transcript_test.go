@@ -22,18 +22,6 @@ import (
 // two together).
 const maxEntries = 5000
 
-func TestTodoToolIsNeverAdded(t *testing.T) {
-	m := New(Options{})
-	tr := m.Main
-	toolEvent(m, &agent.ToolEvent{
-		ID: "todo-1", Kind: "other", Status: "completed",
-		Title: "Update TODOs: read, edit, vet", ToolName: "updateTodos",
-	})
-	if got := factsOf(tr, "tool"); len(got) != 0 {
-		t.Fatalf("the todo writer must not reach the transcript: %v", got)
-	}
-}
-
 func TestTodoStreamNotes(t *testing.T) {
 	m := New(Options{})
 	tr := m.Main
@@ -205,7 +193,7 @@ func TestTaskRowRunningThenReceipt(t *testing.T) {
 		ToolName: "task",
 		Task: &agent.TaskInfo{
 			Description: "Count main.go lines",
-			Model:       "cursor-grok-4.6-high-fast",
+			Model:       "grok-4.6-high-fast",
 			DurationMs:  8010,
 			Receipt:     true,
 		},

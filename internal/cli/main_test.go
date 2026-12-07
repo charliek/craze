@@ -105,18 +105,19 @@ func TestMain(m *testing.M) {
 	_ = os.Unsetenv(modeltable.ExaKeyEnv)
 	_ = os.Setenv(websearch.TestEndpointEnv, chatgptFence+"/mcp")
 	// The macOS login session is pinned to the GUI's for the package and
-	// every test child it starts (plan 036): the provider availability check
-	// marks cursor unavailable outside it, so on a Mac runner whose session
-	// is not the GUI one a test of a fake cursor would otherwise see it
-	// unavailable, and on Linux, where the session is not known, see what a
-	// Mac would not. A test about the session sets rundir.GUISessionEnv
-	// itself, over this.
+	// every test child it starts (plan 036): a host whose agent exits at its
+	// start says the login-session hint outside it (loginSessionHint), so a
+	// host's start failure never depends on the runner's session — a Mac
+	// runner's that is not the GUI one, or Linux's, which is not known. A
+	// test about the session sets rundir.GUISessionEnv itself, over this.
 	_ = os.Setenv(rundir.GUISessionEnv, "1")
 	// The caller markers the self-delegation guard reads (plan 052 § J2): a
-	// run of the suite from inside Claude Code (CLAUDECODE=1), cursor-agent
-	// or a craze session would otherwise refuse a test's craze new on that
-	// provider. None is set for the package; a test that wants one sets it.
-	for _, name := range []string{claudeCodeEnv, cursorAgentEnv, antigravityAgentEnv, codexThreadEnv, agent.SessionProviderEnv} {
+	// run of the suite from inside Claude Code (CLAUDECODE=1), grok
+	// (GROK_AGENT=1) or a craze session would otherwise refuse a test's craze
+	// new on that provider. None is set for the package; a test that wants
+	// one sets it. CURSOR_AGENT is not read, but is cleared all the same:
+	// a test of that (plan 060 A7) sets it itself.
+	for _, name := range []string{claudeCodeEnv, grokAgentEnv, "CURSOR_AGENT", antigravityAgentEnv, codexThreadEnv, agent.SessionProviderEnv} {
 		_ = os.Unsetenv(name)
 	}
 	code := m.Run()
@@ -132,9 +133,9 @@ func TestMain(m *testing.M) {
 }
 
 // TestTheLoginSessionIsPinned (plan 036): TestMain pins the macOS login
-// session to the GUI's for the package, so the provider availability check
-// never marks a fake cursor unavailable for the machine's own session, on
-// either OS: known, and the GUI's, here too where it would not be known.
+// session to the GUI's for the package, so a host's login-session hint never
+// depends on the machine's own session, on either OS: known, and the GUI's,
+// here too where it would not be known.
 func TestTheLoginSessionIsPinned(t *testing.T) {
 	if _, gui, known := rundir.GUISession(); !gui || !known {
 		t.Fatalf("the package's login session: gui %v, known %v; want the GUI's, pinned by TestMain (%s=1)", gui, known, rundir.GUISessionEnv)

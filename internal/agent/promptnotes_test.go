@@ -18,8 +18,8 @@ import (
 // The prompt notes (plan 020 §3.5, commit C5b): every way a prompt attempt can
 // end leaves a prompt line and exactly one prompt_end, because the notes wrap
 // Begin's continuation rather than the prompt's body — a claim that was
-// refused, a prompt cancelled in the catalog wait and one withdrawn before the
-// wire all return from the continuation without reaching the body at all.
+// refused and a prompt withdrawn before the wire all return from the
+// continuation without reaching the body at all.
 // These tests walk §3.5's path table row by row, on the fake agent and on the
 // scripted native model, and read the class back out of the file.
 
@@ -123,29 +123,13 @@ func journaledAttemptsOf(t *testing.T, s Session, w *journal.Writer) ([]attemptL
 }
 
 // TestPromptNotesRecordACompletedTurn is the path table's completed row for the
-// ACP session, and the text rule beside it: what the note holds is the draft as
-// the user typed it, before craze expanded the plugin command into the request,
-// because the expansion is an event of its own.
+// ACP session: what the note holds is the draft as the user typed it, a /name
+// included.
 func TestPromptNotesRecordACompletedTurn(t *testing.T) {
-	s, w := journaledScript(t, "echo", Options{Force: true, PluginDirs: []string{probeFixtureDir(t)}})
-	log := collect(t, s)
+	s, w := journaledScript(t, "echo", Options{Force: true})
 	const typed = "/probe-plugin:probe-echo banana"
 	if _, err := s.Prompt(t.Context(), typed); err != nil {
 		t.Fatal(err)
-	}
-	// The expansion event is emitted before the request reaches the wire, so
-	// it is in the channel by the time Prompt returns — but this log collects
-	// on a goroutine of its own, and "emitted means buffered" promises the
-	// buffer, not that the collector has drained it yet. Reading the snapshot
-	// straight after Prompt therefore found an empty list on a loaded CI
-	// runner. The wait is for the collector, not for the session.
-	var cmds []Event
-	waitUntil(t, "the expansion event to reach the collector", func() bool {
-		cmds = commandEvents(log.snapshot())
-		return len(cmds) > 0
-	})
-	if len(cmds) != 1 || !strings.Contains(cmds[0].Command.Text, "PROBE-COMMAND-EXPANDED") {
-		t.Fatalf("the prompt expanded %+v, so there is nothing for the note to be shorter than", cmds)
 	}
 	attempts, _ := journaledAttemptsOf(t, s, w)
 	if len(attempts) != 1 {
@@ -173,28 +157,6 @@ func TestPromptNotesRecordARefusedClaim(t *testing.T) {
 	}
 	assertAttempt(t, "the holder", attempts[0], journal.PromptKindPrompt, "holder", acp.StopEndTurn, "")
 	assertAttempt(t, "the refused claim", attempts[1], journal.PromptKindPrompt, "refused", "", promptEndPromptInFlight)
-}
-
-// TestPromptNotesRecordACancelledCatalogWait is the row for a prompt Esc
-// stopped while it was still parked for the agent's first command catalog: no
-// turn was opened and nothing was sent, so the note is the only record there
-// is that the user ever asked for it.
-func TestPromptNotesRecordACancelledCatalogWait(t *testing.T) {
-	shortCatalogWait(t, longCatalogWait)
-	s, w := journaledScript(t, "nocommands", Options{Force: true, PluginDirs: []string{probeFixtureDir(t)}})
-	out := promptOn(s, "/probe-echo banana")
-	waitForCatalogWait(t, s)
-	if _, err := s.Cancel(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := promptReturn(t, out, "the cancel never reached the wait"); !errors.Is(err, ErrPromptCancelled) {
-		t.Fatalf("the cancelled prompt returned %v", err)
-	}
-	attempts, _ := journaledAttemptsOf(t, s, w)
-	if len(attempts) != 1 {
-		t.Fatalf("%d attempts, want one", len(attempts))
-	}
-	assertAttempt(t, "the cancelled wait", attempts[0], journal.PromptKindPrompt, "/probe-echo banana", "", promptEndPromptCancelled)
 }
 
 // TestPromptNotesRecordAWithdrawnPrompt is the row for Esc straight after
@@ -301,9 +263,11 @@ func TestPromptNotesRecordAWireRefusalAndAnInterjection(t *testing.T) {
 // the caller can see afterwards, which is exactly why the note is worth having.
 func TestInterjectNotesRecordItsRefusals(t *testing.T) {
 	t.Run("the provider has no interjections", func(t *testing.T) {
-		s, w := journaledScript(t, "echo", Options{Force: true})
+		// Antigravity is the ACP provider without interjections.
+		agy := AntigravityProvider()
+		s, w := journaledScript(t, "antigravity-basic", Options{Force: true, Provider: &agy})
 		if err := s.Interject(t.Context(), "nope"); !errors.Is(err, ErrUnsupported) {
-			t.Fatalf("cursor's Interject returned %v", err)
+			t.Fatalf("antigravity's Interject returned %v", err)
 		}
 		attempts, _ := journaledAttemptsOf(t, s, w)
 		if len(attempts) != 1 {

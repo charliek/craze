@@ -107,8 +107,8 @@ func stubAnswer(req agent.AsideRequest) string { return strings.Join(StubAsidePi
 
 // TestTheSideQuestionIsOfferedOnlyWhereTheSessionAnswersOne (§7.7): /btw is
 // in the catalog — after the mode rows, before /exit — and /help lists it
-// and the side view's keys only where the backend says aside; a cursor-like
-// session's catalog and box are what they were, and its /btw goes to the
+// and the side view's keys only where the backend says aside; a session
+// without side questions keeps its catalog and box, and its /btw goes to the
 // agent as the text it is.
 func TestTheSideQuestionIsOfferedOnlyWhereTheSessionAnswersOne(t *testing.T) {
 	names := func(m Model) []string {
@@ -133,7 +133,7 @@ func TestTheSideQuestionIsOfferedOnlyWhereTheSessionAnswersOne(t *testing.T) {
 	}
 	plain, _ = pressBtw(t, plain, "/btw hello")
 	if plain.btw != nil || !slices.Contains(stub.Prompts(), "/btw hello") {
-		t.Fatalf("a cursor-like session's /btw: view %v, prompts %q", plain.btw != nil, stub.Prompts())
+		t.Fatalf("/btw on a session with no side questions: view %v, prompts %q", plain.btw != nil, stub.Prompts())
 	}
 
 	m, _ := asideModel(t)
@@ -488,12 +488,13 @@ func TestTheMainSessionsRowsStayInTheMainPane(t *testing.T) {
 
 // TestAnUnstartedSessionRefusesASideQuestion (§3.6, §7.7): an unstarted
 // session whose provider answers side questions refuses /btw with a line and
-// spawns nothing; on cursor /btw is the first prompt it always was.
+// spawns nothing; on a provider without side questions (claude) /btw is the
+// first prompt it always was.
 func TestAnUnstartedSessionRefusesASideQuestion(t *testing.T) {
 	for _, tc := range []struct {
 		p       agent.Provider
 		refused bool
-	}{{agent.NativeProvider(), true}, {agent.GrokProvider(), true}, {agent.CursorProvider(), false}} {
+	}{{agent.NativeProvider(), true}, {agent.GrokProvider(), true}, {agent.ClaudeProvider(), false}} {
 		t.Run(tc.p.Name(), func(t *testing.T) {
 			m, fs, _, _ := openedUnstarted(t, 100, 30)
 			u := *m.unstarted
@@ -509,7 +510,7 @@ func TestAnUnstartedSessionRefusesASideQuestion(t *testing.T) {
 				return
 			}
 			if spawn == nil || paneHas(m.main, btwUnstarted) {
-				t.Fatalf("cursor's /btw did not spawn its session as its first prompt")
+				t.Fatalf("%s's /btw did not spawn its session as its first prompt", tc.p.Name())
 			}
 		})
 	}
@@ -525,6 +526,8 @@ func TestCtrlLOnABtwDraftOpensTheSideView(t *testing.T) {
 			stub := NewStub()
 			if interject {
 				stub.SetProvider(agent.GrokProvider())
+			} else {
+				stub.SetProvider(agent.AntigravityProvider())
 			}
 			m := startSession(t, AsidingStub{Stub: stub}, t.TempDir(), 100, 30)
 			if m.caps().Interject != interject {

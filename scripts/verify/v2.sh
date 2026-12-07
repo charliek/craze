@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v2.sh — `craze prompt --json` parity (V2) of a committed tree against the
+# v2.sh — `craze prompt --provider grok --json` parity (V2) of a committed tree against the
 # baseline commit 6581e0a, driven by run_v2.py beside this script.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -11,12 +11,16 @@ usage() {
 usage: v2.sh <label> <sha> [--only S] [--repeat N] [--calibrate | --equivalence]
 
 Compare mode (the default): builds craze and craze-fake-agent from the
-COMMITTED tree at <sha> (the candidate) and runs run_v2.py's 103-scenario
-matrix against the baseline pair built from $BASE_SHA: exit status and ordered
-stdout (the seq value stripped) must match; stderr is not compared. Every
-scenario uses the baseline's fake agent, except the sigint-hold one, which
-uses the candidate's on both sides (it is the only fake that knows that
-script; Plan 036 X3). Prints V2: <n> SAME / <m> DIFF.
+COMMITTED tree at <sha> (the candidate) and runs run_v2.py's 82-scenario
+matrix, every scenario on --provider grok (plan 060 A9), against the baseline
+pair built from $BASE_SHA: exit status and ordered stdout (the seq value
+stripped) must match; stderr is not compared. A scenario on one of the
+$BASE_SHA fake's own grok- scripts uses the baseline's fake agent; one on a
+dialect-neutral grok-<name> behaviour that fake lacks (the "hold" scenarios)
+uses the candidate's on both sides (Plan 036 X3, plan 060 A9). Before any
+scenario runs, run_v2.py probes every fake agent with every script it will be
+given, and a fake that does not know one ends the run (2) rather than letting
+both sides compare the same startup failure. Prints V2: <n> SAME / <m> DIFF.
 
 The baseline pair is built once from $BASE_SHA (-trimpath, the current Go
 toolchain) into \${XDG_CACHE_HOME:-~/.cache}/craze-verify/baseline-$BASE_SHA-<goos>-<goarch>-<go version>/,
@@ -29,8 +33,8 @@ concurrent build never leaves a partial pair. A shallow clone cannot build it
   ($OLD_PAIR_DIR/craze-baseline-$BASE_SHA and
   craze-fake-agent-baseline-$BASE_SHA; CRAZE_VERIFY_V2_OLD_PAIR overrides the
   directory) as the baseline and the rebuilt pair as the candidate
-  (--candidate-fake-agent). <sha> only supplies the sigint-hold fake agent.
-  It must report 103 SAME.
+  (--candidate-fake-agent). <sha> only supplies the hold fake agent.
+  It must report 82 SAME.
 --calibrate runs the rebuilt baseline against itself (--repeat, default 3)
   and reports every field that varies (V2: <n> stable / <m> VARIES).
 --only S runs the scenarios whose name contains S; --repeat N repeats the
@@ -67,7 +71,7 @@ CV_LOG=$run.log
 mkdir -p "$run/bin" || die 2 "cannot create $run"
 : >"$CV_LOG"
 
-# The candidate pair (also the sigint-hold fake agent).
+# The candidate pair (also the hold scenarios' fake agent).
 export_tree "$CV_SHA_FULL"
 ctree=$CV_LAST_EXPORT
 build_cand() {

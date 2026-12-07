@@ -13,6 +13,7 @@ import (
 
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/harness/modeltable"
+	"github.com/charliek/craze/internal/retired"
 )
 
 // `/provider` and `/model` in the session list's input (plan 030 §3.14, owner
@@ -131,7 +132,6 @@ const (
 // sessProviderDetail is each provider's line in /provider's list (the
 // mockup's words); a provider it does not name has none.
 var sessProviderDetail = map[string]string{
-	agent.CursorProvider().Name():      "cursor-agent over ACP",
 	agent.GrokProvider().Name():        "grok over ACP",
 	agent.NativeProvider().Name():      "craze's own harness",
 	agent.ClaudeProvider().Name():      "your Claude Code, on your Claude plan",
@@ -151,8 +151,13 @@ type sessPick struct {
 	fast   *bool
 	// prov is the chosen provider, when provSet: without one a new session
 	// runs the provider of the session the list came from (X145).
-	prov    agent.Provider
-	provSet bool
+	// provPicked says /provider chose it (sessPickProvider) — not /model,
+	// which only pins the provider the list came from's (sessPickModel) — so
+	// a new session's provider is a choice the user made
+	// (SpawnSpec.ProviderPicked).
+	prov       agent.Provider
+	provSet    bool
+	provPicked bool
 	// model is the chosen model id — "" the provider's default — and
 	// modelName how the rule names it, when modelSet: without one a new
 	// session takes the session the list came from's model (X145).
@@ -1013,8 +1018,8 @@ func (m Model) sessProviderChoice(p agent.Provider) (provChoice, bool) {
 // what new sessions use.
 func (m Model) sessPickProvider(p agent.Provider) (Model, tea.Cmd) {
 	seq := m.sessPick.seq + 1
-	m.sessPick = sessPick{prov: p, provSet: true, modelSet: true, seq: seq, effort: m.sessPick.effort, fast: m.sessPick.fast,
-		levels: sessLevels{gen: m.sessPick.levels.gen}}
+	m.sessPick = sessPick{prov: p, provSet: true, provPicked: true, modelSet: true, seq: seq, effort: m.sessPick.effort,
+		fast: m.sessPick.fast, levels: sessLevels{gen: m.sessPick.levels.gen}}
 	m.sessList.in.set("", 0)
 	var read tea.Cmd
 	if isNative(p) {
@@ -1154,7 +1159,11 @@ func sessModelLabel(pk sessPick) string {
 }
 
 // errNoProvider is sessNewSpec's refusal of a provider this craze does not
-// know.
+// know — a retired one's (plan 060 A2: a host still running an older craze
+// serves its session) with its note after, what to run instead.
 func errNoProvider(name string) error {
+	if note := retired.Note(name); note != "" {
+		return fmt.Errorf("a new session cannot run provider %q; %s", sanitizeLine(name), note)
+	}
 	return fmt.Errorf("a new session cannot run provider %q", sanitizeLine(name))
 }

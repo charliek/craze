@@ -13,12 +13,12 @@ failed 1 ───────────────────────�
   ✗ bump the flutter deps  error: 402 Payment Required…  native  spendwise    3h
     ↓ more below                                                                
 ──────────────────────────────────────────────────── provider for new sessions ─
-❯ cursor  cursor-agent not found on P…  unavailable                             
-  grok    grok over ACP                                                         
+❯ grok    grok not found on PATH        unavailable                             
+  claude  your Claude Code, on your C…                                          
   native  no model provider has a key   needs setup                             
-  can't start cursor: cursor-agent not found on PATH — install cursor-agent, or 
-  set [agents].cursor in ~/.craze/config.toml                                   
-─────────────────────────────── new session → ~/projects/craze · cursor · Grok ─
+  can't start grok: grok not found on PATH — install grok, or set [agents].grok 
+  in ~/.craze/config.toml                                                       
+───────────────────────────────── new session → ~/projects/craze · grok · Grok ─
 ❯ /provider                                                                     
 ────────────────────────────────────────────────────────────────────────────────
  ↑↓ choose · type to narrow · tab/enter use it · esc close                      

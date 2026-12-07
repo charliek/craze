@@ -13,7 +13,6 @@ right things in it, and exited the way it says it does".
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -41,7 +40,6 @@ def frame(
     provider: str | None = None,
     freeze: bool = False,
     step: str | None = None,
-    plugin_dirs: list[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     work = tmp_path / WORKDIR
     work.mkdir(exist_ok=True)
@@ -69,8 +67,6 @@ def frame(
         argv.append("--ansi")
     if provider:
         argv.extend(["--provider", provider])
-    for d in plugin_dirs or []:
-        argv.extend(["--plugin-dir", d])
     if freeze:
         argv.append("--freeze")
     # RunFrameScript isolates HOME itself; this keeps the child agent and the
@@ -137,53 +133,23 @@ CASES = [
         ["✓ bash  go vet ./...  exit 127", "Command 'go' not found"],
     ),
     (
-        "task",
-        80,
-        24,
-        "<wait:idle>go<enter><wait:text:● agent  Count main.go lines  running>"
-        "<wait:text:done task><wait:idle>",
-        ["✓ agent  Count main.go lines  8.0s · grok-4.6-high-fast"],
-    ),
-    (
-        "task-late",
-        80,
-        24,
-        "<wait:idle>go<enter><wait:text:● agent  Count main.go lines  running>"
-        "<wait:text:done task><wait:idle>",
-        ["✓ agent  Count main.go lines  8.0s · grok-4.6-high-fast"],
-    ),
-    (
         "tasks",
         80,
         24,
         "<wait:idle>go<enter><wait:text:done tasks><wait:idle>",
-        ["✓ agent  Subagent research", "✓ bash  echo hi"],
-    ),
-    (
-        "todos",
-        100,
-        30,
-        "<wait:idle>go<enter><wait:text:done todos><wait:idle>",
-        ["tasks: 3 planned", "TASKS 1/3", "┃ ▸ Edit main.go"],
-    ),
-    (
-        "todos-notify",
-        100,
-        30,
-        "<wait:idle>go<enter><wait:text:done todos><wait:idle>",
-        ["TASKS 1/3"],
+        ["✓ other  Subagent research", "✓ bash  echo hi"],
     ),
     # 009 §3.4: the slash band through the command. The catalog lands after
     # session/new replies, so the script waits on the entry only `/zulu`
-    # matches and then backs out to the bare token the eleven builtins (the
-    # fixture's effort option adds /effort, plan 047 D4) and the fake's 24
+    # matches and then backs out to the bare token the twelve builtins (the
+    # fixture's effort option adds /effort, plan 047 D4; grok adds /btw) and the fake's 24
     # commands both answer.
     (
         "commands",
         100,
         30,
         "<wait:idle>/zulu<wait:text:zulu-tool><backspace><backspace><backspace><backspace>",
-        ["❯ /help", "/model            Switch model", "1/35", "▼"],
+        ["❯ /help", "/model            Switch model", "1/36", "▼"],
     ),
 ]
 
@@ -209,27 +175,11 @@ def test_frame_scripts(
         assert want in text, f"missing {want!r}:\n{text}"
     # The status rows are the bottom of every frame, and the workspace basename
     # is this suite's fixed directory rather than whatever pytest called it.
-    assert f"{WORKDIR} │ cursor" in text, text
+    assert f"{WORKDIR} │ grok" in text, text
     # 005 §3.2 put the mode chip at the front of status row 2. Every script here
     # runs in the mode the fake starts a session in, so the chip is the same one
     # on all of them.
-    assert "◆ agent" in text, text
-
-
-def test_frame_hides_the_todo_writer(
-    craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
-) -> None:
-    proc = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="todos",
-        cols=100,
-        rows=30,
-        keys="<wait:idle>go<enter><wait:text:done todos><wait:idle>",
-    )
-    text = "\n".join(frame_lines(proc, 100, 30))
-    assert "Update TODOs" not in text, text
+    assert "◆ default" in text, text
 
 
 def test_frame_question_card_answers(
@@ -245,7 +195,8 @@ def test_frame_question_card_answers(
         keys="<wait:idle>go<enter><wait:card>1<space>3<enter><wait:text:asked:><wait:idle>",
     )
     text = "\n".join(frame_lines(proc, 100, 30))
-    assert "asked:answered:q1=opt-a;q2=opt-x,opt-z" in text, text
+    # grok's x.ai/ask_user_question answer: the questions and labels picked.
+    assert "asked:accepted:Pick one=A;Pick any=X,Z" in text, text
 
 
 def test_frame_plan_card_accepts(
@@ -261,8 +212,9 @@ def test_frame_plan_card_accepts(
         keys="<wait:idle>go<enter><wait:card>a<wait:text:planned:><wait:idle>",
     )
     text = "\n".join(frame_lines(proc, 100, 30))
-    assert "PLAN Fake Plan" in text, text
-    assert "planned:accepted" in text, text
+    # grok's plan card (x.ai/exit_plan_mode): its title, and the approval.
+    assert "PLAN plan" in text, text
+    assert "planned:approved" in text, text
 
 
 # --------------------------------------------------------------- 005 (cut two)
@@ -315,74 +267,9 @@ def test_frame_plan_mode_offers_then_implements(
     )
     text = "\n".join(frame_lines(implemented, 100, 30))
     assert "WRONG ORDER" not in text, text
-    for want in ("mode → agent", "❯ Implement the plan above.", "◆ agent"):
+    for want in ("mode → default", "❯ Implement the plan above.", "◆ default"):
         assert want in text, f"missing {want!r}:\n{text}"
     assert "implementing: Implement the plan above." in text, text
-
-
-def test_frame_plan_offer_survives_the_card_cursor_sends(
-    craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
-) -> None:
-    """`planmode-card` is the plan turn a real cursor-agent sends.
-
-    The card arrives before the events that arm the offer, so it used to retire
-    the offer outright and a live plan-mode turn could never make one. What this
-    pins is the wire-level shape: nothing offered while the card is up, the
-    placeholder once it has been answered, and Enter then sending the implement
-    prompt. The middle frame is the one that fails without the fix.
-    """
-    carded = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="planmode-card",
-        cols=100,
-        rows=30,
-        keys="<wait:idle>plan it<enter><wait:card>",
-    )
-    text = "\n".join(frame_lines(carded, 100, 30))
-    for want in ("drafting: plan it", "PLAN Print current time", "[a]ccept", "◆ plan"):
-        assert want in text, f"missing {want!r}:\n{text}"
-    # Nothing is offered yet, because the fake is blocked on the answer: the turn
-    # has not ended, and a card is not a turn ending. The other half of the rule
-    # — an offer already armed when a card opens — needs the card to land between
-    # the turn's two endings, which a blocking cursor/create_plan cannot be
-    # scripted into; internal/tui's own card/offer tests own that gap.
-    assert "enter implements this plan" not in text, text
-
-    answered = "<wait:idle>plan it<enter><wait:card>a<wait:text:planned: plan it>"
-    offered = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="planmode-card",
-        cols=100,
-        rows=30,
-        keys=answered + "<wait:text:enter implements this plan>",
-    )
-    text = "\n".join(frame_lines(offered, 100, 30))
-    assert "plan Print current time → accepted" in text, text
-    assert "enter implements this plan  ·  type to refine" in text, text
-
-    implemented = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="planmode-card",
-        cols=100,
-        rows=30,
-        keys=answered
-        + "<wait:text:enter implements this plan><enter><wait:text:implementing:><wait:idle>",
-    )
-    text = "\n".join(frame_lines(implemented, 100, 30))
-    assert "WRONG ORDER" not in text, text
-    for want in (
-        "mode → agent",
-        "❯ Implement the plan above.",
-        "implementing: Implement the plan above.",
-        "◆ agent",
-    ):
-        assert want in text, f"missing {want!r}:\n{text}"
 
 
 def test_frame_model_dialog_turns_fast_on(
@@ -390,10 +277,14 @@ def test_frame_model_dialog_turns_fast_on(
 ) -> None:
     """§3.4 through the command: /model opens the dialog and Enter applies fast.
 
-    Tab twice reaches the fast row and one right arms it; the note says what was
-    applied and status row 1 says it came back, which together are the proof the
-    value went out to the agent rather than only into the dialog's own state.
+    grok's start model (Muse Spark 1.3) has efforts and no fast, so the dialog
+    first moves the session to GPT-6.2 Sol, which has both. Reopened, the dialog
+    shows its fast row; tab twice reaches it and one right arms it. The note
+    says what was applied and status row 1 says it came back, which together
+    are the proof the value went out to the agent rather than only into the
+    dialog's own state.
     """
+    to_sol = "<wait:idle>/model<enter><down><down><enter><wait:text:model → gpt-6.2-sol>"
     opened = frame(
         craze_bin,
         fake_agent_bin,
@@ -401,10 +292,10 @@ def test_frame_model_dialog_turns_fast_on(
         script="echo",
         cols=100,
         rows=30,
-        keys="<wait:idle>/model<enter>",
+        keys=to_sol + "/model<enter>",
     )
     text = "\n".join(frame_lines(opened, 100, 30))
-    for want in ("> Default", "effort  low  [medium]  high", "fast  [off]  on"):
+    for want in ("> GPT-6.2 Sol", "effort  low  medium  [high]  xhigh  max", "fast  [off]  on"):
         assert want in text, f"missing {want!r}:\n{text}"
     # The current model is the first row and the one the dialog opens on, and
     # carries no tag (plan 031 §3.6, owner decision Q4).
@@ -417,11 +308,11 @@ def test_frame_model_dialog_turns_fast_on(
         script="echo",
         cols=100,
         rows=30,
-        keys="<wait:idle>/model<enter><tab><tab><right><enter><wait:text:fast → on>",
+        keys=to_sol + "/model<enter><tab><tab><right><enter><wait:text:fast → on>",
     )
     text = "\n".join(frame_lines(applied, 100, 30))
     assert "fast → on" in text, text
-    assert "Default (medium · fast)" in text, text
+    assert "GPT-6.2 Sol (high · fast)" in text, text
     # The dialog is a layer over the transcript, and applying closes it.
     assert "type to filter" not in text, text
 
@@ -432,14 +323,14 @@ def test_frame_mode_chip_click_cycles(
     """The chip is clickable, not just drawn: a press on it cycles the mode.
 
     Status row 2 is the last row of the frame, so its y is rows-1, and the chip
-    is the first thing on it — x 1 is inside `◆ agent`. The wait is on the chip
+    is the first thing on it — x 1 is inside `◆ default`. The wait is on the chip
     rather than on the note, because the chip is what this asserts: waiting on
     the transcript would let the two disagree about which frame is the one
     under test.
 
     `<wait:idle>` only says the session started; the chip's mode comes from a
     separate settings fold that can land after that, so a press on an idle
-    frame with no chip yet hits nothing. Waiting for `◆ agent` first makes
+    frame with no chip yet hits nothing. Waiting for `◆ default` first makes
     sure the chip is drawn, and so clickable, before the click is sent.
     """
     proc = frame(
@@ -449,12 +340,12 @@ def test_frame_mode_chip_click_cycles(
         script="echo",
         cols=80,
         rows=24,
-        keys="<wait:idle><wait:text:◆ agent><click:1,23><wait:text:◆ plan>",
+        keys="<wait:idle><wait:text:◆ default><click:1,23><wait:text:◆ plan>",
     )
     text = "\n".join(frame_lines(proc, 80, 24))
     assert "mode → plan" in text, text
     assert "◆ plan" in text, text
-    assert "◆ agent" not in text, text
+    assert "◆ default" not in text, text
 
 
 def test_frame_drag_over_the_reply_copies_it(
@@ -489,7 +380,7 @@ def test_frame_drag_over_the_reply_copies_it(
         assert "\x1b]52" not in proc.stdout, proc.stdout
         # Status row 1 carries the session clock, so it is the one row two runs
         # are allowed to differ on.
-        return [ln for ln in lines if f"{WORKDIR} │ cursor" not in ln]
+        return [ln for ln in lines if f"{WORKDIR} │ grok" not in ln]
 
     dragged = select("<drag:0,0,7,1>")
     reports = select("<press:0,0><motion:7,1><release:7,1>")
@@ -653,7 +544,7 @@ def test_frame_ignores_craze_provider_env(
         timeout=120,
     )
     text = "\n".join(frame_lines(proc, 80, 24))
-    assert f"{WORKDIR} │ cursor" in text, text
+    assert f"{WORKDIR} │ grok" in text, text
     assert "starting…" not in text, text
 
 
@@ -677,10 +568,7 @@ def test_frame_grok_echo(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) 
 
 # --------------------------------------------------------------- 007 §3.9
 #
-# The grok sub-agent scripts need --provider grok the same way
-# test_frame_grok_echo does: the cursor dialect drops every
-# _x.ai/session_notification, so without the flag there is no row to wait on.
-# The keys mirror internal/tui/frame_test.go's goldens, which own the exact
+# The grok sub-agent scripts. The keys mirror internal/tui/frame_test.go's goldens, which own the exact
 # cells; these own the trip through the command.
 #
 # The cases that capture a child still running (rows, view, two) guard two
@@ -800,35 +688,6 @@ def test_frame_grok_subagent_scripts(
     assert "◆ default" in text, text
 
 
-def test_frame_task_view_receipt(
-    craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
-) -> None:
-    """The cursor sub-agent view: same chrome, receipt-only content.
-
-    `task` runs under the default cursor provider. The row lingers after the
-    turn ends, so `<down><enter>` still opens it once `done task` has been
-    waited on — the view is the receipt (note, prompt, model line), never a
-    transcript cursor never streamed.
-    """
-    proc = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="task",
-        cols=100,
-        rows=30,
-        keys="<wait:idle>go<enter><wait:text:done task><wait:idle><down><enter>",
-    )
-    text = "\n".join(frame_lines(proc, 100, 30))
-    for want in (
-        "✓ @task · completed · receipt only · esc to return",
-        "(grok-4.6-high-fast) Count main.go lines",
-        "streams no sub-agent transcript",
-        "● task  Count main.go lines",
-    ):
-        assert want in text, f"missing {want!r}:\n{text}"
-
-
 # ---------------------------------------------------------------- queued messages
 
 # The long turn runs two tool steps; a step long enough to type into is what
@@ -856,7 +715,8 @@ def test_frame_queue_band(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path)
     assert "#1 Reply with PINEAPPLE" in text, text
     assert "#2 Reply with MANGO" in text, text
     assert "⧗ 2 queued" in text, text
-    assert "enter queues  ·  ctrl+l sends now" in text, text
+    # grok can interject, so ctrl+l joins the running turn.
+    assert "enter queues  ·  ctrl+l interjects" in text, text
     # A queued message is not in the transcript until it is sent.
     assert "❯ Reply with PINEAPPLE" not in text, text
 
@@ -919,24 +779,6 @@ def test_frame_queue_backspace_cancels_a_row(
     assert "⧗ 1 queued" in text, text
 
 
-def test_frame_send_now_asks_first_on_cursor(
-    craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
-) -> None:
-    proc = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="long-turn",
-        cols=100,
-        rows=30,
-        keys="<wait:idle>go the long way<enter><wait:working>Reply with PINEAPPLE<ctrl-l>",
-        freeze=True,
-        step="30s",
-    )
-    text = "\n".join(frame_lines(proc, 100, 30))
-    assert "cancel the running turn and send? enter · esc" in text, text
-
-
 def test_frame_grok_interject_joins_the_turn(
     craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
 ) -> None:
@@ -985,42 +827,4 @@ def test_frame_queue_drains_in_order(
     assert "⧗ " not in text, text
 
 
-# The probe plugin the Go goldens use, copied into the frame's working
-# directory so the flag under test can name it relatively: `craze frame` has no
-# --workspace, so a relative --plugin-dir resolves against the cwd it runs in.
-PROBE_PLUGIN = Path(__file__).resolve().parent / "fixtures" / "probe-plugin"
 
-
-def test_frame_plugin_dir_expands_a_command(
-    craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
-) -> None:
-    work = tmp_path / WORKDIR
-    work.mkdir(exist_ok=True)
-    shutil.copytree(PROBE_PLUGIN, work / "probe-plugin")
-    proc = frame(
-        craze_bin,
-        fake_agent_bin,
-        tmp_path,
-        script="commands",
-        cols=100,
-        rows=30,
-        # The catalog lands after session/new replies, and a bare plugin name
-        # only resolves once it has: waiting for the entry only `/zulu`
-        # matches is waiting for that update.
-        keys=(
-            "<wait:idle>/zulu<wait:text:zulu-tool>"
-            "<backspace><backspace><backspace><backspace><backspace>"
-            "/probe-echo banana<enter>"
-            "<wait:text:PROBE-COMMAND-EXPANDED args=[banana]><wait:idle>"
-        ),
-        plugin_dirs=["probe-plugin"],
-    )
-    text = "\n".join(frame_lines(proc, 100, 30))
-    assert "❯ /probe-echo banana" in text, text
-    # The provenance line craze writes under the user block, by the qualified
-    # spelling and the kind.
-    assert "⤷ probe-plugin:probe-echo (command)" in text, text
-    # The fake echoes every text block of the prompt, so the reply is proof
-    # that the expansion craze appended went out with the draft.
-    assert "echo: /probe-echo banana" in text, text
-    assert "PROBE-COMMAND-EXPANDED args=[banana]" in text, text

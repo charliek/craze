@@ -24,8 +24,7 @@ const (
 // is dimmed, says why, and is refused in place when it is chosen. Nothing
 // else refuses on it: an explicit --provider, the resume picker and a create
 // start as they always have (plan 036 decision 3), so a misjudged state never
-// locks anyone out — such a start this process spawns only says why it may
-// not start, in a note (Config.StartCheck, start_check.go); $CRAZE_PROVIDER
+// locks anyone out; $CRAZE_PROVIDER
 // only chooses the picker's default, which is gated like any row (X24).
 // Before the first answer arrives —
 // and with no callback at all, as every test Config and golden has — every
@@ -407,7 +406,7 @@ func (m Model) providerIndex(p agent.Provider) int {
 // ended, whatever left it.
 func (m Model) confirmProvider(p agent.Provider, explicit bool) (tea.Model, tea.Cmd) {
 	if p.Name() == "" {
-		p = agent.CursorProvider()
+		p = agent.DefaultProvider()
 	}
 	// Whatever the choice comes to, the detail lines' last word — a refusal,
 	// or what the connect dialog came back with — is replaced by it.

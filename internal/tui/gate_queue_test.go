@@ -359,6 +359,7 @@ func armedOverPastItsDeadline(r *schedRun) func() {
 // place.
 func armedHeld(r *schedRun, release func()) func() {
 	r.t.Helper()
+	r.sendNow()
 	r.typeText("NOW")
 	r.key(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
 	r.key(enter())

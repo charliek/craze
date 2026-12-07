@@ -545,7 +545,11 @@ func runPsSaved(cmd *cobra.Command, f psFlags) error {
 
 // psSavedFromHub is a running hub's saved sessions: Find (never a start),
 // then its sessions.saved, within hubBudget — the result as the hub wrote
-// it, and decoded.
+// it, and decoded. A session of a provider this craze cannot resume
+// (knownProvider) is left out of both, written again as this craze writes
+// it (protocol.MarshalLine): a hub that outlived an upgrade runs the older
+// craze, which still lists a retired provider's sessions (plan 060 A2) that
+// no reopen this craze makes can load.
 func psSavedFromHub(env rundir.Env, q protocol.SavedParams) (json.RawMessage, protocol.SavedResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), hubBudget)
 	defer cancel()
@@ -562,7 +566,16 @@ func psSavedFromHub(env rundir.Env, q protocol.SavedParams) (json.RawMessage, pr
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return nil, protocol.SavedResult{}, err
 	}
-	return raw, res, nil
+	kept := slices.DeleteFunc(slices.Clone(res.Sessions), func(s protocol.SavedSession) bool { return !knownProvider(s.Provider) })
+	if len(kept) == len(res.Sessions) {
+		return raw, res, nil
+	}
+	res.Sessions = kept
+	b, err := protocol.MarshalLine(res)
+	if err != nil {
+		return nil, protocol.SavedResult{}, err
+	}
+	return bytes.TrimSuffix(b, []byte{'\n'}), res, nil
 }
 
 // psSavedWhy is why craze ps --saved reads the index itself, in its words:

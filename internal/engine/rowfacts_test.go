@@ -242,12 +242,12 @@ func TestAskSummaryIsWhatTheAskIsAbout(t *testing.T) {
 func TestRowFactsOfAFailedStart(t *testing.T) {
 	clk := newRowClock()
 	at := clk.step()
-	r := newRowRig(t, clk, errors.New("cursor-agent: not logged in\n  run cursor-agent login"))
+	r := newRowRig(t, clk, errors.New("grok: not signed in\n  run grok login"))
 	st, f := r.facts()
 	switch {
 	case !st.StartFailed || RowStateOf(st) != RowFailed:
 		t.Fatalf("the row is %+v", st)
-	case f.StartErr != "cursor-agent: not logged in":
+	case f.StartErr != "grok: not signed in":
 		t.Fatalf("start error %q", f.StartErr)
 	case !f.Since.Equal(at):
 		t.Fatalf("since %s, want the start's %s", f.Since, at)

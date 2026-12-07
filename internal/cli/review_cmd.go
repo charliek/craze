@@ -99,7 +99,12 @@ func (f reviewFlags) routes() (routing.Result, bool, error) {
 	}
 	paid := req.AllowPaid || cfg.Routing.AllowPaidFallback
 	direct := req.Provider != "" && req.Target == "" && req.Role == ""
-	if req.Role != "" && (req.Provider != "" || f.model != "") || f.model != "" && !direct || req.Provider != "" && !routing.KnownProvider(req.Provider) || req.Version != "" && req.Target == "" {
+	// A --provider that names none is refused by its id, as every command's
+	// --provider is — a retired id's with its note (plan 060 A2).
+	if req.Provider != "" && !routing.KnownProvider(req.Provider) {
+		return routing.Result{}, paid, usagef("craze review: unknown provider %q (want %s)%s", req.Provider, providerIDs, retiredSuffix(req.Provider))
+	}
+	if req.Role != "" && (req.Provider != "" || f.model != "") || f.model != "" && !direct || req.Version != "" && req.Target == "" {
 		return routing.Result{}, paid, usagef("craze review: invalid combination of target, provider, role, model and version")
 	}
 	if direct {

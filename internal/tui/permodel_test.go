@@ -19,7 +19,7 @@ import (
 // reply and push race at the ACP boundary.
 
 // fastOnly is composer's catalog in the Stub's shapes: the fast toggle and no
-// effort, as cursor's composer-2.5 advertises.
+// effort, as grok's composer-2.5 advertises.
 func fastOnly(stub *Stub) []agent.ConfigOption {
 	for _, o := range stub.Snapshot().Config {
 		if o.ID == "fast" {
@@ -234,29 +234,31 @@ func foldCatalog(t *testing.T, sub *agent.Subscription, sentinel string) (string
 }
 
 // TestTheChipsFollowTheLaterOfAReplyAndAPush is panel astra 2's last surface:
-// the chips. A live session over F1's scripts switches to claude-opus-5 while
-// the agent pushes a catalog just ahead of its reply, just behind it, or moves
-// the model behind it; whichever the agent said last is what the status row
-// draws — from the TUI's own snapshot, and from a model fed nothing but the
-// deltas a mirroring client folds. The orders themselves are forced in
-// internal/agent (TestAReplysCatalogIsOrderedWithPushesAtTheBoundary); here the
-// chips are drawn by the real status render over whatever order the race took,
-// which must end in the same place.
+// the chips. A live session over the fake's unified grok, its pushes placed by
+// CRAZE_FAKE_GROK_PUSH, switches to composer-2.5 while the agent pushes a
+// catalog just ahead of its reply, just behind it, or moves the model behind
+// it; whichever the agent said last is what the status row draws — from the
+// TUI's own snapshot, and from a model fed nothing but the deltas a mirroring
+// client folds. The orders themselves are forced in internal/agent
+// (TestAGrokReplysCatalogIsOrderedWithPushesAtTheBoundary); here the chips are
+// drawn by the real status render over whatever order the race took, which
+// must end in the same place.
 func TestTheChipsFollowTheLaterOfAReplyAndAPush(t *testing.T) {
 	for _, tc := range []struct {
-		script, want string
+		push, want string
 	}{
-		{"permodel-pushbefore", "Claude Opus 5 (high)"},
-		{"permodel-pushafter", "Claude Opus 5 (high · fast)"},
-		{"permodel-pushmodel-after", "GLM 5.2 (high)"},
+		{"before", "Composer 2.5"},
+		{"after", "Composer 2.5 (fast)"},
+		{"model-after", "GPT-6.2 Sol (high)"},
 	} {
-		t.Run(tc.script, func(t *testing.T) {
+		t.Run(tc.push, func(t *testing.T) {
 			isolateSkillsHome(t)
+			t.Setenv("CRAZE_FAKE_GROK_PUSH", tc.push)
 			bin := buildFakeAgent(t)
 			ws := t.TempDir()
 			sess := agent.New(agent.Options{
 				Binary:    bin,
-				ExtraArgs: []string{"-script=" + tc.script},
+				ExtraArgs: []string{"-script=grok-echo"},
 				Workspace: ws,
 				Force:     true,
 				Stderr:    io.Discard,
@@ -272,15 +274,15 @@ func TestTheChipsFollowTheLaterOfAReplyAndAPush(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = sess.Close() })
 
-			m := New(Config{Session: sess, Workspace: ws, Yolo: true, Model: "grok-4.6"})
+			m := New(Config{Session: sess, Workspace: ws, Yolo: true})
 			tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 			m = tm.(Model)
 			tm, _ = m.Update(startedMsg{})
 			m = applyPending(t, tm.(Model))
-			if got := m.modelLabel(); got != "Grok 4.6 (high · fast)" {
+			if got := m.modelLabel(); got != "Muse Spark 1.3 (high)" {
 				t.Fatalf("the session started as %q", got)
 			}
-			m = pumpEnter(t, m, "/model claude-opus-5")
+			m = pumpEnter(t, m, "/model composer-2.5")
 			m = pumpSettled(t, m)
 			// The wire barrier: a push behind the switch's reply is read before
 			// the reply to any later request, so once this set_mode has been

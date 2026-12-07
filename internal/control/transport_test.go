@@ -403,7 +403,7 @@ func TestCloseHonoursItsDeadlineDuringAcceptBackoff(t *testing.T) {
 // there is room.
 func TestTheCommandCapAnswersBusy(t *testing.T) {
 	store := newGateStore()
-	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "cursor"}))
+	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "claude"}))
 	t.Cleanup(store.open)
 	var conns []*client
 	for n := 0; n < protocol.CommandsPerHost; {
@@ -488,7 +488,7 @@ func TestServerCloseReturnsWhileAnIndexLockIsHeld(t *testing.T) {
 	var once sync.Once
 	release := func() { once.Do(unlock) }
 	t.Cleanup(release)
-	h := newHost(t, withIndex(engine.IndexOptions{Store: &sessions.Store{}, CWD: "/w", Provider: "cursor"}))
+	h := newHost(t, withIndex(engine.IndexOptions{Store: &sessions.Store{}, CWD: "/w", Provider: "claude"}))
 	a := h.dial()
 	a.sayHello(nil)
 	a.send(protocol.MethodSessionSetTitle, protocol.SetTitleParams{SessionID: sid(h), CommandID: "1", Title: "parked"})

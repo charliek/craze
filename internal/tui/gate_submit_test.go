@@ -73,6 +73,13 @@ func newSchedRun(t *testing.T, sync bool) *schedRun {
 
 func (r *schedRun) m() Model { return r.f.inner }
 
+// sendNow moves the run's session to a provider that cannot interject, for a
+// site whose subject is a send-now (sendNowOn).
+func (r *schedRun) sendNow() {
+	r.t.Helper()
+	r.f.inner = sendNowOn(r.t, r.f.inner, r.stub)
+}
+
 func (r *schedRun) sort(cmd tea.Cmd) {
 	if cmd == nil {
 		return
@@ -447,7 +454,7 @@ func submitSites() []submitSite {
 		},
 		{
 			name:    "a send-now that arms",
-			prepare: aWorkingTurn,
+			prepare: func(r *schedRun) { r.sendNow(); aWorkingTurn(r) },
 			typed:   "NOW",
 			keys:    []tea.Msg{ctrlL, enter()},
 			pin:     holdTheCancel,
@@ -486,6 +493,7 @@ func submitSites() []submitSite {
 		{
 			name: "a queued row confirmed as a send-now",
 			prepare: func(r *schedRun) {
+				r.sendNow()
 				aWorkingTurn(r)
 				r.typeText("ROW")
 				r.key(enter())
@@ -886,6 +894,7 @@ func TestAQueuedRowSentNowThatNeverAnswersKeepsTheBand(t *testing.T) {
 // still waiting for its reply, and the arm lands with the reply.
 func TestTheConfirmComesDownInTheUpdateThatAnswersIt(t *testing.T) {
 	m, stub := gatedModel(t)
+	m = sendNowOn(t, m, stub)
 	stub.HangNext()
 	r := newGateRig(t, m)
 	r.m.input.SetValue("go")

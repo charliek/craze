@@ -155,8 +155,8 @@ func TestNewWaitRefusesAWebSearchItCannotHonour(t *testing.T) {
 		args     []string
 		why      string
 	}{
-		{name: "cursor", args: []string{"--provider", "cursor"}, why: native},
-		{name: "the default provider, cursor", config: "provider = \"cursor\"\n", why: native},
+		{name: "grok", args: []string{"--provider", "grok"}, why: native},
+		{name: "the default provider, grok", config: "provider = \"grok\"\n", why: native},
 		{name: "config off", config: "websearch = false\n", args: []string{"--provider", "native"}, why: "config.toml turns web search off (websearch = false)"},
 		{name: "config off, the default provider", config: "provider = \"native\"\nwebsearch = false\n", why: "config.toml turns web search off (websearch = false)"},
 		{name: "config invalid", config: "websearch = true\n", args: []string{"--provider", "native"}, why: "config.toml websearch is not one of its two forms"},
@@ -229,7 +229,7 @@ func TestNewWaitPassesItsWebSearchToTheHost(t *testing.T) {
 		{"--web-search over a config that is on", "[websearch]\nprovider = \"exa\"\n", []string{"--provider", "native", "--web-search"}, []string{"--web-search"}},
 		{"--no-web-search over a config that is on", "[websearch]\nprovider = \"exa\"\n", []string{"--provider", "native", "--no-web-search"}, []string{"--no-web-search"}},
 		{"--no-web-search over a config that is off", "websearch = false\n", []string{"--provider", "native", "--no-web-search"}, []string{"--no-web-search"}},
-		{"--no-web-search on cursor", "websearch = false\n", []string{"--provider", "cursor", "--no-web-search"}, []string{"--no-web-search"}},
+		{"--no-web-search on grok", "websearch = false\n", []string{"--provider", "grok", "--no-web-search"}, []string{"--no-web-search"}},
 		{"neither", "", []string{"--provider", "native"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -279,7 +279,7 @@ func TestPromptRefusesAWebSearchItCannotHonour(t *testing.T) {
 		why          string
 	}{
 		{"config off", "websearch = false\n", []string{"--provider", "native"}, "config.toml turns web search off (websearch = false)"},
-		{"cursor", "", []string{"--provider", "cursor", "--agent-bin", "/nonexistent/agent"}, "web search is a native provider feature"},
+		{"grok", "", []string{"--provider", "grok", "--agent-bin", "/nonexistent/agent"}, "web search is a native provider feature"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			crazeHome(t)
@@ -305,9 +305,9 @@ func TestPromptRefusesAWebSearchItCannotHonour(t *testing.T) {
 	crazeHome(t)
 	webConfig(t, "websearch = false\n")
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-	stdout, stderr, code := executeIn([]string{"prompt", "--provider", "cursor", "--agent-bin", fakeAgentPath(t), "--no-web-search", "hi"}, noStdin())
+	stdout, stderr, code := executeIn([]string{"prompt", "--provider", "grok", "--agent-bin", fakeAgentPath(t), "--no-web-search", "hi"}, noStdin())
 	if code != 0 || strings.Contains(stderr, "web") {
-		t.Fatalf("--no-web-search on cursor: exit %d, %q %q", code, stdout, stderr)
+		t.Fatalf("--no-web-search on grok: exit %d, %q %q", code, stdout, stderr)
 	}
 }
 
@@ -377,7 +377,7 @@ func TestServeRefusesAWebSearchItCannotHonour(t *testing.T) {
 		argv         []string
 		want         string
 	}{
-		{"cursor", "", []string{"--provider", "cursor", "--agent-bin", fakeAgentPath(t)}, "craze: --web-search cannot be honoured: web search is a native provider feature"},
+		{"grok", "", []string{"--provider", "grok", "--agent-bin", fakeAgentPath(t)}, "craze: --web-search cannot be honoured: web search is a native provider feature"},
 		{"config off", "websearch = false\n", []string{"--provider", "native"}, "craze: " + webOffRefusal},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -411,7 +411,7 @@ func TestAnAttendedServeRecordsItsWebSearch(t *testing.T) {
 	env, ws := serveHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	built := recordBuilt(t)
-	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "cursor", "--no-web-search")
+	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "grok", "--no-web-search")
 	if o := builtOptions(t, built); o.WebFlag != agent.WebFlagOff || o.WebFlagOrigin != agent.WebFlagGiven || !o.Interactive {
 		t.Fatalf("the new session's options: flag %v origin %v interactive %t", o.WebFlag, o.WebFlagOrigin, o.Interactive)
 	}
@@ -540,7 +540,7 @@ func TestAReloadedHostKeepsTheRecordedWebSearchThroughEviction(t *testing.T) {
 			env, ws := serveHome(t)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 			id := "0199aaaa-bbbb-7ccc-8ddd-0000000000d" + strconv.Itoa(i)
-			seedIndexRow(t, sessions.Row{SessionID: "ev-" + rec, Provider: "cursor", CWD: absDir(ws), CrazeID: id, WebSearch: rec})
+			seedIndexRow(t, sessions.Row{SessionID: "ev-" + rec, Provider: "grok", CWD: absDir(ws), CrazeID: id, WebSearch: rec})
 			r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--load", id)
 			e := r.waitServing(t, env, true)
 			evictIndex(t)
@@ -567,7 +567,7 @@ func TestTheInProcessContinueCarriesTheRecordedWebSearch(t *testing.T) {
 		t.Run(rec, func(t *testing.T) {
 			indexHome(t)
 			ws := t.TempDir()
-			seedRow(t, sessions.Row{SessionID: "c-" + rec, Provider: "cursor", CWD: absDir(ws), WebSearch: rec}, time.Minute)
+			seedRow(t, sessions.Row{SessionID: "c-" + rec, Provider: "grok", CWD: absDir(ws), WebSearch: rec}, time.Minute)
 			cfg, built, err := runResolveLoad(t, ws, "--continue")
 			if err != nil {
 				t.Fatal(err)
@@ -594,7 +594,7 @@ func TestNewLoadOfARecordedWebSearchAgainstAnOlderHub(t *testing.T) {
 	for i, rec := range []string{"off", "on"} {
 		t.Run(rec, func(t *testing.T) {
 			_, env := providersHubMachine(t)
-			row := savedRow("0199c0de-aaaa-7000-8000-0000aaaa222"+strconv.Itoa(i), "cursor", "s-w", env.Home, "", time.Minute)
+			row := savedRow("0199c0de-aaaa-7000-8000-0000aaaa222"+strconv.Itoa(i), "grok", "s-w", env.Home, "", time.Minute)
 			row.WebSearch = rec
 			writeSavedIndex(t, row)
 			creates := hubCreates()
@@ -628,7 +628,7 @@ func TestNewLoadOfARecordedWebSearchAgainstAnOlderHub(t *testing.T) {
 func TestNewLoadOfARecordedWebSearchThroughThisHub(t *testing.T) {
 	env, ws := reopenMachine(t, "load")
 	const id = "0199c0de-feed-7000-8000-00000000fee1"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-w", Provider: "cursor", CWD: ws, CrazeID: id, WebSearch: "off"})
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-w", Provider: "grok", CWD: ws, CrazeID: id, WebSearch: "off"})
 	stdout, stderr, code := loadIn(noStdin(), "0000fee1")
 	if code != 0 || stderr != "" || stdout != "reopened 0000fee1 in "+psTilde(env.Home, ws)+"\n" {
 		t.Fatalf("craze new --load: exit %d, %q %q (hub log: %s)", code, stdout, stderr, hubLog(env)())

@@ -498,7 +498,7 @@ func TestCtrlCAnswersEveryQueuedCardOnce(t *testing.T) {
 // TestAnswerReachesTheSessionBeforeACancelCan is the card-UI half of the
 // waiting-map seam: the request must leave the session in the same Update that
 // pops the card. If the answer were a command that ran later, a cancel pressed
-// in between would claim the request and send cursor `cancelled` for a
+// in between would claim the request and send the agent `cancelled` for a
 // question the user had already answered — and the transcript would already
 // say otherwise.
 func TestAnswerReachesTheSessionBeforeACancelCanClaimIt(t *testing.T) {

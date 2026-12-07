@@ -46,7 +46,7 @@ func claimingPicker(t *testing.T, claim func(sessions.Row) (string, func(), erro
 		Workspace:    t.TempDir(),
 		Model:        "grok",
 		Yolo:         true,
-		Provider:     agent.CursorProvider(),
+		Provider:     agent.GrokProvider(),
 		Resume:       threeResumeRows(),
 		ClaimSession: claim,
 		LoadSession: func(p agent.Provider, row sessions.Row) agent.Session {
@@ -302,7 +302,7 @@ func TestOnEngineSeesEveryInstalledEngine(t *testing.T) {
 		seen = append(seen, e)
 	}
 	m := New(Config{
-		Theme: "tokyo-night", Workspace: t.TempDir(), Provider: agent.CursorProvider(),
+		Theme: "tokyo-night", Workspace: t.TempDir(), Provider: agent.GrokProvider(),
 		ProviderLocked: true, Session: NewStub(), OnEngine: hook,
 	})
 	t.Cleanup(func() { _ = m.eng.Close() })
@@ -312,7 +312,7 @@ func TestOnEngineSeesEveryInstalledEngine(t *testing.T) {
 
 	seen = nil
 	p := New(Config{
-		Theme: "tokyo-night", Workspace: t.TempDir(), Provider: agent.CursorProvider(),
+		Theme: "tokyo-night", Workspace: t.TempDir(), Provider: agent.GrokProvider(),
 		NewSession: func(agent.Provider) agent.Session { return NewStub() }, OnEngine: hook,
 	})
 	owner = p.owner

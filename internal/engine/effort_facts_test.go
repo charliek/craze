@@ -11,8 +11,8 @@ import (
 )
 
 // TestAnACPSessionStatesNoEffortFacts (plan 047 D2, §7 A2): through the
-// engine, a real live session over cmd/craze-fake-agent — cursor's dialect
-// and grok's — says it states no effort facts (the session capability
+// engine, a real live session over cmd/craze-fake-agent — grok's dialect —
+// says it states no effort facts (the session capability
 // effortFacts, control.Info's source), and its catalog's models carry none:
 // an ACP provider's levels are its current model's alone, in its effort
 // option. A Stub says so only when opted in (PublishEffortFacts), whatever
@@ -41,7 +41,7 @@ func TestAnACPSessionStatesNoEffortFacts(t *testing.T) {
 	for _, tc := range []struct {
 		p      agent.Provider
 		script string
-	}{{agent.CursorProvider(), "echo"}, {agent.GrokProvider(), "grok-btw"}} {
+	}{{agent.GrokProvider(), "grok-btw"}} {
 		p := tc.p
 		e := start(agent.New(agent.Options{
 			Binary: fakeAgentBin(t), ExtraArgs: []string{"-script=" + tc.script},

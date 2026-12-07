@@ -3,6 +3,7 @@ package acp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -111,48 +112,45 @@ func grokFlatOutcome(name string, fields ...outcomeField) json.RawMessage {
 	return b.Bytes()
 }
 
-func cancelledResult(d DialectID, method string) json.RawMessage {
-	if d == DialectGrok && (isGrokAskMethod(method) || isGrokPlanMethod(method)) {
-		return grokFlatOutcome("cancelled")
-	}
-	if method == MethodElicitationCreate {
-		// An elicitation still open at a cancel, a close or its turn's end
-		// is withdrawn as Esc withdraws it in Claude Code (plan 052 § B4).
-		return elicitationResult("cancel", nil)
-	}
-	return cancelledOutcome()
+// errUnsupportedDialect is an outcome builder's answer for a dialect it has no
+// reply shape for. No production path reaches it: dialectHandles refuses every
+// request a dialect has no business sending before a handler can run.
+func errUnsupportedDialect(d DialectID) error {
+	return fmt.Errorf("acp: unsupported dialect %q", d)
 }
 
-type askAnswer struct {
-	QuestionID        string   `json:"questionId"`
-	SelectedOptionIDs []string `json:"selectedOptionIds"`
+// cancelledResult is the cancelled reply in the request's own shape: grok's
+// flat outcome for its ask and plan, the elicitation withdrawal for a form,
+// and ACP's nested cancelled outcome for a permission request on every
+// dialect. An ask or plan method on a dialect that has no such method is an
+// error (errUnsupportedDialect).
+func cancelledResult(d DialectID, method string) (json.RawMessage, error) {
+	switch {
+	case isGrokAskMethod(method) || isGrokPlanMethod(method):
+		if d == DialectGrok {
+			return grokFlatOutcome("cancelled"), nil
+		}
+		return nil, errUnsupportedDialect(d)
+	case method == MethodElicitationCreate:
+		// An elicitation still open at a cancel, a close or its turn's end
+		// is withdrawn as Esc withdraws it in Claude Code (plan 052 § B4).
+		return elicitationResult("cancel", nil), nil
+	}
+	return cancelledOutcome(), nil
 }
 
 // askOutcome answers every question of the request in request order, keeping
-// only option ids the request itself offered.
-func askOutcome(d DialectID, req AskQuestionRequest, dec AskDecision) json.RawMessage {
+// only option ids the request itself offered, in the dialect's own shape.
+func askOutcome(d DialectID, req AskQuestionRequest, dec AskDecision) (json.RawMessage, error) {
 	switch d {
 	case DialectGrok:
-		return grokAskOutcome(req, dec)
+		return grokAskOutcome(req, dec), nil
 	case DialectClaude, DialectAntigravity:
 		// claude and agy ask only through elicitation/create (plan 052 § B4,
 		// plan 053 § B4), each answered in its own key scheme.
-		return elicitationOutcome(elicitationKeysFor(d), req, dec)
+		return elicitationOutcome(elicitationKeysFor(d), req, dec), nil
 	}
-	switch {
-	case dec.Cancelled:
-		return cancelledOutcome()
-	case dec.Skip:
-		return outcome("skipped")
-	}
-	answers := make([]askAnswer, 0, len(req.Questions))
-	for _, q := range req.Questions {
-		answers = append(answers, askAnswer{
-			QuestionID:        q.ID,
-			SelectedOptionIDs: knownOptionIDs(q, dec.Answers[q.ID]),
-		})
-	}
-	return outcome("answered", outcomeField{"answers", answers})
+	return nil, errUnsupportedDialect(d)
 }
 
 func grokAskOutcome(req AskQuestionRequest, dec AskDecision) json.RawMessage {
@@ -218,40 +216,17 @@ func AskAutoAnswers(req AskQuestionRequest) map[string][]string {
 	return answers
 }
 
-func planOutcome(d DialectID, dec PlanDecision) json.RawMessage {
-	if d == DialectGrok {
-		switch {
-		case dec.Cancelled:
-			return grokFlatOutcome("cancelled")
-		case dec.Accept:
-			return grokFlatOutcome("approved")
-		default:
-			return grokFlatOutcome("abandoned")
-		}
+// planOutcome answers a plan request: grok's exit_plan_mode is the only one.
+func planOutcome(d DialectID, dec PlanDecision) (json.RawMessage, error) {
+	if d != DialectGrok {
+		return nil, errUnsupportedDialect(d)
 	}
 	switch {
 	case dec.Cancelled:
-		return cancelledOutcome()
+		return grokFlatOutcome("cancelled"), nil
 	case dec.Accept:
-		return outcome("accepted")
+		return grokFlatOutcome("approved"), nil
 	default:
-		return outcome("rejected")
+		return grokFlatOutcome("abandoned"), nil
 	}
-}
-
-// todosAcceptedOutcome echoes the merged list back to cursor.
-func todosAcceptedOutcome(todos []TodoItem) json.RawMessage {
-	if todos == nil {
-		todos = []TodoItem{}
-	}
-	return outcome("accepted", outcomeField{"todos", todos})
-}
-
-// taskCompletedOutcome echoes the receipt's agentId and durationMs, which are
-// empty/zero when the request omitted them.
-func taskCompletedOutcome(agentID string, durationMs int) json.RawMessage {
-	return outcome("completed",
-		outcomeField{"agentId", agentID},
-		outcomeField{"durationMs", durationMs},
-	)
 }

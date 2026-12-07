@@ -112,7 +112,8 @@ func (s *Server) sessionInfoReady(eng *engine.Engine) (protocol.SessionInfo, eng
 	info.Capabilities.ModelsRefresh = eng.RefreshesModels()
 	// aside is the session's too (plan 040 §3.2): it answers side questions,
 	// so this server serves session.aside and session.aside.cancel for it
-	// (serves); left out for one that does not, cursor's.
+	// (serves); left out for one that does not, claude's, antigravity's or
+	// codex's.
 	info.Capabilities.Aside = eng.Asides()
 	// slashCatalog is the session's too (plan 043 P2): it publishes the slash
 	// catalog section on its stream and in its snapshots, so a client can offer

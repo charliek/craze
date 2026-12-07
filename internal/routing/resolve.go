@@ -52,6 +52,9 @@ func DetectCaller(getenv func(string) string, immediate, override string) (Calle
 	}
 	if override != "" {
 		if !KnownProvider(override) {
+			if err := retiredProviderError("caller", override); err != nil {
+				return Caller{}, err
+			}
 			return Caller{}, configError("unknown caller provider")
 		}
 		c.Providers = []string{override}
@@ -65,7 +68,14 @@ func DetectCaller(getenv func(string) string, immediate, override string) (Calle
 	if getenv("CLAUDECODE") == "1" {
 		add("claude")
 	}
-	for _, m := range []struct{ key, provider string }{{"CURSOR_AGENT", "cursor"}, {"ANTIGRAVITY_AGENT", "antigravity"}, {"CODEX_THREAD_ID", "codex"}} {
+	// GROK_AGENT is grok's marker only when it is exactly "1": a user may
+	// export an agent's name there (plan 060 A7). CURSOR_AGENT is not read:
+	// the unified grok build sets GROK_AGENT too, and Cursor's editor agent
+	// may set CURSOR_AGENT without being grok.
+	if getenv("GROK_AGENT") == "1" {
+		add("grok")
+	}
+	for _, m := range []struct{ key, provider string }{{"ANTIGRAVITY_AGENT", "antigravity"}, {"CODEX_THREAD_ID", "codex"}} {
 		if getenv(m.key) != "" {
 			add(m.provider)
 		}

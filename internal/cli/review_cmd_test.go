@@ -43,7 +43,7 @@ func TestReviewCommandRemovesInputsBeforeCheck(t *testing.T) {
 		}
 	}
 	path := filepath.Join(ws, "reports", "review.md")
-	args := []string{"review", "--provider", "cursor", "--allow-same-provider", "-C", ws, "--prompt-file", files[0], "--prompt-file", "-", "--prompt-file", files[1], "--prompt-file", files[0], "--remove-prompt-file", "--max-message", "4", "--out", path}
+	args := []string{"review", "--provider", "grok", "--allow-same-provider", "-C", ws, "--prompt-file", files[0], "--prompt-file", "-", "--prompt-file", files[1], "--prompt-file", files[0], "--remove-prompt-file", "--max-message", "4", "--out", path}
 	out, stderr, code := executeIn(args, strings.NewReader("middle"))
 	text, err := os.ReadFile(path)
 	if err != nil || code != 0 || out != "echo\n" || !strings.Contains(string(text), "first\n\nmiddle\n\nlast\n\nfirst") || strings.Contains(string(text), "\n---\n") {
@@ -72,7 +72,7 @@ func TestReviewCommandJoinsInlineWordsBeforePromptFiles(t *testing.T) {
 		}
 	}
 	path := filepath.Join(ws, "reports", "review.md")
-	args := []string{"review", "--provider", "cursor", "--allow-same-provider", "-C", ws, "--prompt-file", files[0], "--prompt-file", files[1], "--remove-prompt-file", "--out", path, "Audit", "concurrency"}
+	args := []string{"review", "--provider", "grok", "--allow-same-provider", "-C", ws, "--prompt-file", files[0], "--prompt-file", files[1], "--remove-prompt-file", "--out", path, "Audit", "concurrency"}
 	_, stderr, code := executeIn(args, strings.NewReader(""))
 	text, err := os.ReadFile(path)
 	if err != nil || code != 0 || !strings.Contains(string(text), "Audit concurrency\n\nplan body\n\nspike body") {
@@ -92,7 +92,7 @@ func TestReviewCombinedPromptOverflowPreservesRemovePromptFile(t *testing.T) {
 	if err := os.WriteFile(big, bytes.Repeat([]byte("a"), promptTextMax-4), 0600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"review", "--json", "--provider", "cursor", "--allow-same-provider", "-C", ws, "--prompt-file", big, "--remove-prompt-file", "extra words"}
+	args := []string{"review", "--json", "--provider", "grok", "--allow-same-provider", "-C", ws, "--prompt-file", big, "--remove-prompt-file", "extra words"}
 	out, _, code := executeIn(args, bytes.NewReader(nil))
 	if code != 2 || !json.Valid([]byte(out)) {
 		t.Fatalf("exit %d out %s", code, out)
@@ -114,7 +114,7 @@ func TestReviewTerminalStatuses(t *testing.T) {
 			initReviewRepo(t, ws)
 			t.Setenv("CRAZE_FAKE_SCRIPT", tc.script)
 			path := filepath.Join(ws, "out.md")
-			args := []string{"review", "--json", "--provider", "cursor", "--allow-same-provider", "-C", ws, "--dirty-check", tc.mode, "--out", path, "--criteria", "correctness"}
+			args := []string{"review", "--json", "--provider", "grok", "--allow-same-provider", "-C", ws, "--dirty-check", tc.mode, "--out", path, "--criteria", "correctness"}
 			if tc.script == "stall" {
 				args = append(args, "--stall-timeout", "100ms")
 			}
@@ -251,13 +251,13 @@ func TestReviewCommandDeadlineDuringFallbackStartup(t *testing.T) {
 	shorten(t, &reviewFallbackFloor, 10*time.Millisecond)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "second-started")
-	delayed := filepath.Join(dir, "slow-cursor")
+	delayed := filepath.Join(dir, "slow-grok")
 	if err := os.WriteFile(delayed, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\nexec sleep 30\n", marker)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CRAZE_FAKE_SCRIPT", "codex-quota")
 	t.Setenv("CODEX_API_KEY", "")
-	writeCrazeConfig(t, fmt.Sprintf("[agents]\ncodex=%q\ncursor=%q\n[[targets.sol.routes]]\nprovider='codex'\nmodel='gpt-6.2-sol'\nbilling='subscription'\n[[targets.sol.routes]]\nprovider='cursor'\nmodel='m-1'\nbilling='subscription'\n", fakeAgentPath(t), delayed))
+	writeCrazeConfig(t, fmt.Sprintf("[agents]\ncodex=%q\ngrok=%q\n[[targets.sol.routes]]\nprovider='codex'\nmodel='gpt-6.2-sol'\nbilling='subscription'\n[[targets.sol.routes]]\nprovider='grok'\nmodel='gpt-6.2-sol'\nbilling='subscription'\n", fakeAgentPath(t), delayed))
 	out, diag, code := executeIn([]string{"review", "--target", "sol", "--allow-same-provider", "--effort", "low", "--timeout", "3s", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
 	var doc reviewResultJSON
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
@@ -293,7 +293,7 @@ func TestReviewSpillSurvivesUnconfirmedStop(t *testing.T) {
 		return errors.New("could not verify exit")
 	}
 	t.Cleanup(func() { stopReviewHost = original })
-	out, diag, code := executeIn([]string{"review", "--json", "--provider", "cursor", "--allow-same-provider", "-C", ws, "--changes-since", "HEAD"}, strings.NewReader(""))
+	out, diag, code := executeIn([]string{"review", "--json", "--provider", "grok", "--allow-same-provider", "-C", ws, "--changes-since", "HEAD"}, strings.NewReader(""))
 	_, part, ok := strings.Cut(diag, "retained spill after unconfirmed shutdown: ")
 	spill, _, _ := strings.Cut(part, "\n")
 	if code != 1 || !ok || !strings.HasSuffix(spill, "/changes.diff") {
@@ -324,7 +324,7 @@ func TestReviewProcessInspectionFailureIsInfrastructure(t *testing.T) {
 		return nil, errors.New("process table unavailable")
 	}
 	t.Cleanup(func() { newReviewScope = original })
-	out, diag, code := executeIn([]string{"review", "--json", "-C", ws, "--provider", "cursor", "--allow-same-provider", "inspect"}, strings.NewReader(""))
+	out, diag, code := executeIn([]string{"review", "--json", "-C", ws, "--provider", "grok", "--allow-same-provider", "inspect"}, strings.NewReader(""))
 	var doc failureBody
 	if code != 1 || json.Unmarshal([]byte(out), &doc) != nil || doc.Error == nil || doc.Error.Kind != errkind.Internal || kids.count() != 0 {
 		t.Fatal(code, out, diag)
@@ -455,7 +455,7 @@ func TestReviewRoleCrossCandidateFallback(t *testing.T) {
 	_, ws, _ := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	t.Setenv("CODEX_API_KEY", "")
-	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID"} {
+	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "GROK_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID"} {
 		t.Setenv(k, "")
 	}
 	fake := fakeAgentPath(t)
@@ -465,13 +465,13 @@ func TestReviewRoleCrossCandidateFallback(t *testing.T) {
 	}
 	writeCrazeConfig(t, fmt.Sprintf(`[agents]
 codex=%q
-cursor=%q
+grok=%q
 [targets.sol]
 routes=[{provider='codex', model='gpt-6.2-sol', billing='subscription'}]
 [targets.astra]
 routes=[]
 [targets.opus]
-routes=[{provider='cursor', model='m-1', billing='subscription'}]
+routes=[{provider='grok', model='gpt-6.2-sol', billing='subscription'}]
 [targets.neon]
 routes=[]
 `, codexWrap, fake))
@@ -480,7 +480,7 @@ routes=[]
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatal(out, diag, err)
 	}
-	if code != 0 || doc.Status != statusCompleted || doc.Route == nil || doc.Route.Target != "opus" || doc.Route.Provider != "cursor" || len(doc.Attempts) != 2 || doc.Attempts[0].Target != "sol" || doc.Attempts[0].Kind != errkind.Quota || doc.Attempts[1].Target != "opus" {
+	if code != 0 || doc.Status != statusCompleted || doc.Route == nil || doc.Route.Target != "opus" || doc.Route.Provider != "grok" || len(doc.Attempts) != 2 || doc.Attempts[0].Target != "sol" || doc.Attempts[0].Kind != errkind.Quota || doc.Attempts[1].Target != "opus" {
 		t.Fatalf("exit %d: %+v, %s", code, doc, diag)
 	}
 }

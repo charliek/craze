@@ -44,7 +44,7 @@ type editCall struct {
 }
 
 // editCalls is every provider's rule (docs/reference/cli.md's table says the
-// same): native and cursor by kind, grok by tool name.
+// same): native by kind, grok by tool name.
 //
 // Grok is by name because its kind is not a statement about the call: its
 // session/update carries none until the second update of a call, and its
@@ -55,7 +55,6 @@ type editCall struct {
 // whatever kind it reports. A provider with no rule has no edits.
 var editCalls = map[string]editCall{
 	nativeName: {kinds: []string{string(tool.KindEdit)}},
-	cursorName: {kinds: []string{"edit", "delete", "move"}},
 	grokName:   {tools: []string{"search_replace", "write"}, grokPlan: true},
 	// Claude by its tool name, _meta.claudeCode.toolName (plan 052 § A5;
 	// confirmed against a real Write: kind edit, the path in rawInput.file_path,

@@ -497,7 +497,7 @@ func TestNewBranchesOnInProcess(t *testing.T) {
 	if got := s.Snapshot().Provider.Name; got != "native" {
 		t.Fatalf("an unstarted native snapshot names provider %q", got)
 	}
-	for _, p := range []*Provider{nil, ptr(CursorProvider()), ptr(GrokProvider())} {
+	for _, p := range []*Provider{nil, ptr(GrokProvider()), ptr(ClaudeProvider())} {
 		acpSess := New(Options{Provider: p})
 		if _, ok := acpSess.(*session); !ok {
 			t.Fatalf("New(%v) = %T, want the ACP session", p, acpSess)
@@ -540,10 +540,10 @@ func TestNativeStart(t *testing.T) {
 		!reflect.DeepEqual(opt.SelectValues, []SelectValue{{Value: "low", Name: "low"}, {Value: "high", Name: "high"}}) {
 		t.Fatalf("EffortOption = %+v, want low/high at high", opt)
 	}
-	// The three modes are cursor's ids, so every spelling ResolveMode knows
-	// reaches them, and a session with no Options.Mode is in agent mode
-	// (plan 023 §3.6). The one command is /compact (plan 028 §3.12), and the
-	// fast toggle stays a no.
+	// The three modes are the vocabulary's canonical ids, so every spelling
+	// ResolveMode knows reaches them, and a session with no Options.Mode is in
+	// agent mode (plan 023 §3.6). The one command is /compact (plan 028
+	// §3.12), and the fast toggle stays a no.
 	wantModes := []ModeInfo{{ID: "agent", Name: "Agent"}, {ID: "plan", Name: "Plan"}, {ID: "ask", Name: "Ask"}}
 	if !reflect.DeepEqual(snap.Modes, wantModes) || snap.CurrentMode != "agent" {
 		t.Fatalf("a native snapshot advertises modes %+v at %q, want %+v at agent", snap.Modes, snap.CurrentMode, wantModes)

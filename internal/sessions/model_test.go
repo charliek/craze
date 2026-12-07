@@ -11,13 +11,13 @@ func TestUpsertRecordsTheModel(t *testing.T) {
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Model: "opus"})
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Model: "haiku"})
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws"})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws2"})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws2"})
 	row, ok, err := s.Latest("/ws", "")
 	if err != nil || !ok || row.Model != "haiku" {
 		t.Fatalf("row %+v ok=%v err=%v", row, ok, err)
 	}
 	row, ok, err = s.Latest("/ws2", "")
 	if err != nil || !ok || row.Model != "" {
-		t.Fatalf("cursor row %+v", row)
+		t.Fatalf("claude row %+v", row)
 	}
 }

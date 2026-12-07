@@ -140,24 +140,13 @@ func TestScrolledUpSurvivesChunkResizeThemeAndCtrlO(t *testing.T) {
 // The …Renders tests from here to TestEntryCapTrimsWithANoteRenders, and
 // TestCancelledTurnLeavesANoteRenders below, are what a frame shows of the
 // transcript facts T1a split off them (plan 024 §3.8, A13). The facts
-// themselves — TestTodoToolIsNeverAdded, TestTodoStreamNotes,
+// themselves — TestTodoStreamNotes,
 // TestThoughtRunCollapsesToOneRow, TestThoughtRunShowsAMeasuredDuration,
 // TestThoughtRunClosesWhenANoteLandsAfterIt, TestToolRowEndsTheThoughtRunAboveIt,
 // TestEntryCapTrimsWithANote, TestOnlyTheWiresEndingClosesAStreamRun and
 // TestCancelledTurnLeavesANote — are the shared model's, and are asserted in
 // internal/transcript under those names, line for line: the TUI's rows are
 // that model's entries now, so a copy here would assert what the package does.
-
-func TestTodoToolIsNeverAddedRenders(t *testing.T) {
-	m := sized(t)
-	m = toolEvent(m, &agent.ToolEvent{
-		ID: "todo-1", Kind: "other", Status: "completed",
-		Title: "Update TODOs: read, edit, vet", ToolName: "updateTodos",
-	})
-	if strings.Contains(plainView(m), "Update TODOs") {
-		t.Fatalf("Update TODOs is visible:\n%s", plainView(m))
-	}
-}
 
 func TestThoughtRunCollapsesToOneRowRenders(t *testing.T) {
 	m := sized(t)
@@ -349,7 +338,7 @@ func TestTaskRowRunningThenReceipt(t *testing.T) {
 		ToolName: "task",
 		Task: &agent.TaskInfo{
 			Description: "Count main.go lines",
-			Model:       "cursor-grok-4.6-high-fast",
+			Model:       "grok-4.6-high-fast",
 			DurationMs:  8010,
 			Receipt:     true,
 		},
@@ -432,9 +421,9 @@ func TestCancelledTurnLeavesANoteRenders(t *testing.T) {
 	}
 }
 
-// TestSearchRowDoesNotRepeatTheQuery: cursor titles a search with the pattern
-// it is searching for and sends the same pattern as rawInput, so the row used
-// to print it twice, the second time as raw JSON.
+// TestSearchRowDoesNotRepeatTheQuery: an agent may title a search with the
+// pattern it is searching for and send the same pattern as rawInput, so the
+// row used to print it twice, the second time as raw JSON.
 func TestSearchRowDoesNotRepeatTheQuery(t *testing.T) {
 	m := sized(t)
 	cases := []struct {

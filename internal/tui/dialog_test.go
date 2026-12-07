@@ -195,7 +195,7 @@ func TestDialogLayerOwnsItsRect(t *testing.T) {
 		}
 		// The status rows are the band directly under the transcript, and the
 		// one a box that overflowed would eat first.
-		if !strings.Contains(lines[m.lay.Region(regionStatus).Top], "cursor") {
+		if !strings.Contains(lines[m.lay.Region(regionStatus).Top], "grok") {
 			t.Fatalf("%v: status row 1 was covered:\n%s", size, plainView(m))
 		}
 	}
@@ -601,7 +601,7 @@ func TestHelpDialogIsCentredInTheSameFrame(t *testing.T) {
 		if len(lines) != size[1] {
 			t.Fatalf("%v: frame is %d rows", size, len(lines))
 		}
-		if !strings.Contains(lines[m.lay.Region(regionStatus).Top], "cursor") {
+		if !strings.Contains(lines[m.lay.Region(regionStatus).Top], "grok") {
 			t.Fatalf("%v: status row 1 was covered:\n%s", size, plainView(m))
 		}
 		if !strings.Contains(lines[r.Y+1], helpDialogTitle) {

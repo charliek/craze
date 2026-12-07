@@ -91,6 +91,147 @@ grok provider now drives that build's controls:
   relax a declared `api_key`. Before, any exported key made every grok route
   `api_key`.
 
+### The cursor provider is gone
+
+The unified build took `cursor-agent`'s place, and craze's `cursor` provider,
+which spoke the old standalone `cursor-agent`'s dialect, could no longer start
+a session there (`agent: no supported auth method`). craze no longer has it:
+it is not listed by `craze providers`, offered by the picker or `/provider`,
+named in `--help` or accepted as a provider id. **grok is the default
+provider** in its place, and Cursor's models — composer-2.5 and the rest —
+run on it, with effort and fast mode ([above](#grok-on-the-unified-build)).
+Everywhere craze lists providers, the order is now grok, claude, antigravity,
+codex, native. Nothing that names cursor breaks silently:
+
+- **`provider = "cursor"` in `config.toml`, or `CRAZE_PROVIDER=cursor`,**
+  starts grok, with a warning: `craze: provider "cursor" (config.toml) is
+  retired — Cursor's models now run on grok; using grok. Set provider =
+  "grok" or pick one with /provider.` Each is read where it always was.
+  `CRAZE_PROVIDER=cursor` reaches the commands that resolve a launch
+  provider, which print the line with `(CRAZE_PROVIDER)` in it: `craze
+  prompt` and `craze providers` on stderr (`craze providers --hub`, which
+  asks the hub, never reads it), a `craze serve` with its diagnostics, and
+  the TUI, whose picker preselects grok, on stderr once it exits. The
+  hub-backed creates — `craze new`, `craze new --wait` and the hub itself —
+  never read the variable. `provider = "cursor"` reaches those four as well
+  (when `CRAZE_PROVIDER` is unset), and `craze new` and `craze new --wait`
+  without `--provider`, and a hub `session.create` that names no provider.
+  `craze new` and `craze new --wait` print the line once on stderr (`craze
+  new --json`'s stdout is its result alone); the hub writes it to its log once
+  per start, and `sessions.createOptions` reports `grok` as its
+  `defaultProvider`. craze never rewrites `config.toml` and does not save the
+  fallback — nor does a new session the TUI's session list starts on it
+  without a `/provider` choice — so the line comes back on every launch until
+  you set `provider = "grok"` or choose a provider in the picker or with the
+  session list's `/provider`, which saves it as ever.
+- **Any other unknown id** in `config.toml` or `CRAZE_PROVIDER` behaves as
+  before, with grok as the fallback: `craze: unknown provider "x", using
+  grok`. The two paths that never fall back still do not: `craze new --wait`
+  with no `--provider` exits 1, and a hub `session.create` that names no
+  provider is `bad_request`.
+- **`--provider cursor` is refused**, exit 2, by the TUI (even with its
+  stdout redirected), `craze prompt`, `craze new` (with or without `--wait`)
+  and `craze serve`: `craze: unknown
+  provider "cursor" (want grok, claude, antigravity, codex, or native);
+  Cursor's models now run on grok: --provider grok --model composer-2.5`. A hub
+  `session.create` that names `cursor` is `bad_request`: `params.provider
+  "cursor" is not a provider this craze can start; Cursor's models now run on
+  grok: --provider grok --model composer-2.5`. Run `--provider grok --model
+  composer-2.5`, or any other of Cursor's models, instead.
+- **Sessions that ran on cursor stay in the session index but are not
+  offered**: `--continue`, the `--resume` picker, the session list and `craze
+  ps --saved` leave them out — `craze ps --saved` through a hub from before
+  the upgrade too, which still lists them. Named by a whole id — `craze new
+  --load <id>`, `craze serve --load <craze id>` or `--load cursor:<id>`,
+  `craze send <craze id>`, a hub `session.reopen` — one is refused, exit 1,
+  with `that session's provider "cursor" is not one this craze can resume;
+  Cursor's models now run on grok: --provider grok --model composer-2.5`
+  (`not_accepting`, reason `not_resumable`, on the wire). `craze new --load`
+  answers so before it tries an id as the end or beginning of another
+  session's, and for a session whose newest row is cursor's however it is
+  named — an older grok row of it included, since a load takes the newest
+  row. `craze wait` on one that has ended says `the session has ended`, with
+  no `craze send … reloads it` hint. They are never moved to grok, which
+  cannot load another agent's session, and never deleted: start a new grok
+  session to go on with the work.
+- **`[agents].cursor` in `config.toml` is ignored**, with no warning, and a
+  stale `~/.cache/craze/catalogs/cursor.json` model catalog is never read.
+- **Routing.** A route in `config.toml` that names `provider = "cursor"` makes
+  routing fail closed — `craze resolve` and `craze review` exit 2 — with the
+  route named: `target "sol" route provider "cursor" is retired; Cursor's
+  models now run on grok: --provider grok --model composer-2.5`. `--caller
+  cursor`, on either command, is a usage error, exit 2, with the same note
+  (`caller provider "cursor" is retired; …`), and so is `craze review
+  --provider cursor`: `craze review: unknown provider "cursor" (want grok,
+  claude, antigravity, codex, or native); Cursor's models now run on grok: …`.
+  Point the route at `grok`, with the model's id. `CURSOR_API_KEY` no longer
+  marks any route `api_key`.
+- **`--plugin-dir` is deprecated.** It added directories to the plugin
+  commands and skills craze expanded for the cursor provider. Native's own
+  expansion reads Claude Code's enabled plugins, as it always has, and never
+  read it, and grok, claude, antigravity and codex load their own. `craze`,
+  `craze prompt` and `craze serve` still accept it, so a script that passes
+  it keeps running, but it is hidden from `--help`, its value is ignored, and
+  when it is given craze writes one line to stderr: `craze: --plugin-dir is deprecated and
+  ignored (no provider reads it)`. A launch no longer hands it to its session
+  host. It will be removed in a later release. craze no longer reads Cursor's
+  plugin cache (`~/.cursor/plugins/cache`) either. Native's expansion of a
+  plugin command or skill now substitutes only `${CLAUDE_PLUGIN_ROOT}` with
+  the plugin's install path: a body that uses `${CURSOR_PLUGIN_ROOT}`, which
+  it used to substitute too, reaches the model with it as written.
+- **`GROK_AGENT=1` marks a grok caller; `CURSOR_AGENT` is not read.** grok
+  sets `GROK_AGENT=1` in every shell command its agent runs, so `craze new`
+  run from one now knows its caller is grok and refuses to start grok, exit 2,
+  unless `--allow-same-provider` is given ([Starting your own
+  provider](../reference/cli.md#starting-your-own-provider)), and `craze
+  resolve` counts grok as the caller. Only exactly `1` counts: a user may
+  export an agent's name there. Before, a grok agent craze had not started
+  itself (one outside a craze session) set no marker craze trusted, and was
+  never refused; one inside a craze session was, and still is, known by the
+  `CRAZE_SESSION_PROVIDER` craze sets. `CURSOR_AGENT` used to name cursor;
+  it is no longer read, since the unified build sets `GROK_AGENT` beside it
+  and Cursor's editor agent may set it without being grok.
+  `CRAZE_SESSION_PROVIDER` still comes first.
+- **A hub from before the upgrade.** The new craze refuses `--provider cursor`
+  itself, before any hub sees it. A hub still running the craze from before
+  the upgrade keeps that craze's providers, though, and on `provider =
+  "cursor"` a `craze new` with no `--provider` that it serves asks it for a
+  cursor session (the `using grok` warning `craze new` prints is the new
+  craze's reading of the file, not that hub's). Where the upgrade put the new
+  craze at the old one's path (Homebrew, apt), that hub hands `--provider
+  cursor` to the new craze, which refuses it, and `craze new` says the session
+  host could not start, then names the hub's pid: `craze new: the session host
+  could not start: unknown provider "cursor" (…); Cursor's models now run on
+  grok: …; the hub (pid <pid>) runs craze <old> and this is craze <new>: if
+  craze was upgraded, stop that hub with kill <pid> (no session ends) and run
+  this again`. Where the upgrade removed the old binary (Linuxbrew), that hub
+  starts no session at all and says so itself ([Upgrading while sessions
+  run](#upgrading-while-sessions-run)). Only where the old craze is still
+  installed at the hub's path, beside the new one, does that hub start
+  cursor, which then fails at its sign-in, as the old provider does on the
+  unified build (`agent: no supported auth method`). Either way, stop that hub
+  with `kill <pid>` (no session ends; `pgrep -fl 'craze hub'` finds it), and
+  the next command that needs a hub starts the new craze's.
+- **Cursor sessions still running** keep running in their old host until they
+  end. The new craze lists them (`craze ps`, the session list) and opens them
+  under their own provider's name, but lends them nothing of grok's: they
+  have only the controls their host reports (none before it answers), and
+  craze scans no skill directories for their `/` menu. The session list
+  opened over one starts no new session of its provider: with no `/provider`
+  choice it says `a new session cannot run provider "cursor"; Cursor's models
+  now run on grok: --provider grok --model composer-2.5`. Stop one with `craze
+  stop` (or `Ctrl+X` in the session list) and go on in a new grok session.
+- **macOS: the login-session check is gone.** It was for the standalone
+  `cursor-agent`, whose sign-in sat in the login keychain, which is locked
+  outside the Mac's GUI login session (over `ssh`). The unified build keeps its
+  sign-in in grok's home (`~/.grok/auth.json`), so craze no longer judges the
+  login session: `craze providers` (and `--hub`, the picker, `/provider` and
+  `sessions.createOptions`) never mark a provider `unavailable` for it, and a
+  `craze` or `craze prompt` started over `ssh` no longer says `cursor may not
+  start here: …`. A detached host whose agent exits at its start, outside the
+  login session, still ends its error with the hint to start it from a
+  terminal in the Mac's login session; the hint no longer names cursor.
+
 ## Since v0.6.0
 
 ### User-scope `~/.agents/skills`, symlinked skill discovery, and `craze skill install`

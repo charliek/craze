@@ -344,23 +344,23 @@ func TestEffortIsRefusedWhileWorkRuns(t *testing.T) {
 }
 
 // TestEffortOverTheFakePerModelAgent (A4): the offline ACP case, over a real
-// session and the fake per-model agent — cursor's wire, every model with an
-// option catalog of its own. On claude-opus-5 /effort lists its levels, low to
-// max, the cursor on its high, marked current and none marked default (an
-// ACP option names no default); a level chosen there goes out as
-// set_config_option and lands; and /effort default is refused with the levels
-// listed. Negative control: a picker that lists the catalog the session
-// started on (grok-4.6's) fails the first check.
+// session and the fake's unified grok, every model with an option catalog of
+// its own. On gpt-6.2-sol /effort lists its levels, low to max, the cursor on
+// its high, marked current and none marked default (an ACP option names no
+// default); a level chosen there goes out as set_config_option and lands; and
+// /effort default is refused with the levels listed. Negative control: a
+// picker that lists the catalog the session started on (muse-spark-1.3's,
+// from minimal) fails the first check.
 func TestEffortOverTheFakePerModelAgent(t *testing.T) {
 	isolateSkillsHome(t)
 	bin := buildFakeAgent(t)
 	ws := t.TempDir()
-	sess := agent.New(agent.Options{Binary: bin, ExtraArgs: []string{"-script=permodel"}, Workspace: ws, Force: true, Stderr: io.Discard})
+	sess := agent.New(agent.Options{Binary: bin, ExtraArgs: []string{"-script=grok-echo"}, Workspace: ws, Force: true, Stderr: io.Discard})
 	if err := sess.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sess.Close() })
-	m := New(Config{Session: sess, Workspace: ws, Yolo: true, Model: "grok-4.6"})
+	m := New(Config{Session: sess, Workspace: ws, Yolo: true})
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = tm.(Model)
 	tm, _ = m.Update(startedMsg{})
@@ -369,15 +369,15 @@ func TestEffortOverTheFakePerModelAgent(t *testing.T) {
 		t.Fatal("an ACP session states effort facts")
 	}
 
-	m = pumpEnter(t, m, "/model claude-opus-5")
+	m = pumpEnter(t, m, "/model gpt-6.2-sol")
 	m = pumpSettled(t, m)
-	if m.snap.CurrentModel != "claude-opus-5" {
+	if m.snap.CurrentModel != "gpt-6.2-sol" {
 		t.Fatalf("the session is on %s", m.snap.CurrentModel)
 	}
 	m = pumpEnter(t, m, "/effort")
 	want := []string{"  low", "  medium", pickerRow("> high", "current"), "  xhigh", "  max"}
 	if got := effortPickerRows(t, m); !slices.Equal(got, want) {
-		t.Fatalf("on claude-opus-5 the picker's rows are\n%q\nwant\n%q", got, want)
+		t.Fatalf("on gpt-6.2-sol the picker's rows are\n%q\nwant\n%q", got, want)
 	}
 	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	m = pumpKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})

@@ -86,14 +86,15 @@ func TestNativeSetMode(t *testing.T) {
 
 // TestNativeSetModeResolvesTheVocabulary: an id goes through craze's own mode
 // words (ResolveMode) against the three this session advertises, exactly as it
-// does for cursor — whose ids these are, so `/plan`, `/ask` and `/agent` land
-// on the same three here and nothing translates. A word none of them answers
-// to is refused with the list, and changes nothing.
+// does for any provider — and these are the vocabulary's canonical names, so
+// `/plan`, `/ask` and `/agent` land on the same three here and nothing
+// translates. A word none of them answers to is refused with the list, and
+// changes nothing.
 //
 // The vocabulary's other spellings — architect, code, default — are what
 // another AGENT may advertise a mode as, not what a user's word resolves from
 // (ResolveMode takes craze's canonical name and finds the agent's), so they are
-// unknown ids here as they are on cursor.
+// unknown ids here, as on any agent that does not advertise them.
 func TestNativeSetModeResolvesTheVocabulary(t *testing.T) {
 	f := newNativeFixture(t)
 	s := f.started(Options{})

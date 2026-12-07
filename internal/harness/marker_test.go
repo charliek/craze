@@ -14,7 +14,7 @@ import (
 // `craze new` run from there knows it would be calling native from native.
 func TestShellCarriesTheCallerMarker(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1/v1")
-	t.Setenv(tool.SessionProviderEnv, "cursor")
+	t.Setenv(tool.SessionProviderEnv, "claude")
 	s := f.open(f.options())
 	cmd := `printf '[%s] ' "$` + tool.SessionProviderEnv + `"; env | grep -c '^` + tool.SessionProviderEnv + `='`
 	f.models["test/a"].push(callStep(callParts("c0", "bash", input(t, map[string]any{"command": cmd}))), answerWith("done"))

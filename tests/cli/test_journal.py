@@ -137,7 +137,7 @@ def test_prompt_writes_one_journal(
     header = lines[0]
     assert header["type"] == "header", lines[0]
     assert header["format"] == 1 and header["eventCodec"] == 1
-    assert header["provider"] == "cursor"
+    assert header["provider"] == "grok"
     assert header["agentBinary"] == str(fake_agent_bin)
     assert header["cwd"] == str(workspace)
     assert header["force"] is True and header["interactive"] is False
@@ -299,7 +299,7 @@ def run_frame(
         ("fresh", (), "echo", "<wait:idle>go<enter><wait:text:echo: go>"),
         (
             "resumed",
-            ("--seed-session", "cursor:sess-load-1:yesterday", "--continue"),
+            ("--seed-session", "grok:sess-load-1:yesterday", "--continue"),
             "load",
             "<wait:text:restored><wait:idle>",
         ),

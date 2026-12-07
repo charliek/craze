@@ -215,7 +215,7 @@ func TestContinueWithAMalformedIndexExits1AndKeepsTheFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	broken := []byte("{\"sessionId\":\"a\",\"provider\":\"cursor\",\"cwd\":\"" + ws + "\"}\nnot json at all\n")
+	broken := []byte("{\"sessionId\":\"a\",\"provider\":\"grok\",\"cwd\":\"" + ws + "\"}\nnot json at all\n")
 	if err := os.WriteFile(path, broken, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestContinueWithAMalformedIndexExits1AndKeepsTheFile(t *testing.T) {
 func TestContinueLoadsTheRow(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
-	seedRow(t, sessions.Row{SessionID: "old", Provider: "cursor", CWD: ws, Title: "yesterday", TitleKind: sessions.TitleKindAgent}, 48*time.Hour)
+	seedRow(t, sessions.Row{SessionID: "old", Provider: "grok", CWD: ws, Title: "yesterday", TitleKind: sessions.TitleKindAgent}, 48*time.Hour)
 	seedRow(t, sessions.Row{SessionID: "new", Provider: "grok", CWD: ws, Title: "the renamed one", Pinned: true, TitleKind: sessions.TitleKindUser}, time.Minute)
 
 	cfg, built, err := runResolveLoad(t, ws, "--continue")
@@ -328,7 +328,7 @@ func TestResumeRowsCarryTheirCrazeIDs(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
 	seedRow(t, sessions.Row{SessionID: "s-1", Provider: "grok", CWD: ws, CrazeID: "018f-one", Title: "one", TitleKind: sessions.TitleKindAgent}, time.Hour)
-	seedRow(t, sessions.Row{SessionID: "s-2", Provider: "cursor", CWD: ws, Title: "two", TitleKind: sessions.TitleKindAgent}, time.Minute)
+	seedRow(t, sessions.Row{SessionID: "s-2", Provider: "grok", CWD: ws, Title: "two", TitleKind: sessions.TitleKindAgent}, time.Minute)
 
 	cfg, _, err := runResolveLoad(t, ws, "--resume")
 	if err != nil {
@@ -350,13 +350,13 @@ func TestResumeRowsCarryTheirCrazeIDs(t *testing.T) {
 
 // TestContinueWithExplicitProviderPersistsIt: --provider on the command line
 // is the same explicit choice it has always been, so this run may still write
-// it — and it filters the index, which is what makes the cursor row below
+// it — and it filters the index, which is what makes the claude row below
 // invisible even though it is the newest.
 func TestContinueWithExplicitProviderPersistsIt(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
 	seedRow(t, sessions.Row{SessionID: "grok-1", Provider: "grok", CWD: ws, Title: "grok row", TitleKind: sessions.TitleKindAgent}, time.Hour)
-	seedRow(t, sessions.Row{SessionID: "cursor-1", Provider: "cursor", CWD: ws, Title: "cursor row", TitleKind: sessions.TitleKindAgent}, time.Minute)
+	seedRow(t, sessions.Row{SessionID: "claude-1", Provider: "claude", CWD: ws, Title: "claude row", TitleKind: sessions.TitleKindAgent}, time.Minute)
 
 	cfg, built, err := runResolveLoad(t, ws, "--continue", "--provider", "grok")
 	if err != nil {
@@ -389,17 +389,17 @@ func TestIndexIsNotFilteredByAnImplicitProvider(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home := indexHome(t)
 			ws := t.TempDir()
-			seedRow(t, sessions.Row{SessionID: "cursor-1", Provider: "cursor", CWD: ws, Title: "cursor row", TitleKind: sessions.TitleKindAgent}, time.Minute)
+			seedRow(t, sessions.Row{SessionID: "claude-1", Provider: "claude", CWD: ws, Title: "claude row", TitleKind: sessions.TitleKindAgent}, time.Minute)
 			tc.apply(t, home)
 
 			cfg, built, err := runResolveLoad(t, ws, "--continue")
 			if err != nil {
 				t.Fatalf("continue: %v", err)
 			}
-			if len(built) != 1 || built[0].LoadSessionID != "cursor-1" {
+			if len(built) != 1 || built[0].LoadSessionID != "claude-1" {
 				t.Fatalf("%s filtered the index: %v", tc.name, built)
 			}
-			if cfg.Provider.Name() != "cursor" {
+			if cfg.Provider.Name() != "claude" {
 				t.Fatalf("the row's provider lost to the default: %q", cfg.Provider.Name())
 			}
 			if cfg.PersistProvider {
@@ -409,16 +409,15 @@ func TestIndexIsNotFilteredByAnImplicitProvider(t *testing.T) {
 	}
 }
 
-// TestRowsInAnotherWorkspaceAreNeverOffered: cursor's own session/load is
-// permissive across directories (§2.1) and craze is stricter on purpose — a
-// row is offered in the workspace it was created in and nowhere else, on every
-// provider. The case runs on cursor because it is the one that would otherwise
-// succeed.
+// TestRowsInAnotherWorkspaceAreNeverOffered: an agent's own session/load can
+// be permissive across directories (§2.1) and craze is stricter on purpose —
+// a row is offered in the workspace it was created in and nowhere else, on
+// every provider. The case runs on grok, the default.
 func TestRowsInAnotherWorkspaceAreNeverOffered(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
 	other := t.TempDir()
-	seedRow(t, sessions.Row{SessionID: "elsewhere", Provider: "cursor", CWD: other, Title: "another project", TitleKind: sessions.TitleKindAgent}, time.Minute)
+	seedRow(t, sessions.Row{SessionID: "elsewhere", Provider: "grok", CWD: other, Title: "another project", TitleKind: sessions.TitleKindAgent}, time.Minute)
 
 	for _, argv := range [][]string{{"--continue"}, {"--resume"}} {
 		_, _, err := runResolveLoad(t, ws, argv...)
@@ -442,7 +441,7 @@ func TestResumeOffersTheLastTenNewestFirst(t *testing.T) {
 	for i := 0; i < 14; i++ {
 		seedRow(t, sessions.Row{
 			SessionID: "s" + string(rune('a'+i)),
-			Provider:  "cursor",
+			Provider:  "grok",
 			CWD:       ws,
 			Title:     "session " + string(rune('a'+i)),
 			TitleKind: sessions.TitleKindAgent,

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/paths"
 	"github.com/charliek/craze/internal/version"
 )
@@ -26,7 +27,7 @@ func NewRootCmd() *cobra.Command {
 		// "built-in agent", never "native": the root --help names native
 		// exactly once, as a --provider choice (plan 028 D-65,
 		// TestRootHelpNamesNativeOnceAndNeverTheHarness).
-		Long: "craze is a terminal UI for coding agents: cursor-agent, grok, Claude Code or agy " +
+		Long: "craze is a terminal UI for coding agents: grok, Claude Code or agy " +
 			"(Antigravity) over ACP, Codex (codex app-server), or craze's own built-in agent, which needs only a model provider's API key or a ChatGPT plan (see craze auth).",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -62,6 +63,7 @@ func NewRootCmd() *cobra.Command {
 			if isCompletionRequest(cmd) {
 				return checkCompletionRequest(cmd, args)
 			}
+			warnPluginDir(cmd)
 			if readsRegistry(cmd) {
 				startHostSweep()
 			}
@@ -72,6 +74,14 @@ func NewRootCmd() *cobra.Command {
 			if showVersion {
 				_, err := fmt.Fprintln(out, version.Version)
 				return err
+			}
+			// An explicit --provider that names none is the usage error it is
+			// on a terminal — a retired id's with its note (plan 060 A2) —
+			// whatever stdout is: the non-tty refusal would hide it.
+			if id := strings.TrimSpace(flags.provider); cmd.Flags().Changed("provider") && id != "" {
+				if _, err := agent.ProviderByName(id); err != nil {
+					return unknownProviderError(id)
+				}
 			}
 			if !stdoutIsTerminal(cmd) {
 				return usagef("craze: refusing to start TUI on a non-tty")

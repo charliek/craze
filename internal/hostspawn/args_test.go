@@ -1,6 +1,7 @@
 package hostspawn
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -129,5 +130,43 @@ func TestArgsPassTheTitleOnlyWhenSet(t *testing.T) {
 		if strings.HasPrefix(a, "--title") {
 			t.Fatalf("an untitled spawn passes %s", a)
 		}
+	}
+}
+
+// TestArgsNeverPassAPluginDir (plan 060 A6): --plugin-dir is deprecated and
+// ignored, so no spawn hands it on to its host, whatever the spec holds:
+// every field of Spec is filled — a string or a string slice with a value, a
+// bool true, an int and a *bool set — and the command line carries no
+// --plugin-dir. Filling by reflection means a field added back to carry it is
+// filled too.
+func TestArgsNeverPassAPluginDir(t *testing.T) {
+	var spec Spec
+	v := reflect.ValueOf(&spec).Elem()
+	on := true
+	for i := range v.NumField() {
+		f := v.Field(i)
+		switch f.Kind() {
+		case reflect.String:
+			f.SetString("/plugins/x")
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Int:
+			f.SetInt(4242)
+		case reflect.Pointer:
+			f.Set(reflect.ValueOf(&on))
+		case reflect.Slice:
+			f.Set(reflect.ValueOf([]string{"/plugins/x"}))
+		default:
+			t.Fatalf("Spec.%s is a %s the fill does not know", v.Type().Field(i).Name, f.Kind())
+		}
+	}
+	argv := Args(spec)
+	for _, a := range argv {
+		if strings.HasPrefix(a, "--plugin-dir") {
+			t.Fatalf("a spawn passes %s: %q", a, argv)
+		}
+	}
+	if !slices.Contains(argv, "--agent-bin=/plugins/x") {
+		t.Fatalf("control: the filled spec's --agent-bin is not on %q", argv)
 	}
 }

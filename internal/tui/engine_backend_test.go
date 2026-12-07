@@ -185,9 +185,9 @@ func TestWaitEventStopsWhenTheStreamEnds(t *testing.T) {
 // (agent.EffortOption, agent.FastOption) and the dialog's tabs (catalogTabs),
 // whatever the provider.
 func TestTheChainsJudgeSettingsAsTheEnginesSnapshot(t *testing.T) {
-	for _, prov := range []agent.Provider{agent.CursorProvider(), agent.GrokProvider(), agent.NativeProvider()} {
+	for _, prov := range []agent.Provider{agent.GrokProvider(), agent.NativeProvider()} {
 		t.Run(prov.Name(), func(t *testing.T) {
-			m, stub := cursorStub(t, "claude-opus-5")
+			m, stub := acpCatalogStub(t, "claude-opus-5")
 			stub.SetProvider(prov)
 			stub.mu.Lock()
 			stub.snap.CurrentMode = "plan"
@@ -387,7 +387,7 @@ func TestInfoWaitsOnNothing(t *testing.T) {
 			}
 			stub.SetProvider(agent.GrokProvider())
 			_ = eng.State()
-			stub.SetProvider(agent.CursorProvider())
+			stub.SetProvider(agent.ClaudeProvider())
 		}
 	}()
 	defer func() {

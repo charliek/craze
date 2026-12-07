@@ -344,7 +344,7 @@ func TestHostStatusLoadedSessionWaitsForReplay(t *testing.T) {
 func TestHostStatusStartFailure(t *testing.T) {
 	m, _, rec := hostModel(t, false)
 	m = republish(t, m)
-	_ = deliver(t, m, errMsg{err: errors.New("authentication failed: no key\nsee cursor-agent login")})
+	_ = deliver(t, m, errMsg{err: errors.New("authentication failed: no key\nsee grok login")})
 	assertStatuses(t, rec, hostStatus(host.Failed, host.DetailStartFailed, "authentication failed: no key"))
 }
 
@@ -381,8 +381,8 @@ func TestHostStatusProviderIsTheOneStarted(t *testing.T) {
 		Theme:     "tokyo-night",
 		Workspace: t.TempDir(),
 		Yolo:      true,
-		Provider:  agent.CursorProvider(),
-		Providers: []agent.Provider{agent.CursorProvider(), agent.GrokProvider()},
+		Provider:  agent.ClaudeProvider(),
+		Providers: []agent.Provider{agent.ClaudeProvider(), agent.GrokProvider()},
 		NewSession: func(agent.Provider) agent.Session {
 			s := NewStub()
 			built = append(built, s)
@@ -914,6 +914,7 @@ func TestHostStatusNoIdleAcrossACancelledTurnWithAQueuedRow(t *testing.T) {
 // in which it is running is one the test can stand in.
 func TestHostStatusNoIdleBeforeAFiredSendNow(t *testing.T) {
 	m, sess, rec := startedScriptedHostModel(t)
+	m = sendNowOn(t, m, sess.Stub)
 	first, sent := scriptHeld(), scriptHeld()
 	m = startScripted(t, m, sess, "go", first)
 	sess.Script(sent)

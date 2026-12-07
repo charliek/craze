@@ -17,7 +17,7 @@ import (
 // xai.api_key, which the unified build does not advertise, and takes
 // cached_token.
 func TestGrokStateIsPerSession(t *testing.T) {
-	w := dialPermodel(t, "grok-load")
+	w := dialFake(t, "grok-load")
 	w.ok(acp.MethodInitialize, map[string]any{"protocolVersion": acp.ProtocolVersion})
 	if resp, _ := w.call(acp.MethodAuthenticate, map[string]any{"methodId": acp.AuthXAIAPIKey}); resp.Error == nil {
 		t.Fatal("the unified build took xai.api_key, which it does not advertise")
@@ -85,7 +85,7 @@ func TestGrokStateIsPerSession(t *testing.T) {
 // fast on, then gpt-6.2-sol arrives fast "true" and effort high, whatever
 // gpt-6.2-sol was set to before. A fresh session starts fast "false".
 func TestGrokSetRepliesThenPushes(t *testing.T) {
-	w := dialPermodel(t, "grok-echo")
+	w := dialFake(t, "grok-echo")
 	w.ok(acp.MethodInitialize, map[string]any{"protocolVersion": acp.ProtocolVersion})
 	w.ok(acp.MethodAuthenticate, map[string]any{"methodId": acp.AuthCachedToken})
 	resp, _ := w.call(acp.MethodSessionNew, map[string]any{"cwd": "/tmp", "mcpServers": []any{}})

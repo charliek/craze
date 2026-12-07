@@ -13,6 +13,7 @@ import (
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/hub"
 	"github.com/charliek/craze/internal/protocol"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
 	"github.com/charliek/craze/internal/transcript"
@@ -107,16 +108,15 @@ func hubCreates() *hub.Creates {
 // hubCreateOptions is the hub's answer to sessions.createOptions (plan 036
 // §3.4), computed afresh at each call, in the hub's process: the listed
 // providers' availability by the check's hub column (hubAvailInputs — the
-// binaries a host the hub creates would find, native and the login session
-// the hub's own, its fix naming this pid), the default provider
-// (hubDefaultProvider) and the recent directories (hubRecentDirs). Every
-// file it reads is the process's own CRAZE_HOME's — config.toml, native's
-// directory, the session index — which in production is the hub's namespace
-// (hub.Options.Env is the same process environment's). logf is the hub's
-// log.
+// binaries a host the hub creates would find, native the hub's own), the
+// default provider (hubDefaultProvider) and the recent directories
+// (hubRecentDirs). Every file it reads is the process's own CRAZE_HOME's —
+// config.toml, native's directory, the session index — which in production
+// is the hub's namespace (hub.Options.Env is the same process environment's).
+// logf is the hub's log.
 func hubCreateOptions(logf func(string, ...any)) protocol.CreateOptionsResult {
 	return protocol.CreateOptionsResult{
-		Providers:       providerOptions(availability(hubAvailInputs(os.Getpid()), agent.Providers())),
+		Providers:       providerOptions(availability(hubAvailInputs(), agent.Providers())),
 		DefaultProvider: hubDefaultProvider(),
 		RecentDirs:      hubRecentDirs(logf),
 	}
@@ -124,13 +124,17 @@ func hubCreateOptions(logf func(string, ...any)) protocol.CreateOptionsResult {
 
 // hubDefaultProvider is the provider a session.create that names none
 // starts, for sessions.createOptions to say (plan 036 decision 8):
-// config.toml's provider when it is set and names a provider craze knows,
-// else "" (absent) — never cursor for an empty one, which
+// config.toml's provider when it is set and names a provider craze knows —
+// a retired one's successor, as the create resolves it (plan 060 A2) — else
+// "" (absent); never the default provider for an empty one, which
 // agent.ProviderByName("") would answer.
 func hubDefaultProvider() string {
 	id := tui.ConfigProvider()
 	if id == "" {
 		return ""
+	}
+	if r, ok := retired.Lookup(id); ok {
+		id = r.Successor
 	}
 	if _, err := agent.ProviderByName(id); err != nil {
 		return ""

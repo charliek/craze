@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -71,31 +72,42 @@ func resolveLive(env rundir.Env, what, id string, reload bool) (rundir.Entry, er
 }
 
 // liveGone is the refusal of an id no live host serves (§3.1): `the session
-// has ended` when the session index has a row for it — with, when reload,
-// `craze send <short> <prompt>`, which reloads it (§3.4) — and `no session
-// <id>` when it has none (a session of a provider this craze does not list has no
-// row). An index that cannot be read places nothing: the id is no session.
+// has ended` when the session index has a row for it — with, when reload and
+// its provider is one craze can load again, `craze send <short> <prompt>`,
+// which reloads it (§3.4; reloadHint) — and `no session <id>` when it has
+// none. An index that cannot be read places nothing: the id is no session.
 func liveGone(what, id string, reload bool) error {
-	matches := matchCrazeID(indexCrazeIDs(), id)
+	rows := indexRows()
+	matches := matchCrazeID(slices.Collect(maps.Keys(rows)), id)
 	switch {
 	case len(matches) == 0:
 		return kindf(errkind.Config, "%s: no session %s", what, id)
 	case len(matches) > 1:
 		return kindf(errkind.Usage, "%s: the session has ended: %d ended sessions match %s", what, len(matches), id)
 	case reload:
-		return kindf(errkind.Stopped, "%s: the session has ended%s", what, reloadHint(matches))
+		return kindf(errkind.Stopped, "%s: the session has ended%s", what, reloadHint(rows, matches))
 	}
 	return kindf(errkind.Stopped, "%s: the session has ended", what)
 }
 
 // reloadHint is how an ended session is loaded again — ` (craze send <short>
 // <prompt> reloads it)` (§3.4) — when the session index's craze ids matching
-// it are exactly one; "" otherwise.
-func reloadHint(matches []string) string {
-	if len(matches) != 1 {
+// it are exactly one, and the newest row of that one (rows, indexRows) is of
+// a provider craze can load again (knownProvider); "" otherwise. A session
+// of a retired provider (plan 060 A2), or of one this craze does not list,
+// is offered no reload craze send would refuse.
+func reloadHint(rows map[string]sessions.Row, matches []string) string {
+	if len(matches) != 1 || !knownProvider(rows[matches[0]].Provider) {
 		return ""
 	}
 	return " (craze send " + psShort(matches[0]) + " <prompt> reloads it)"
+}
+
+// endedHint is reloadHint for the session id names, over the session index
+// read once.
+func endedHint(id string) string {
+	rows := indexRows()
+	return reloadHint(rows, matchCrazeID(slices.Collect(maps.Keys(rows)), id))
 }
 
 // sessionLive reports whether a live host still serves session id, or may: a scan
@@ -166,17 +178,15 @@ func hostMarkedStopping(e rundir.Entry) bool {
 	return e.PID > 0 && e.PIDStart != 0 && r.PID == e.PID && r.PIDStart == e.PIDStart
 }
 
-// indexCrazeIDs is every craze id the session index holds a row for.
-func indexCrazeIDs() []string {
+// indexRows is every craze id the session index holds a row for, and its
+// newest row (sessions.Store.ByCrazeID), whatever its provider; none for an
+// index that cannot be read.
+func indexRows() map[string]sessions.Row {
 	rows, err := (&sessions.Store{}).ByCrazeID()
 	if err != nil {
 		return nil
 	}
-	out := make([]string, 0, len(rows))
-	for id := range rows {
-		out = append(out, id)
-	}
-	return out
+	return rows
 }
 
 // matchCrazeID is every craze id among ids that id names, by matchSession's

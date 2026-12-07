@@ -116,7 +116,7 @@ func noSinks(t *testing.T, s *remote.Session, when string) {
 }
 
 // TestAsideMakesNoCallWithoutTheCapability (plan 040 §3.7): a session whose
-// info document does not say aside — before any attach, and a cursor-like
+// info document does not say aside — before any attach, and a claude-like
 // session's (the plain Stub), which is what an older host's document looks
 // like too — is answered agent.ErrAsideUnsupported with nothing written to
 // the host. Negative control: an Aside that asks whatever the document says
@@ -132,7 +132,7 @@ func TestAsideMakesNoCallWithoutTheCapability(t *testing.T) {
 				t.Fatalf("start: %v", err)
 			}
 			if s.Info().Aside {
-				t.Fatal("a cursor-like session's info says aside")
+				t.Fatal("a claude-like session's info says aside")
 			}
 		}
 		if _, err := s.Aside(tctx(t), agent.AsideRequest{Question: "q"}, nil); !errors.Is(err, agent.ErrAsideUnsupported) {

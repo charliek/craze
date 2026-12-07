@@ -519,9 +519,9 @@ func TestNewWaitPreCheck(t *testing.T) {
 func TestNewWaitPreCheckIsNativeAlone(t *testing.T) {
 	withFixtureCatalog(t, true)
 	spawns := noSpawns(t)
-	stdout, _, code := executeErr([]string{"new", "--wait", "--json", "--provider", "cursor", "--model", "acme/sonic-0", "--effort", "minimal", "--fast", "-C", t.TempDir(), "go"})
+	stdout, _, code := executeErr([]string{"new", "--wait", "--json", "--provider", "grok", "--model", "acme/sonic-0", "--effort", "minimal", "--fast", "-C", t.TempDir(), "go"})
 	if code != 1 || spawns.Load() != 1 || strings.Contains(stdout, `"reason"`) {
-		t.Fatalf("cursor: exit %d, %d spawns, %s", code, spawns.Load(), stdout)
+		t.Fatalf("grok: exit %d, %d spawns, %s", code, spawns.Load(), stdout)
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -589,7 +589,7 @@ func TestModelNotices(t *testing.T) {
 	if err != nil || errs != line || !strings.Contains(out, warnings) || strings.Count(out, "\n") != 1 {
 		t.Fatalf("deprecated: %v %q %s", err, errs, out)
 	}
-	for _, tc := range []struct{ provider, model string }{{"cursor", "acme/sonic-1"}, {"native", "acme/sonic"}, {"native", ""}} {
+	for _, tc := range []struct{ provider, model string }{{"grok", "acme/sonic-1"}, {"native", "acme/sonic"}, {"native", ""}} {
 		out, errs, err := run(o, fixtureResult(tc.provider, tc.model))
 		if err != nil || errs != "" || strings.Contains(out, "warnings") {
 			t.Errorf("%s %s: %v %q %s", tc.provider, tc.model, err, errs, out)

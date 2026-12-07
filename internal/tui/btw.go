@@ -97,8 +97,8 @@ var btwBuiltin = tableBuiltin("btw")
 
 // btwOffered reports whether this session has /btw: its backend says it
 // answers side questions (SessionInfo.Aside) — a native or grok session,
-// in process or over the socket. Cursor's, and a host from before the
-// method, offer none.
+// in process or over the socket. Claude's, codex's and antigravity's, and a
+// host from before the method, offer none.
 func (m Model) btwOffered() bool { return m.eng != nil && m.info().Aside }
 
 // btwDraft reads draft as /btw: `/btw`, in any case, after leading

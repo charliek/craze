@@ -21,7 +21,7 @@ func legacyIndex(t *testing.T) string {
 	t.Helper()
 	path := setIndex(t)
 	writeRaw(t, path,
-		`{"sessionId":"old","provider":"cursor","cwd":"/ws","title":"legacy","pinned":false,`+
+		`{"sessionId":"old","provider":"claude","cwd":"/ws","title":"legacy","pinned":false,`+
 			`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-02T00:00:00Z","futureField":"kept"}`+"\n"+
 			`{"sessionId":"new","provider":"grok","cwd":"/ws","title":"has one","pinned":true,"crazeId":"018f-held",`+
 			`"createdAt":"2024-02-01T00:00:00Z","updatedAt":"2024-02-02T00:00:00Z","futureNum":9007199254740993}`+"\n")
@@ -35,14 +35,14 @@ func legacyIndex(t *testing.T) string {
 func TestEnsureCrazeIDMintsOnceAndPersists(t *testing.T) {
 	path := legacyIndex(t)
 	var s Store
-	id, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "cursor"}, time.Second)
+	id, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "claude"}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(id) != 36 || id[14] != '7' {
 		t.Fatalf("minted %q, want a UUIDv7", id)
 	}
-	again, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "cursor"}, time.Second)
+	again, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "claude"}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,11 +117,11 @@ func TestEnsureCrazeIDLeavesARowWithAnIDUntouched(t *testing.T) {
 func TestEnsureCrazeIDOfARowNoLongerInTheIndex(t *testing.T) {
 	legacyIndex(t)
 	var s Store
-	id, err := s.EnsureCrazeID(Row{SessionID: "gone", Provider: "cursor", CrazeID: "018f-own"}, time.Second)
+	id, err := s.EnsureCrazeID(Row{SessionID: "gone", Provider: "claude", CrazeID: "018f-own"}, time.Second)
 	if err != nil || id != "018f-own" {
 		t.Fatalf("EnsureCrazeID = %q, %v; want the row's own id", id, err)
 	}
-	if id, err := s.EnsureCrazeID(Row{SessionID: "gone", Provider: "cursor"}, time.Second); !errors.Is(err, ErrNotInIndex) {
+	if id, err := s.EnsureCrazeID(Row{SessionID: "gone", Provider: "claude"}, time.Second); !errors.Is(err, ErrNotInIndex) {
 		t.Fatalf("EnsureCrazeID of a vanished legacy row = %q, %v; want ErrNotInIndex", id, err)
 	}
 	// An index that cannot be read at all is not the missing row: that is the
@@ -130,7 +130,7 @@ func TestEnsureCrazeIDOfARowNoLongerInTheIndex(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "cursor"}, time.Second); err == nil || errors.Is(err, ErrNotInIndex) {
+	if _, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "claude"}, time.Second); err == nil || errors.Is(err, ErrNotInIndex) {
 		t.Fatalf("EnsureCrazeID of an unreadable index = %v; want an error that is not ErrNotInIndex", err)
 	}
 }
@@ -147,7 +147,7 @@ func TestEnsureCrazeIDIsBusyWithinItsBound(t *testing.T) {
 	defer unlock()
 	var s Store
 	start := time.Now()
-	id, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "cursor"}, 100*time.Millisecond)
+	id, err := s.EnsureCrazeID(Row{SessionID: "old", Provider: "claude"}, 100*time.Millisecond)
 	if !errors.Is(err, atomicfile.ErrLockBusy) {
 		t.Fatalf("EnsureCrazeID under a held lock = %q, %v; want ErrLockBusy", id, err)
 	}
@@ -176,7 +176,7 @@ func TestConcurrentEnsureCrazeIDAgrees(t *testing.T) {
 	for i := range n {
 		go func() {
 			defer wg.Done()
-			ids[i], errs[i] = s.EnsureCrazeID(Row{SessionID: "old", Provider: "cursor"}, 10*time.Second)
+			ids[i], errs[i] = s.EnsureCrazeID(Row{SessionID: "old", Provider: "claude"}, 10*time.Second)
 		}()
 	}
 	waitDone(t, &wg)

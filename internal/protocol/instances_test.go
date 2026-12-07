@@ -92,7 +92,7 @@ func TestInstancesValidate(t *testing.T) {
 		Since:     instanceTime,
 		Prompted:  true}
 	rowStartFailed := protocol.SessionRow{SessionInfo: withFacts, Activity: protocol.ActivityError,
-		Since: instanceTime, StartFailed: true, StartErr: "cursor-agent: not logged in"}
+		Since: instanceTime, StartFailed: true, StartErr: "grok: not signed in"}
 	// Plan 035 C11's model (SF-114): the session's current model id, exact
 	// and so unbounded, as session.state's settings.model is — a long one
 	// is on the schema as it stands, never cut.
@@ -172,7 +172,7 @@ func TestInstancesValidate(t *testing.T) {
 		Host: protocol.RosterHost{PID: 4242, CrazeVersion: "0.4.0", Protocol: protocol.ProtocolVersion, Provider: "grok", Workspace: "/work",
 			StartedAt: instanceTime, Ready: true}}
 	connecting := protocol.RosterRow{HostID: "0190ab12cd35", SessionID: "session-2", Status: protocol.RosterConnecting, Approximate: true,
-		Host: protocol.RosterHost{PID: 4343, Protocol: protocol.ProtocolVersion, Provider: "cursor", Workspace: "/other", StartedAt: instanceTime}}
+		Host: protocol.RosterHost{PID: 4343, Protocol: protocol.ProtocolVersion, Provider: "claude", Workspace: "/other", StartedAt: instanceTime}}
 	unreachable := reachable
 	unreachable.HostID, unreachable.Status, unreachable.Approximate = "0190ab12cd36", protocol.RosterUnreachable, true
 	roster := []protocol.RosterRow{reachable, connecting, unreachable}
@@ -225,9 +225,9 @@ func TestInstancesValidate(t *testing.T) {
 	// Go types, and edited into each way it can be wrong.
 	options := protocol.CreateOptionsResult{
 		Providers: []protocol.ProviderOption{
-			{ID: "cursor", Label: "cursor", State: protocol.ProviderUnavailable,
-				Reason: "this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain",
-				Fix:    `kill 5150 (no session ends), then run "craze ps" in a terminal on the Mac`},
+			{ID: "claude", Label: "Claude Code", State: protocol.ProviderUnavailable,
+				Reason: "claude-agent-acp not found on PATH",
+				Fix:    "install claude-agent-acp, or set [agents].claude in ~/.craze/config.toml"},
 			{ID: "grok", Label: "grok", State: protocol.ProviderReady},
 			{ID: "native", Label: "native", State: protocol.ProviderNeedsSetup, Reason: "no model provider has a key", Fix: "craze auth login"},
 		},
@@ -256,7 +256,7 @@ func TestInstancesValidate(t *testing.T) {
 	// a sub-agent's, built from the Go types, and edited into each way it can
 	// be wrong.
 	saved := protocol.SavedResult{Sessions: []protocol.SavedSession{
-		{ID: "0190ab12-cd34-7ef0-8123-456789abcdef", CrazeSessionID: "0190ab12-cd34-7ef0-8123-456789abcdef", Provider: "cursor",
+		{ID: "0190ab12-cd34-7ef0-8123-456789abcdef", CrazeSessionID: "0190ab12-cd34-7ef0-8123-456789abcdef", Provider: "claude",
 			ProviderSessionID: "prov-1", Workspace: "/home/me/projects/lumen", Title: "fix the flaky test",
 			CreatedAt: instanceTime.Add(-time.Hour), UpdatedAt: instanceTime},
 		{ID: "grok:prov-2", Provider: "grok", ProviderSessionID: "prov-2", Workspace: "/home/me/projects/shed",
@@ -596,7 +596,7 @@ func TestInstancesValidate(t *testing.T) {
 		{"a saved session's craze id over its bound", "sessions.saved.json", "result",
 			savedWith(func(r *protocol.SavedResult) { r.Sessions[0].CrazeSessionID = strings.Repeat("c", 129) }), false},
 		{"a saved session's craze id that no load takes", "sessions.saved.json", "result",
-			savedWith(func(r *protocol.SavedResult) { r.Sessions[0].CrazeSessionID = "cursor:p-b" }), false},
+			savedWith(func(r *protocol.SavedResult) { r.Sessions[0].CrazeSessionID = "grok:p-b" }), false},
 		{"a saved session with a relative workspace", "sessions.saved.json", "result",
 			savedWith(func(r *protocol.SavedResult) { r.Sessions[0].Workspace = "projects/lumen" }), false},
 		{"a saved session's id at its bound", "sessions.saved.json", "result",

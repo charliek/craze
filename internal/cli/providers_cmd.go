@@ -26,11 +26,12 @@ import (
 // whatever the states say.
 //
 // --hub asks the running hub instead (sessions.createOptions): its own view —
-// the binaries its hosts would find, its login session — with the default
-// provider and the recent directories it offers a create. It finds a hub and
-// never starts one (hub.Find): over ssh a started hub would be the very
-// ssh-born hub it is asking about. No hub running, or one that cannot answer
-// (an older craze, left to exit when idle), is exit 1.
+// the binaries its hosts would find, native from its own craze directory and
+// environment — with the default provider and the recent directories it
+// offers a create. It finds a hub and never starts one (hub.Find): over ssh
+// a started hub would be the very ssh-born hub it is asking about. No hub
+// running, or one that cannot answer (an older craze, left to exit when
+// idle), is exit 1.
 
 type providersFlags struct {
 	json bool
@@ -42,7 +43,7 @@ func newProvidersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "providers",
 		Short: "List the agent providers and whether each can start here",
-		Long: "craze providers lists the agent providers craze can start a session of — cursor, grok, " +
+		Long: "craze providers lists the agent providers craze can start a session of — grok, " +
 			"claude, antigravity, codex and native — with each one's state on this machine: ready, " +
 			"needs setup, or unavailable, and for the last two why and what to do about it. These are " +
 			"agent providers; craze auth list shows the native provider's model providers. --hub asks " +
@@ -87,7 +88,7 @@ const providersHeader = "PROVIDER\tSTATE\tREASON\tFIX"
 
 // runProviders is craze providers (the file's comment). The launch provider
 // the column resolves CRAZE_AGENT_BIN for is the one a plain craze would
-// start: $CRAZE_PROVIDER, else the config's, else cursor.
+// start: $CRAZE_PROVIDER, else the config's, else grok.
 func runProviders(cmd *cobra.Command, f providersFlags) error {
 	launch, err := resolveProvider(nil, "", errWriter(cmd), false)
 	if err != nil {

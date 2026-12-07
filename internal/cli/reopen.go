@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/charliek/craze/internal/errkind"
 	"github.com/charliek/craze/internal/hub"
 	"github.com/charliek/craze/internal/protocol"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/roster"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
@@ -220,8 +222,12 @@ func reopenThroughHub(ctx context.Context, env rundir.Env, id, webSearch string)
 // session's rows (a legacy row given a craze id since is still named by its
 // old key) — then the end of a craze id — or, for a legacy row with none, of
 // its provider session id, the one craze ps --saved shows for it — then a
-// craze id's beginning, each past the first needing four characters. None is
-// `no saved session <id>`; several, exit 1 naming them.
+// craze id's beginning, each past the first needing four characters. A
+// retired provider's session (plan 060 A2, A4) is no candidate, so only an
+// exact name reaches one, and it is explained with its note
+// (retiredSessionNamed) — before the partial tiers, so another session whose
+// id merely ends or begins with that name is never opened in its place. None
+// is `no saved session <id>`; several, exit 1 naming them.
 func newLoadRow(id string) (sessions.Row, error) {
 	all, err := (&sessions.Store{}).All()
 	if err != nil {
@@ -241,10 +247,15 @@ func newLoadRow(id string) (sessions.Row, error) {
 		aliases[r.CrazeID][r.SessionID] = true
 		aliases[r.CrazeID][r.Provider+":"+r.SessionID] = true
 	}
-	matches := matchTiers(rows, id,
-		func(r sessions.Row) bool {
-			return roster.SavedID(r) == id || r.CrazeID == id || r.SessionID == id || aliases[r.CrazeID][id]
-		},
+	exact := func(r sessions.Row) bool {
+		return roster.SavedID(r) == id || r.CrazeID == id || r.SessionID == id || aliases[r.CrazeID][id]
+	}
+	if !slices.ContainsFunc(rows, exact) {
+		if err := retiredSessionNamed(all, id); err != nil {
+			return sessions.Row{}, err
+		}
+	}
+	matches := matchTiers(rows, id, exact,
 		func(r sessions.Row) bool {
 			if r.CrazeID != "" {
 				return strings.HasSuffix(r.CrazeID, id)
@@ -268,4 +279,33 @@ func newLoadRow(id string) (sessions.Row, error) {
 		named[i] = fmt.Sprintf("%s (%s, %s)", short, m.Provider, m.CWD)
 	}
 	return sessions.Row{}, fmt.Errorf("%d saved sessions match %s: %s", len(matches), sanitizeLine(id), sanitizeLine(strings.Join(named, ", ")))
+}
+
+// retiredSessionNamed is the refusal of a session id names exactly — a craze
+// id, a provider session id, or <provider>:<providerSessionId>, of any of
+// all's rows (the index, newest first) — when the row that decides it is a
+// retired provider's (plan 060 A2): a craze id's newest row, which a load of
+// it takes (roster.SavedSessions' rule), or a legacy row itself. So an older
+// grok row of a session whose newest row is cursor's is explained by the
+// cursor row, not missed. nil when id names no such session.
+func retiredSessionNamed(all []sessions.Row, id string) error {
+	newest := map[string]sessions.Row{}
+	for _, r := range all {
+		if _, ok := newest[r.CrazeID]; r.CrazeID != "" && !ok {
+			newest[r.CrazeID] = r
+		}
+	}
+	for _, r := range all {
+		if r.CrazeID != id && r.SessionID != id && r.Provider+":"+r.SessionID != id {
+			continue
+		}
+		deciding := r
+		if r.CrazeID != "" {
+			deciding = newest[r.CrazeID]
+		}
+		if note := retired.Note(deciding.Provider); note != "" {
+			return fmt.Errorf("that session's provider %q is not one this craze can resume; %s", deciding.Provider, note)
+		}
+	}
+	return nil
 }

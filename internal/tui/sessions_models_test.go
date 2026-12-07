@@ -28,8 +28,8 @@ import (
 // the pick lasting across openings and switches, and what it makes the next
 // dispatch and the unstarted session run.
 
-// cursorCatalog is a cached cursor catalog, seen three hours before sessNow.
-var cursorCatalog = ModelCatalog{
+// grokCatalog is a cached grok catalog, seen three hours before sessNow.
+var grokCatalog = ModelCatalog{
 	Models: []agent.ModelInfo{
 		{ID: "composer-2.5", Name: "Composer 2.5"},
 		{ID: "grok-4.6", Name: "Grok 4.6"},
@@ -164,7 +164,7 @@ func TestTheSlashOpensTheListsCommands(t *testing.T) {
 	if got, want := cmdItems(m), []string{"/provider", "/model", "/exit"}; !slices.Equal(got, want) {
 		t.Fatalf("the commands %v, want %v", got, want)
 	}
-	if n := cmdItem(t, m, "/provider").Note; n != "cursor" {
+	if n := cmdItem(t, m, "/provider").Note; n != "grok" {
 		t.Fatalf("/provider's note %q, want the provider new sessions run", n)
 	}
 	if n := cmdItem(t, m, "/model").Note; n != "Grok" {
@@ -197,14 +197,14 @@ func TestTheSlashOpensTheListsCommands(t *testing.T) {
 	if v, _ := inputOf(m); v != "/provider " {
 		t.Fatalf("enter on /provider left %q", v)
 	}
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) {
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "claude", "antigravity", "codex", "native"}) {
 		t.Fatalf("/provider lists %v", got)
 	}
-	if it := cmdItem(t, m, "cursor"); it.Note != sessCurrentNote || it.Detail != "cursor-agent over ACP" {
-		t.Fatalf("cursor's row %+v", it)
+	if it := cmdItem(t, m, "grok"); it.Note != sessCurrentNote || it.Detail != "grok over ACP" {
+		t.Fatalf("grok's row %+v", it)
 	}
-	if it := cmdItem(t, m, "grok"); it.Note != "" {
-		t.Fatalf("grok's row %+v is marked", it)
+	if it := cmdItem(t, m, "claude"); it.Note != "" {
+		t.Fatalf("claude's row %+v is marked", it)
 	}
 
 	m = clearInput(t, m)
@@ -227,7 +227,7 @@ func TestTheProvidersAreThePickersProviders(t *testing.T) {
 	if got := cmdItems(m); !slices.Equal(got, ids) {
 		t.Fatalf("/provider lists %v, the picker %v", got, ids)
 	}
-	if want := []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ids, want) {
+	if want := []string{"grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ids, want) {
 		t.Fatalf("the picker's rows %v, want %v", ids, want)
 	}
 	// Narrowed by id.
@@ -248,31 +248,31 @@ func TestTheProvidersAreThePickersProviders(t *testing.T) {
 // line and the next session's spec say so. A native default read for a
 // choice since replaced is dropped.
 func TestChoosingAProviderResetsTheModel(t *testing.T) {
-	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": cursorCatalog})
+	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": grokCatalog})
 	m.nativeDir, m.nativeEnv = nativeHome(t, ""), os.Getenv // after cmdList, whose HOME clears CRAZE_HOME
 	m = modelsLoaded(t, m, "/model comp")
 	m, _ = press(m, enter())
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · cursor · Composer 2.5") {
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · Composer 2.5") {
 		t.Fatalf("after /model: the rule %q", r)
 	}
-	if h := sessHint(m); h != "new sessions use cursor · Composer 2.5" {
+	if h := sessHint(m); h != "new sessions use grok · Composer 2.5" {
 		t.Fatalf("after /model: the hint %q", h)
 	}
 	if v, _ := inputOf(m); v != "" {
 		t.Fatalf("a choice left %q in the input", v)
 	}
 
-	m, _ = typeList(t, m, "/provider gr")
+	m, _ = typeList(t, m, "/provider cl")
 	m, _ = press(m, enter())
 	spec, err := m.sessNewSpec("/somewhere")
-	if err != nil || spec.Provider.Name() != "grok" || spec.Model != "" {
-		t.Fatalf("after /provider grok: %+v (%s), %v", spec, spec.Provider.Name(), err)
+	if err != nil || spec.Provider.Name() != "claude" || spec.Model != "" {
+		t.Fatalf("after /provider claude: %+v (%s), %v", spec, spec.Provider.Name(), err)
 	}
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · default") {
-		t.Fatalf("after /provider grok: the rule %q", r)
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · claude · default") {
+		t.Fatalf("after /provider claude: the rule %q", r)
 	}
-	if h := sessHint(m); h != "new sessions use grok · default" {
-		t.Fatalf("after /provider grok: the hint %q", h)
+	if h := sessHint(m); h != "new sessions use claude · default" {
+		t.Fatalf("after /provider claude: the hint %q", h)
 	}
 
 	// native: its default read off the Update — beta, the table's, has no
@@ -300,12 +300,54 @@ func TestChoosingAProviderResetsTheModel(t *testing.T) {
 	m, _ = typeList(t, m, "/provider native")
 	m, cmd = press(m, enter())
 	stale := runWatched(t, mustCmd(t, cmd, "readNativeDefault"))
-	m, _ = typeList(t, m, "/provider cursor")
+	m, _ = typeList(t, m, "/provider grok")
 	m, _ = press(m, enter())
 	tm, _ = m.Update(stale)
 	m = tm.(Model)
-	if spec, _ := m.sessNewSpec("/x"); spec.Provider.Name() != "cursor" || spec.Model != "" {
+	if spec, _ := m.sessNewSpec("/x"); spec.Provider.Name() != "grok" || spec.Model != "" {
 		t.Fatalf("a stale native default was taken: %+v (%s)", spec, spec.Provider.Name())
+	}
+}
+
+// TestOnlyProviderPicksArePicked (plan 060 A2): a new session from the list
+// whose provider is the session the list came from's is not picked — nor is
+// one /model pinned for it (sessPickModel) — so the launcher may leave a
+// fallback provider to the host (SpawnSpec.ProviderPicked); /provider's is,
+// whichever provider it names, the one the list came from included.
+// Negative control: sessNewSpec not carrying provPicked fails the /provider
+// cases; sessPickModel setting it fails the /model case.
+func TestOnlyProviderPicksArePicked(t *testing.T) {
+	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": grokCatalog})
+	pickedOf := func(what string, m Model, want string) bool {
+		t.Helper()
+		spec, err := m.sessNewSpec("/x")
+		if err != nil || spec.Provider.Name() != want {
+			t.Fatalf("%s: %+v (%s), %v; want %s", what, spec, spec.Provider.Name(), err, want)
+		}
+		return spec.ProviderPicked
+	}
+	if pickedOf("the list's own", m, "grok") {
+		t.Fatal("the provider the list came from is picked")
+	}
+	m = modelsLoaded(t, m, "/model comp")
+	m, _ = press(m, enter())
+	if pickedOf("after /model", m, "grok") {
+		t.Fatal("after /model alone, the provider it pinned is picked")
+	}
+	m, _ = typeList(t, m, "/provider grok")
+	m, _ = press(m, enter())
+	if !pickedOf("after /provider grok", m, "grok") {
+		t.Fatal("after /provider grok, it is not picked")
+	}
+	m = modelsLoaded(t, m, "/model comp")
+	m, _ = press(m, enter())
+	if spec, _ := m.sessNewSpec("/x"); spec.Model == "" || !spec.ProviderPicked {
+		t.Fatalf("a /model after /provider: %+v, want its model, still picked", spec)
+	}
+	m, _ = typeList(t, m, "/provider cl")
+	m, _ = press(m, enter())
+	if !pickedOf("after /provider claude", m, "claude") {
+		t.Fatal("after /provider claude, it is not picked")
 	}
 }
 
@@ -315,13 +357,13 @@ func TestChoosingAProviderResetsTheModel(t *testing.T) {
 // of a name or an id; a model chosen is the next dispatch's, and it stays the
 // provider's it was chosen for when the list is opened over another's.
 func TestModelListsTheCachedCatalog(t *testing.T) {
-	m, fs := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": cursorCatalog})
+	m, fs := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": grokCatalog})
 	m = modelsLoaded(t, m, "/model ")
 	p := m.sessList.in.cmd
-	if p.ans.Title != "cursor models for new sessions · last seen 3h ago" {
+	if p.ans.Title != "grok models for new sessions · last seen 3h ago" {
 		t.Fatalf("the title %q", p.ans.Title)
 	}
-	if got, want := cmdItems(m), []string{"default", "Grok 4.6", "Claude Opus 5", "Composer 2.5"}; !slices.Equal(got, want) {
+	if got, want := cmdItems(m), []string{"default", "Composer 2.5", "Grok 4.6", "Claude Opus 5"}; !slices.Equal(got, want) {
 		t.Fatalf("/model lists %v, want %v", got, want)
 	}
 	if it := cmdItem(t, m, "Grok 4.6"); it.Detail != "grok-4.6" || it.Note != "" {
@@ -331,11 +373,11 @@ func TestModelListsTheCachedCatalog(t *testing.T) {
 	if got := cmdItems(m); !slices.Equal(got, []string{"Claude Opus 5"}) {
 		t.Fatalf("/model OPUS lists %v", got)
 	}
-	if reads := fs.catReads; !slices.Equal(reads, []string{"cursor"}) {
+	if reads := fs.catReads; !slices.Equal(reads, []string{"grok"}) {
 		t.Fatalf("the catalog was read %v, want once for the popup", reads)
 	}
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyTab}) // tab uses it too
-	if spec, _ := m.sessNewSpec("/x"); spec.Model != "claude-opus-5" || spec.Provider.Name() != "cursor" {
+	if spec, _ := m.sessNewSpec("/x"); spec.Model != "claude-opus-5" || spec.Provider.Name() != "grok" {
 		t.Fatalf("after the choice: %+v", spec)
 	}
 
@@ -346,10 +388,10 @@ func TestModelListsTheCachedCatalog(t *testing.T) {
 	}
 	m = clearInput(t, m)
 
-	// The list over a grok session: the model stays cursor's.
-	m.snap.Provider = agent.GrokProvider().Info()
-	if spec, _ := m.sessNewSpec("/x"); spec.Provider.Name() != "cursor" || spec.Model != "claude-opus-5" {
-		t.Fatalf("over a grok session: %+v (%s)", spec, spec.Provider.Name())
+	// The list over a claude session: the model stays grok's.
+	m.snap.Provider = agent.ClaudeProvider().Info()
+	if spec, _ := m.sessNewSpec("/x"); spec.Provider.Name() != "grok" || spec.Model != "claude-opus-5" {
+		t.Fatalf("over a claude session: %+v (%s)", spec, spec.Provider.Name())
 	}
 
 	// And the next dispatch spawns it.
@@ -363,7 +405,7 @@ func TestModelListsTheCachedCatalog(t *testing.T) {
 	if msg := dispatched(t, mustCmd(t, cmd, "sessDispatch")); msg.out != dispatchAccepted {
 		t.Fatalf("the dispatch: %v, %v", msg.out, msg.err)
 	}
-	if len(fs.spawns) != 1 || fs.spawns[0].Provider.Name() != "cursor" || fs.spawns[0].Model != "claude-opus-5" {
+	if len(fs.spawns) != 1 || fs.spawns[0].Provider.Name() != "grok" || fs.spawns[0].Model != "claude-opus-5" {
 		t.Fatalf("spawned %+v", fs.spawns)
 	}
 }
@@ -371,7 +413,7 @@ func TestModelListsTheCachedCatalog(t *testing.T) {
 // TestGrokModelListKeepsTheAgentsOrder (plan 060 § B4, B-5): the session
 // list's /model on grok lists the cached catalog in the agent's own order —
 // no grok group first, no sort by name — because the provider rides into
-// OrderModels; the same catalog on cursor is still sorted, grok's group
+// OrderModels; the same catalog on claude is still sorted, grok's group
 // first (the negative control, and the order pinned unchanged).
 func TestGrokModelListKeepsTheAgentsOrder(t *testing.T) {
 	catalog := ModelCatalog{
@@ -384,17 +426,17 @@ func TestGrokModelListKeepsTheAgentsOrder(t *testing.T) {
 		},
 		ObservedAt: sessNow.Add(-time.Hour),
 	}
-	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": catalog, "grok": catalog})
-	m = modelsLoaded(t, m, "/model ")
-	if got, want := cmdItems(m), []string{"default", "Grok 4.7", "Composer 2.5", "GPT-6.2 Sol", "Kimi K3", "Muse Spark 1.3"}; !slices.Equal(got, want) {
-		t.Fatalf("cursor's /model lists %v, want %v", got, want)
-	}
-	m = clearInput(t, m)
-	m, _ = typeList(t, m, "/provider grok")
-	m, _ = press(m, enter())
+	m, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": catalog, "claude": catalog})
 	m = modelsLoaded(t, m, "/model ")
 	if got, want := cmdItems(m), []string{"default", "Composer 2.5", "GPT-6.2 Sol", "Muse Spark 1.3", "Kimi K3", "Grok 4.7"}; !slices.Equal(got, want) {
 		t.Fatalf("grok's /model lists %v, want the agent's order %v", got, want)
+	}
+	m = clearInput(t, m)
+	m, _ = typeList(t, m, "/provider claude")
+	m, _ = press(m, enter())
+	m = modelsLoaded(t, m, "/model ")
+	if got, want := cmdItems(m), []string{"default", "Grok 4.7", "Composer 2.5", "GPT-6.2 Sol", "Kimi K3", "Muse Spark 1.3"}; !slices.Equal(got, want) {
+		t.Fatalf("claude's /model lists %v, want %v", got, want)
 	}
 }
 
@@ -409,7 +451,7 @@ func TestTheAgentsOwnDefaultIsNotACatalogModel(t *testing.T) {
 		Models:     []agent.ModelInfo{{ID: "default", Name: "Default"}, {ID: "composer", Name: "Composer"}},
 		ObservedAt: sessNow.Add(-time.Hour),
 	}
-	m, fs := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": catalog})
+	m, fs := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": catalog})
 	m = modelsLoaded(t, m, "/model defa")
 	if got, want := cmdItems(m), []string{sessDefaultModel, "Default"}; !slices.Equal(got, want) {
 		t.Fatalf("/model defa lists %v, want the agent's own default and the catalog's", got)
@@ -421,10 +463,10 @@ func TestTheAgentsOwnDefaultIsNotACatalogModel(t *testing.T) {
 
 	// The agent's own (the first row): no model.
 	mine, _ := press(m, enter())
-	if spec, _ := mine.sessNewSpec("/x"); spec.Model != "" || spec.Provider.Name() != "cursor" {
+	if spec, _ := mine.sessNewSpec("/x"); spec.Model != "" || spec.Provider.Name() != "grok" {
 		t.Fatalf("the agent's own default chosen: %+v, want no model", spec)
 	}
-	if r := ruleOf(t, mine); !strings.HasSuffix(r, " · cursor · default") {
+	if r := ruleOf(t, mine); !strings.HasSuffix(r, " · grok · default") {
 		t.Fatalf("the rule %q", r)
 	}
 
@@ -466,25 +508,25 @@ func TestAModelIsTakenAsTypedWithoutACatalog(t *testing.T) {
 	m, _ := cmdList(t, 100, 30, nil)
 	m = modelsLoaded(t, m, "/model ")
 	p := m.sessList.in.cmd
-	if len(p.ans.Items) != 0 || p.ans.NoteErr || p.ans.Note != "no cursor catalog seen yet · enter uses the id as typed" {
+	if len(p.ans.Items) != 0 || p.ans.NoteErr || p.ans.Note != "no grok catalog seen yet · enter uses the id as typed" {
 		t.Fatalf("no catalog: %+v", p.ans)
 	}
 	if h := sessHint(m); !strings.HasPrefix(h, "type the model id · enter uses it") {
 		t.Fatalf("the hint line %q", h)
 	}
-	if !strings.Contains(plainView(m), "no cursor catalog seen yet") {
+	if !strings.Contains(plainView(m), "no grok catalog seen yet") {
 		t.Fatalf("the popup does not say so:\n%s", plainView(m))
 	}
 	m, _ = typeList(t, m, "gpt-6-sol")
 	m, _ = press(m, enter())
-	if spec, _ := m.sessNewSpec("/x"); spec.Model != "gpt-6-sol" || spec.Provider.Name() != "cursor" {
+	if spec, _ := m.sessNewSpec("/x"); spec.Model != "gpt-6-sol" || spec.Provider.Name() != "grok" {
 		t.Fatalf("typed: %+v", spec)
 	}
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · cursor · gpt-6-sol") {
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · gpt-6-sol") {
 		t.Fatalf("the rule %q", r)
 	}
 
-	m2, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"cursor": cursorCatalog})
+	m2, _ := cmdList(t, 100, 30, map[string]ModelCatalog{"grok": grokCatalog})
 	m2 = modelsLoaded(t, m2, "/model zzz")
 	if p := m2.sessList.in.cmd; len(p.ans.Items) != 0 || p.ans.Note != sessNoModelNote {
 		t.Fatalf("no match: %+v", p.ans)
@@ -527,8 +569,8 @@ func TestTypedCommandLines(t *testing.T) {
 		t.Fatalf("/model default: %+v, %q", spec, ruleOf(t, m))
 	}
 	for _, tc := range []struct{ line, note string }{
-		{"/provider nope", "no provider nope: one of cursor, grok, claude, antigravity, codex, native"},
-		{"/provider ", sessNeedsProvider + "cursor, grok, claude, antigravity, codex, native"},
+		{"/provider nope", "no provider nope: one of grok, claude, antigravity, codex, native"},
+		{"/provider ", sessNeedsProvider + "grok, claude, antigravity, codex, native"},
 		{"/model ", sessNeedsModel},
 	} {
 		before := m.sessPick
@@ -554,27 +596,27 @@ func TestTypedCommandLines(t *testing.T) {
 // unstarted session opened from the list runs it.
 func TestThePickLasts(t *testing.T) {
 	m, _ := cmdList(t, 100, 30, nil)
-	m, _ = typeList(t, m, "/provider grok")
+	m, _ = typeList(t, m, "/provider claude")
 	m, _ = press(m, enter())
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.sessList.open {
 		t.Fatal("esc on an empty input did not leave the list")
 	}
 	m = openList(t, m)
-	if r := ruleOf(t, m); !strings.Contains(r, " · grok · default") {
+	if r := ruleOf(t, m); !strings.Contains(r, " · claude · default") {
 		t.Fatalf("reopened: the rule %q", r)
 	}
-	if next := m.withSession(sessionSeed{workspace: t.TempDir(), provider: "cursor"}); !reflect.DeepEqual(next.sessPick, m.sessPick) {
+	if next := m.withSession(sessionSeed{workspace: t.TempDir(), provider: "grok"}); !reflect.DeepEqual(next.sessPick, m.sessPick) {
 		t.Fatal("a switch dropped the pick")
 	}
 	m = listSnap(t, m, richSnapshot(os.Getenv("HOME"), m.hereKey()))
 	m, _ = typeList(t, m, "@lu")
 	m, _ = press(m, enter())
 	m, _ = press(m, enter())
-	if u := m.unstarted; u == nil || u.spec.Provider.Name() != "grok" || u.spec.Model != "" {
+	if u := m.unstarted; u == nil || u.spec.Provider.Name() != "claude" || u.spec.Model != "" {
 		t.Fatalf("the unstarted session: %+v", u)
 	}
-	if !strings.Contains(plainView(m), "new session · grok · ~/projects/lumen") {
+	if !strings.Contains(plainView(m), "new session · claude · ~/projects/lumen") {
 		t.Fatalf("the unstarted session's band:\n%s", plainView(m))
 	}
 }
@@ -757,7 +799,7 @@ func TestTheListsNativeModelFollowsTheMemory(t *testing.T) {
 func TestFrameGoldenSessionsSlash(t *testing.T) {
 	for _, size := range []struct{ cols, rows int }{{100, 30}, {80, 24}} {
 		suffix := fmt.Sprintf("-%dx%d", size.cols, size.rows)
-		m, _ := cmdList(t, size.cols, size.rows, map[string]ModelCatalog{"cursor": cursorCatalog})
+		m, _ := cmdList(t, size.cols, size.rows, map[string]ModelCatalog{"grok": grokCatalog})
 
 		slash, _ := typeList(t, m, "/")
 		assertFrameGolden(t, "sessions-new-slash"+suffix, size.cols, size.rows, plainView(slash),
@@ -766,7 +808,7 @@ func TestFrameGoldenSessionsSlash(t *testing.T) {
 
 		models := modelsLoaded(t, m, "/model ")
 		assertFrameGolden(t, "sessions-new-model"+suffix, size.cols, size.rows, plainView(models),
-			[]string{"cursor models for new sessions · last seen 3h ago", "default", "Grok 4.6", "grok-4.6",
+			[]string{"grok models for new sessions · last seen 3h ago", "default", "Grok 4.6", "grok-4.6",
 				"Composer 2.5", "❯ /model"}, nil)
 	}
 }
@@ -820,7 +862,7 @@ func TestEffortAndFastAreRevealedByPrefix(t *testing.T) {
 	if got := cmdItems(mm); !slices.Equal(got, []string{"default", "on", "off"}) {
 		t.Fatalf("/fast lists %v", got)
 	}
-	// On an ACP provider (cursor, here) every level craze's providers name
+	// On an ACP provider (grok, here) every level craze's providers name
 	// (plan 047 D5).
 	mm, _ = typeList(t, m, "/effort ")
 	if got := cmdItems(mm); !slices.Equal(got, []string{"default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}) {
@@ -851,7 +893,7 @@ func TestEffortAndFastAreRevealedByPrefix(t *testing.T) {
 func TestChoosingEffortAndFast(t *testing.T) {
 	m, _ := cmdList(t, 100, 30, nil)
 	before := ruleOf(t, m)
-	if !strings.HasSuffix(before, " · cursor · Grok") {
+	if !strings.HasSuffix(before, " · grok · Grok") {
 		t.Fatalf("the rule %q", before)
 	}
 	spec := func(m Model) SpawnSpec {
@@ -868,10 +910,10 @@ func TestChoosingEffortAndFast(t *testing.T) {
 	if s := spec(m); s.Effort != "high" || s.Fast != nil {
 		t.Fatalf("after /effort high: %+v", s)
 	}
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · cursor · Grok · high") {
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · Grok · high") {
 		t.Fatalf("after /effort high: the rule %q", r)
 	}
-	if h := sessHint(m); h != "new sessions use cursor · Grok · high" {
+	if h := sessHint(m); h != "new sessions use grok · Grok · high" {
 		t.Fatalf("after /effort high: the hint %q", h)
 	}
 	if v, _ := inputOf(m); v != "" {
@@ -899,7 +941,7 @@ func TestChoosingEffortAndFast(t *testing.T) {
 	if s := spec(m); s.Effort != "high" || s.Fast == nil || !*s.Fast {
 		t.Fatalf("after /fast on: %+v", s)
 	}
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · cursor · Grok · high · fast") {
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · Grok · high · fast") {
 		t.Fatalf("after /fast on: the rule %q", r)
 	}
 
@@ -919,7 +961,7 @@ func TestChoosingEffortAndFast(t *testing.T) {
 	if s := spec(m); s.Fast == nil || *s.Fast {
 		t.Fatalf("after /fast OFF: %+v", s)
 	}
-	if r := ruleOf(t, m); !strings.HasSuffix(r, " · cursor · Grok · high · no fast") {
+	if r := ruleOf(t, m); !strings.HasSuffix(r, " · grok · Grok · high · no fast") {
 		t.Fatalf("after /fast off: the rule %q", r)
 	}
 	m = typed(m, "/effort XHigh")
@@ -963,7 +1005,7 @@ func TestChoosingEffortAndFast(t *testing.T) {
 	if r := ruleOf(t, m); r != before {
 		t.Fatalf("both cleared, the rule %q; want %q as before", r, before)
 	}
-	if h := sessHint(m); h != "new sessions use cursor · Grok" {
+	if h := sessHint(m); h != "new sessions use grok · Grok" {
 		t.Fatalf("both cleared, the hint %q", h)
 	}
 }
@@ -992,7 +1034,7 @@ func TestTheRuleNamesEffortAndFast(t *testing.T) {
 		if r := ruleOf(t, m); r != base+tc.tail {
 			t.Fatalf("effort %q, fast %v: the rule %q, want %q", tc.effort, tc.fast, r, base+tc.tail)
 		}
-		if n := m.sessUseNote(); n != "new sessions use cursor · Grok"+tc.tail {
+		if n := m.sessUseNote(); n != "new sessions use grok · Grok"+tc.tail {
 			t.Fatalf("effort %q, fast %v: the note %q", tc.effort, tc.fast, n)
 		}
 	}
@@ -1065,7 +1107,7 @@ func TestEffortAndFastReachTheDispatch(t *testing.T) {
 func TestFrameGoldenSessionsEffortAndFast(t *testing.T) {
 	for _, size := range []struct{ cols, rows int }{{100, 30}, {80, 24}} {
 		suffix := fmt.Sprintf("-%dx%d", size.cols, size.rows)
-		m, _ := cmdList(t, size.cols, size.rows, map[string]ModelCatalog{"cursor": cursorCatalog})
+		m, _ := cmdList(t, size.cols, size.rows, map[string]ModelCatalog{"grok": grokCatalog})
 
 		effort, _ := typeList(t, m, "/ef")
 		assertFrameGolden(t, "sessions-new-effort"+suffix, size.cols, size.rows, plainView(effort),
@@ -1082,7 +1124,7 @@ func TestFrameGoldenSessionsEffortAndFast(t *testing.T) {
 		set, _ = typeList(t, set, "/fast on")
 		set, _ = press(set, enter())
 		assertFrameGolden(t, "sessions-new-settings"+suffix, size.cols, size.rows, plainView(set),
-			[]string{"new session → ~/projects/craze · cursor · Grok · high · fast ─", "new sessions use cursor · Grok · high · fast"},
+			[]string{"new session → ~/projects/craze · grok · Grok · high · fast ─", "new sessions use grok · Grok · high · fast"},
 			nil)
 	}
 }

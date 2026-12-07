@@ -229,34 +229,37 @@ func TestWiredModelChangeGoesThroughTheModelOption(t *testing.T) {
 	// closes the engine, which closes this session too, and both are idempotent.
 	t.Cleanup(func() { _ = sess.Close() })
 
-	m := New(Config{Session: sess, Workspace: ws, Yolo: true, Model: "default"})
+	// The fake is grok's (the default provider, plan 060 C3), whose session
+	// starts on its catalog's start model.
+	const start, want = "muse-spark-1.3", "composer-2.5"
+	m := New(Config{Session: sess, Workspace: ws, Yolo: true})
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = tm.(Model)
 	tm, _ = m.Update(startedMsg{})
 	m = applyPending(t, tm.(Model))
-	if opt := agent.ModelConfigOption(m.snap); opt == nil || opt.Current != "default" {
+	if opt := agent.ModelConfigOption(m.snap); opt == nil || opt.Current != start {
 		t.Fatalf("the agent advertised %+v, want the model option at its starting value", opt)
 	}
-	if m.snap.CurrentModel != "default" {
+	if m.snap.CurrentModel != start {
 		t.Fatalf("the session started on %q", m.snap.CurrentModel)
 	}
 
-	m = pumpEnter(t, m, "/model composer")
+	m = pumpEnter(t, m, "/model "+want)
 	m = pumpSettled(t, m)
 
-	if got := m.snap.CurrentModel; got != "composer" {
+	if got := m.snap.CurrentModel; got != want {
 		t.Fatalf("the screen ended on %q, want the model the option was set to", got)
 	}
-	if m.model != "composer" {
+	if m.model != want {
 		t.Fatalf("the status row says %q", m.model)
 	}
 	snap := sess.Snapshot()
-	if snap.CurrentModel != "composer" {
+	if snap.CurrentModel != want {
 		t.Fatalf("the session's own model is %q: a config-backed model change IS a model change", snap.CurrentModel)
 	}
 	// The proof that the OPTION is what moved it: session/set_model is
 	// refused, so the only thing that can have set it is session/set_config_option.
-	if opt := agent.ModelConfigOption(snap); opt == nil || opt.Current != "composer" {
+	if opt := agent.ModelConfigOption(snap); opt == nil || opt.Current != want {
 		t.Fatalf("the model option is %+v, so the change never reached it", opt)
 	}
 	if rows := texts(m, entryError); len(rows) != 0 {
@@ -267,9 +270,11 @@ func TestWiredModelChangeGoesThroughTheModelOption(t *testing.T) {
 // init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
 // from the environment the package inherits: one left in a developer's shell
 // would change what every test of the default grok fixture sees. A test that
-// wants one sets it itself.
+// wants one sets it itself. grok's API-key variables go too: grok is the
+// default provider (plan 060 A3), and a key in the shell would move every
+// fake session's sign-in onto the key's method.
 func init() {
-	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS", "XAI_API_KEY", "GROK_CODE_XAI_API_KEY"} {
 		_ = os.Unsetenv(knob)
 	}
 }
@@ -316,12 +321,10 @@ func TestMain(m *testing.M) {
 	// refresh, whenever a key funds the Anthropic provider.
 	_ = os.Setenv(messagesapi.TestAPIEnv, chatgptFence)
 	// The macOS login session is pinned to the GUI's for the package and
-	// every child it starts, as internal/cli's is (plan 036): the provider
-	// availability check marks cursor unavailable outside it, so a Mac runner
-	// whose session is not the GUI one would otherwise see a fake cursor
-	// unavailable. Set before pristineEnv is captured, so frames built from
-	// it carry it too; a test about the session sets rundir.GUISessionEnv
-	// itself, over this.
+	// every child it starts, as internal/cli's is (plan 036), so a host's
+	// login-session hint never depends on the runner's session. Set before
+	// pristineEnv is captured, so frames built from it carry it too; a test
+	// about the session sets rundir.GUISessionEnv itself, over this.
 	_ = os.Setenv(rundir.GUISessionEnv, "1")
 	// Every model here looks for its workspace's repository no higher than
 	// the test's own temporary directory (ownTempRoot): a .git above it —
@@ -382,9 +385,10 @@ func TestMain(m *testing.M) {
 }
 
 // TestTheLoginSessionIsPinned (plan 036): TestMain pins the macOS login
-// session to the GUI's for the package, so the provider availability check
-// never marks a fake cursor unavailable for the machine's own session, on
-// either OS: known, and the GUI's, here too where it would not be known.
+// session to the GUI's for the package, so a host's login-session hint (and
+// every frame built from pristineEnv) never depends on the machine's own
+// session, on either OS: known, and the GUI's, here too where it would not be
+// known.
 func TestTheLoginSessionIsPinned(t *testing.T) {
 	if _, gui, known := rundir.GUISession(); !gui || !known {
 		t.Fatalf("the package's login session: gui %v, known %v; want the GUI's, pinned by TestMain (%s=1)", gui, known, rundir.GUISessionEnv)

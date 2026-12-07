@@ -37,7 +37,7 @@ const frameFlakyTitle = "triage the flaky pty test"
 func (f *frameSessions) Roster() SessionRoster {
 	r := &fakeRoster{ch: make(chan roster.Snapshot, 1)}
 	r.ch <- roster.Snapshot{Running: []roster.Row{
-		answeredInc("flaky", "inc-flaky", frameFlakyTitle, "cursor", f.ws, 5*time.Minute, func(s *roster.Session) {
+		answeredInc("flaky", "inc-flaky", frameFlakyTitle, "grok", f.ws, 5*time.Minute, func(s *roster.Session) {
 			s.LastReply = "os.NewFile(0) races the pty close."
 		}),
 	}}
@@ -54,7 +54,7 @@ func (f *frameSessions) Open(ref roster.Ref) (backend.Backend, error) {
 		{Type: agent.EventUser, Text: "Why does the pty test flake under load?"},
 		{Type: agent.EventText, Text: "os.NewFile(0) races the pty close in the test helper."},
 	}
-	eng, err := engine.New(stub, engine.HostOptions("", nil, f.ws, "cursor"))
+	eng, err := engine.New(stub, engine.HostOptions("", nil, f.ws, "grok"))
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func TestFrameGoldenSessionOpened(t *testing.T) {
 			}
 		}
 		assertFrameGolden(t, size.name, size.cols, size.rows, got,
-			[]string{"─ " + frameFlakyTitle + " · cursor · flaky ", bandBack + " ─",
+			[]string{"─ " + frameFlakyTitle + " · grok · flaky ", bandBack + " ─",
 				"Why does the pty test flake under load?", "races the pty close", "restored", "flaky │"},
 			[]string{"sessions  ", "opening", "starting", "restoring", "ws │"})
 	}

@@ -157,7 +157,7 @@ def test_bridge_hello_round_trip(
     result comes back on stdout verbatim (A18, the pytest half of
     TestARequestThenEOFStillGetsItsReply)."""
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         entry = _wait_running_entry(tmp_path / ".cache" / "craze")
 
         bridge = _popen_bridge(craze_bin, tmp_path, ["--session", entry["crazeSessionId"]])
@@ -184,7 +184,7 @@ def test_bridge_half_close_still_reads_every_reply(
     the bridge keeps relaying whatever the host still has to say, and exits 0
     only once the host itself closes the connection (§3.10)."""
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         entry = _wait_running_entry(tmp_path / ".cache" / "craze")
 
         bridge = _popen_bridge(craze_bin, tmp_path, ["--session", entry["crazeSessionId"]])
@@ -264,7 +264,7 @@ def test_bridge_resolves_by_provider_session_id_and_host_id(
     """--session also matches the provider's own id and the host id, read
     straight off the registry entry (§3.10's resolution)."""
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         entry = _wait_running_entry(tmp_path / ".cache" / "craze")
 
         for id_ in (entry["providerSessionId"], entry["hostId"]):
@@ -294,7 +294,7 @@ def test_bridge_stdout_write_failure_exits_one_not_a_signal(
     bridge also probes its stdout (plan 035 C9), which would find the closed
     pipe too, and this case is the write's."""
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         entry = _wait_running_entry(tmp_path / ".cache" / "craze")
 
         bridge = _popen_bridge(craze_bin, tmp_path, ["--session", entry["crazeSessionId"]])
@@ -379,7 +379,7 @@ def test_bridge_exits_once_its_reader_goes_away(
     negative controls: without the probe the bridge never exits; without the
     splice's watcher the hub never logs the splice's end."""
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         entry = _wait_running_entry(tmp_path / ".cache" / "craze")
         sid = entry["crazeSessionId"]
 

@@ -12,6 +12,7 @@ import (
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/paths"
 	"github.com/charliek/craze/internal/protocol"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
 )
@@ -210,6 +211,11 @@ func SavedSessions(all []sessions.Row, run Running, q SavedQuery) (rows []sessio
 // person can edit). In words a refusal carries.
 func Unresumable(r sessions.Row) string {
 	if p, err := agent.ProviderByName(r.Provider); err != nil || !p.Resumable() {
+		// A retired provider's row is kept, never offered, and explained
+		// with its note when it is named (plan 060 A2).
+		if note := retired.Note(r.Provider); note != "" {
+			return fmt.Sprintf("that session's provider %q is not one this craze can resume; %s", r.Provider, note)
+		}
 		return fmt.Sprintf("that session's provider %q is not one this craze can resume", r.Provider)
 	}
 	if !savedRowFits(r) {

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -420,7 +419,7 @@ func TestSpawnHostServesASession(t *testing.T) {
 		t.Fatalf("a new session's spawn answered %+v", ref)
 	case ref.version != version.Version:
 		t.Fatalf("the host is craze %q, want %q", ref.version, version.Version)
-	case ref.entry.PID != c.PID() || ref.entry.Provider != "cursor" || ref.entry.Workspace != absDir(ws) || ref.entry.CrazeSessionID == "":
+	case ref.entry.PID != c.PID() || ref.entry.Provider != "grok" || ref.entry.Workspace != absDir(ws) || ref.entry.CrazeSessionID == "":
 		t.Fatalf("the ref's entry %+v (pid %d): the registry had not the session's identity when ok came", ref.entry, c.PID())
 	case filepath.Base(ref.log) != ref.entry.HostID+".log" || filepath.Base(c.Groups()) != ref.entry.HostID+".pgids":
 		t.Fatalf("the host's files: %s, %s", ref.log, c.Groups())
@@ -767,9 +766,9 @@ func TestSpawnHostRendezvousesWithAHeldSession(t *testing.T) {
 func TestSpawnHostLegacyLoadsTwoAtOnce(t *testing.T) {
 	env, ws := serveHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
-	row := sessions.Row{SessionID: "legacy-9", Provider: "cursor", CWD: absDir(ws)}
+	row := sessions.Row{SessionID: "legacy-9", Provider: "grok", CWD: absDir(ws)}
 	seedIndexRow(t, row)
-	if got := loadArg(row); got != "cursor:legacy-9" {
+	if got := loadArg(row); got != "grok:legacy-9" {
 		t.Fatalf("loadArg of a legacy row: %q", got)
 	}
 	if got := loadArg(sessions.Row{SessionID: "s", Provider: "grok", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000c2"}); got != "0199aaaa-bbbb-7ccc-8ddd-0000000000c2" {
@@ -787,7 +786,7 @@ func TestSpawnHostLegacyLoadsTwoAtOnce(t *testing.T) {
 	if host.held {
 		host, held = held, host
 	}
-	stored, ok, err := (&sessions.Store{}).Find("cursor", "legacy-9")
+	stored, ok, err := (&sessions.Store{}).Find("grok", "legacy-9")
 	switch {
 	case err != nil || !ok || stored.CrazeID == "":
 		t.Fatalf("the row: %+v, %v, %v", stored, ok, err)
@@ -1084,7 +1083,7 @@ func TestSpawnHostPassesNoHostStatus(t *testing.T) {
 func TestSpawnArgvCarriesEverySessionFlag(t *testing.T) {
 	full := tuiFlags{
 		workspace: "-ws", provider: "grok", model: "m-1", effort: "-high", fast: true, agentBin: "/bin/agent",
-		pluginDirs: []string{"/p/one,two", "-p three"}, force: false, noForce: true, ask: true,
+		force: false, noForce: true, ask: true,
 		cont: true, noHostStatus: true, webSearch: true,
 	}
 	for _, tc := range []struct {
@@ -1093,7 +1092,7 @@ func TestSpawnArgvCarriesEverySessionFlag(t *testing.T) {
 		load  string
 	}{
 		{"every flag", full, ""},
-		{"plan, --no-fast and a load", tuiFlags{force: true, plan: true, noFast: true}, "cursor:legacy-1"},
+		{"plan, --no-fast and a load", tuiFlags{force: true, plan: true, noFast: true}, "grok:legacy-1"},
 		{"--no-web-search", tuiFlags{force: true, noWebSearch: true}, ""},
 		{"nothing set", tuiFlags{force: true}, ""},
 	} {
@@ -1113,7 +1112,7 @@ func TestSpawnArgvCarriesEverySessionFlag(t *testing.T) {
 			got := f.tuiFlags
 			if got.workspace != want.workspace || got.provider != want.provider || got.model != want.model ||
 				got.effort != want.effort || got.fast != want.fast || got.noFast != want.noFast ||
-				got.agentBin != want.agentBin || !slices.Equal(got.pluginDirs, want.pluginDirs) || got.force != want.force ||
+				got.agentBin != want.agentBin || got.force != want.force ||
 				got.ask != want.ask || got.plan != want.plan || got.cont != want.cont || got.noHostStatus != want.noHostStatus ||
 				got.webSearchSetting() != want.webSearchSetting() {
 				t.Fatalf("serve parsed %+v from %q, want %+v", got, argv, want)
@@ -1132,8 +1131,10 @@ func TestSpawnArgvCarriesEverySessionFlag(t *testing.T) {
 					"workspace": want.workspace != "", "provider": want.provider != "", "model": want.model != "",
 					"effort": want.effort != "", "fast": want.fast, "no-fast": want.noFast,
 					"web-search": want.webSearch, "no-web-search": want.noWebSearch,
-					"agent-bin": want.agentBin != "", "plugin-dir": len(want.pluginDirs) > 0, "no-force": !want.force,
-					"ask": want.ask, "plan": want.plan, "continue": want.cont, "load": tc.load != "", "no-host-status": want.noHostStatus,
+					"agent-bin": want.agentBin != "", "no-force": !want.force,
+					// --plugin-dir is never forwarded (plan 060 A6).
+					"plugin-dir": false,
+					"ask":        want.ask, "plan": want.plan, "continue": want.cont, "load": tc.load != "", "no-host-status": want.noHostStatus,
 				}[name]
 				if set != given {
 					t.Fatalf("--%s passed %v, want %v: %q", name, set, given, argv)

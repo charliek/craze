@@ -4,8 +4,9 @@ Working conventions for agent sessions in this repo.
 
 ## What this is
 
-craze is a Linux and macOS TUI that drives `cursor-agent` or `grok` over ACP (Agent Client Protocol). It is a
-proof of concept. Multi-project harness integration is later work.
+craze is a Linux and macOS TUI that drives coding agents: `grok` (the default; its unified build also runs Cursor's
+models), Claude Code and `agy` over ACP (Agent Client Protocol), `codex app-server`, and craze's own native harness. It is
+a proof of concept. Multi-project harness integration is later work.
 
 ## Per-commit gate
 
@@ -21,7 +22,7 @@ Do not pipe gate commands through `| tail`.
 CI runs `test` and `cli` on both `ubuntu-latest` and `macos-latest`; `lint`,
 `build`, and `release-snapshot` stay ubuntu-only (see the comment atop
 `.github/workflows/ci.yml` for why that split is safe). The mac-mini is the
-live-smoke box for macOS: real `cursor-agent`/`grok` sessions driven in tmux,
+live-smoke box for macOS: real `grok` (and other agent) sessions driven in tmux,
 outside CI. Toolchain is [mise](https://mise.jdx.dev/) (`.mise.toml`); the
 Makefile prepends `~/.local/share/mise/shims` so `make` works without an
 activated shell.
@@ -35,7 +36,7 @@ path, never the working tree): `gate.sh` (the gate; a concurrent run waits on go
 commit `6581e0a`) and `v8.sh` (goldens, wire fixtures and schema files changed against the merge base). Each
 prints its usage with `--help` and ends with a `<NAME>_EXIT=` line; output goes to
 `~/.cache/craze-verify/<label>/`; `selftest.sh` checks their failure paths. A failure is diagnosed, never
-re-run. For live smokes (the real cursor-agent, grok or native in a dedicated tmux server, or on the
+re-run. For live smokes (the real grok, claude or native in a dedicated tmux server, or on the
 mac-mini) follow the `craze-live-smoke` skill in `.claude/skills/`.
 
 ## Docs

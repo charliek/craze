@@ -3,7 +3,7 @@
 Through H7 the native provider was hidden (plan 018 §3.4): never listed,
 never persisted, never indexed. Plan 028 §3.16/D-65 lists it once H7's smoke
 passed on both platforms: it is now in `--help` and the unknown-provider
-error like cursor and grok, and an explicit `--provider native` run
+error like grok, and an explicit `--provider native` run
 persists it as the default the same way theirs would (plan 028 §3.5 already
 made it indexed). These tests drive the real `craze` binary against a
 loopback SSE fixture standing in for a real OpenAI-compatible provider
@@ -903,7 +903,7 @@ def test_native_compat_non_bool_is_the_default_and_one_line(
 def test_native_is_in_help_and_unknown_provider_error(
     craze_bin: Path, tmp_path: Path
 ) -> None:
-    """Plan 028 §3.16/D-65: native is listed like cursor and grok.
+    """Plan 028 §3.16/D-65: native is listed like grok and claude.
 
     `--help`'s --provider flag names it -- as the one that runs inside craze,
     not one of the ACP agents (C19a) -- and an unknown --provider's error
@@ -914,7 +914,7 @@ def test_native_is_in_help_and_unknown_provider_error(
     )
     assert help_proc.returncode == 0, help_proc.stderr
     assert (
-        "cursor, grok, claude, antigravity (ACP agents), codex (codex app-server), or native (runs inside craze)"
+        "grok, claude, antigravity (ACP agents), codex (codex app-server), or native (runs inside craze)"
         in help_proc.stdout
     ), help_proc.stdout
     assert "ACP provider" not in help_proc.stdout, help_proc.stdout
@@ -935,7 +935,8 @@ def test_native_is_in_help_and_unknown_provider_error(
     )
     assert unknown_proc.returncode == 2
     assert "unknown provider" in unknown_proc.stderr
-    assert "cursor, grok, claude, antigravity, codex, or native" in unknown_proc.stderr, unknown_proc.stderr
+    assert "grok, claude, antigravity, codex, or native" in unknown_proc.stderr, unknown_proc.stderr
+    assert "cursor" not in unknown_proc.stderr, unknown_proc.stderr
     assert unknown_proc.stdout == ""
 
 
@@ -943,7 +944,7 @@ def test_native_run_persists_provider_and_leaves_sessions_alone(
     craze_bin: Path, tmp_path: Path, fixture_server: SSEFixture
 ) -> None:
     """Plan 028 §3.16/D-65: native is listed, so `craze prompt --provider
-    native` persists it as the default the same way cursor or grok would,
+    native` persists it as the default the same way grok would,
     leaving every other config key alone. `craze prompt` still writes no
     session index, listed or not (§2.5)."""
     fixture_server.set_ok(text_parts=["ok"])
@@ -1248,7 +1249,7 @@ def test_native_question_is_auto_answered_and_reaches_the_model(
     q = questions[0]
     assert q["id"] == "ask-1" and q["title"] == "pick one", q
     # Answered by craze itself, with the first option, and said so in the
-    # opening -- which is exactly what cursor's headless questions print.
+    # opening -- which is exactly what grok's headless questions print.
     assert q["auto"] is True and q["answers"] == {"q1": ["o1"]}, q
 
     todos = [e for e in events if e["type"] == "todos"]
@@ -1285,7 +1286,7 @@ def test_native_plan_mode_ends_the_turn_and_leaves_the_workspace_alone(
     modes), so this is the whole of plan mode from outside: the reminder in the
     first request names the plan file, the model writes to it -- the one
     edit-kind call the gate allows there -- and calls exit_plan_mode; `craze
-    prompt` accepts the plan itself, as it does for cursor, and the turn ENDS
+    prompt` accepts the plan itself, as it does for grok, and the turn ENDS
     there, which is what makes a headless --plan mean plan-only (D-51).
 
     The plan file's path is read out of the request rather than guessed: it is
@@ -1326,7 +1327,7 @@ def test_native_plan_mode_ends_the_turn_and_leaves_the_workspace_alone(
     assert plan_file.is_relative_to(craze_home), (plan_file, craze_home)
     assert plan_file.read_text(encoding="utf-8") == PLAN_TEXT
 
-    # The plan opening, answered by craze's own policy exactly as cursor's is.
+    # The plan opening, answered by craze's own policy exactly as grok's is.
     plans = [e for e in events if e["type"] == "plan"]
     assert len(plans) == 1, plans
     assert plans[0]["id"] == "plan-1", plans[0]
@@ -2134,7 +2135,7 @@ def test_native_agent_plan_and_ask_children(
 # A native session is resumable from plan 028 §3.5 on: its first prompt writes
 # a sessions.jsonl row, and its transcript is the one store the harness
 # reopens on `-c`/`-r`. These drive the real TUI over a pty (test_tui.PTYCraze,
-# the class every cursor/grok resume test in test_tui.py already uses), the
+# the class every grok resume test in test_tui.py already uses), the
 # loopback SSE fixture answering it exactly as the headless tests above do.
 
 
@@ -2314,7 +2315,7 @@ def test_native_resume_picker_loads_the_row(
 ) -> None:
     """A12(2): `-r` offers the native row (resumeRows keeps it: native is
     resumable even while it is still hidden, plan 028 §3.5) and Enter restores
-    it, the same as it does for cursor and grok.
+    it, the same as it does for grok.
     """
     craze_home = tmp_path / "craze-home"
     write_native_config(craze_home / "native", fixture_server.base_url)

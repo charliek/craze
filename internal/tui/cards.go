@@ -24,9 +24,10 @@ const (
 	cardPlan
 )
 
-// Permission option kinds, spelled as cursor sends them. A pick is by kind and
-// always carries the request's own optionId; craze never invents one. The
-// strings live here because internal/tui does not import internal/acp.
+// Permission option kinds, spelled as ACP's PermissionOptionKind has them. A
+// pick is by kind and always carries the request's own optionId; craze never
+// invents one. The strings live here because internal/tui does not import
+// internal/acp.
 const (
 	kindAllowOnce   = "allow_once"
 	kindAllowAlways = "allow_always"
@@ -174,10 +175,10 @@ func (m *Model) placeCard(c card) {
 // (restore.go).
 func (m *Model) makeWayForCard() {
 	// A card is a question the user has to answer first, so the offer stands
-	// down while it is up — but it is not retired. cursor answers a plan-mode
-	// turn with a cursor/create_plan card *and* assistant text, so the card
-	// always arrives before the ending that arms the offer; killing the offer
-	// here meant it could never appear in a real plan-mode session at all.
+	// down while it is up — but it is not retired. An agent may answer a
+	// plan-mode turn with a plan card *and* assistant text, so the card
+	// arrives before the ending that arms the offer; killing the offer here
+	// would mean it could never appear in such a session at all.
 	// planOffering hides it while a card is open instead. The slash menu needs
 	// nothing here at all: slashMenuOpen gates on composerCovered(), so the
 	// menu is suspended rather than closed and the draft it was completing is
@@ -634,7 +635,7 @@ func (m Model) skipQuestion() (tea.Model, tea.Cmd) {
 }
 
 // handlePlanKey is accept, reject, or Esc. Esc cancels the turn, which is how
-// the plan request reaches cursor as `cancelled`: the session answers every
+// the plan request reaches the agent as `cancelled`: the session answers every
 // request it is still holding.
 func (m Model) handlePlanKey(_ card, msg keyInput) (tea.Model, tea.Cmd) {
 	if shortcut(msg) == "esc" {
@@ -763,9 +764,10 @@ func (m Model) questionCardBody(c card) string {
 		// narrow card's width and the label — the thing a number picks — would
 		// be the one clamped; under it, the description is the part that
 		// clamps, and an option that has none draws exactly the row it always
-		// did. Claude Code's AskUserQuestion is the one source of these
-		// (native's ask_user_question); an ACP question carries none, so no
-		// cursor or grok frame moves.
+		// did. Claude's AskUserQuestion form, native's ask_user_question and
+		// codex's questions are the sources of these; a grok question carries
+		// none and agy's forms send none, so no grok or antigravity frame
+		// moves.
 		if desc := sanitizeLine(o.Description); desc != "" {
 			rows = append(rows, renderSegs(inner, seg{strings.Repeat(" ", lipgloss.Width(prefix)) + desc, styleFG(m.theme.Dim)}))
 		}

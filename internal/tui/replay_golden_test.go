@@ -72,11 +72,39 @@ func TestFrameGoldenRename(t *testing.T) {
 		[]string{"❯ /rename"})
 }
 
-// TestFrameGoldenLoadLongReplayDoesNotDeadlock is the regression for §2.2(a),
+// longReplayStall and longReplayCap bound the long replay's waits: a wait
+// fails once nothing has folded for longReplayStall, and none takes longer than
+// longReplayCap (TestGrokFrameLoadLongReplayDoesNotDeadlock).
+const (
+	longReplayStall = 30 * time.Second
+	longReplayCap   = 10 * time.Minute
+)
+
+// TestGrokFrameLoadReplaysTheWholeTranscript is the load path over grok's
+// replay (grok-load, plan 060 C2): every notification tagged _meta.isReplay, a
+// thought, the tool arriving completed, and the answer. No golden — the point
+// is the content: the thought row, the completed tool row and one user block.
+func TestGrokFrameLoadReplaysTheWholeTranscript(t *testing.T) {
+	got := runLoadFrame(t, "grok-load", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{Timeout: 20 * time.Second})
+	for _, want := range []string{
+		"List the files in the current working directory in one line.",
+		// The thought row and the tool row completed (✓).
+		"+ Thought", "✓ tool  List Directory", "the workspace holds main.py and README.md",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("restored frame is missing %q:\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "List the files in the"); n != 1 {
+		t.Fatalf("the replayed prompt drew %d blocks:\n%s", n, got)
+	}
+}
+
+// TestGrokFrameLoadLongReplayDoesNotDeadlock is the regression for §2.2(a),
 // and it can only be a frame test: an Update-driven test hands the model one
 // event at a time and never fills a channel, which is the whole failure.
 //
-// `load-long` replays 600 message chunks before it answers session/load. With
+// `grok-load-long` replays 600 message chunks before it answers session/load. With
 // the event reader armed by startedMsg — where it was before §3.5 — the
 // session's 256-slot channel fills, emitCtx blocks the ACP read loop, the load
 // result is never read, Start never returns and even <start> times out. With it
@@ -103,71 +131,9 @@ func TestFrameGoldenRename(t *testing.T) {
 // takes a minute or more would not: the session's start is pinned ahead of the
 // clock, which reads 0m however long the run takes (formatCoarse), on either
 // transport.
-func TestFrameGoldenLoadLongReplayDoesNotDeadlock(t *testing.T) {
-	t.Cleanup(acp.SetLoadSessionTimeout(longReplayCap))
-	got := runLoadFrame(t, "load-long", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{
-		Timeout:      longReplayCap,
-		stall:        longReplayStall,
-		sessionStart: time.Now().Add(24 * time.Hour),
-	})
-	assertFrameGolden(t, "load-long-100x30", 100, 30, got,
-		[]string{"line 600", "restored"},
-		[]string{"restoring", "starting"})
-}
-
-// longReplayStall and longReplayCap bound the long replay's waits: a wait
-// fails once nothing has folded for longReplayStall, and none takes longer than
-// longReplayCap (TestFrameGoldenLoadLongReplayDoesNotDeadlock).
-const (
-	longReplayStall = 30 * time.Second
-	longReplayCap   = 10 * time.Minute
-)
-
-// TestFrameLoadReplaysTheWholeTranscript is the same path on cursor's own
-// replay shape: a two-chunk user prompt the session coalesces into one block, a
-// thought, a tool call completed by a second update, and the answer. No golden —
-// the point is the content, and the frame is one more place for it to drift.
-func TestFrameLoadReplaysTheWholeTranscript(t *testing.T) {
-	got := runLoadFrame(t, "load", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{Timeout: 20 * time.Second})
-	for _, want := range []string{
-		"List the files in the current working directory in one line.",
-		"+ Thought", "✓ read  List Directory", "the workspace holds main.py and README.md",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("restored frame is missing %q:\n%s", want, got)
-		}
-	}
-	// One user block, not one per wire chunk.
-	if n := strings.Count(got, "List the files in the"); n != 1 {
-		t.Fatalf("the replayed prompt drew %d blocks:\n%s", n, got)
-	}
-}
-
-// TestGrokFrameLoadReplaysTheWholeTranscript is
-// TestFrameLoadReplaysTheWholeTranscript over grok's replay (grok-load, plan
-// 060 C2): every notification tagged _meta.isReplay, the tool arriving
-// completed. The same content — the thought row, the completed tool row —
-// and one user block.
-func TestGrokFrameLoadReplaysTheWholeTranscript(t *testing.T) {
-	got := runLoadFrame(t, "grok-load", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{Timeout: 20 * time.Second})
-	for _, want := range []string{
-		"List the files in the current working directory in one line.",
-		// The thought row and the tool row completed (✓), as the
-		// original requires of cursor's.
-		"+ Thought", "✓ tool  List Directory", "the workspace holds main.py and README.md",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("restored frame is missing %q:\n%s", want, got)
-		}
-	}
-	if n := strings.Count(got, "List the files in the"); n != 1 {
-		t.Fatalf("the replayed prompt drew %d blocks:\n%s", n, got)
-	}
-}
-
-// TestGrokFrameLoadLongReplayDoesNotDeadlock is the long replay's shared half
-// over grok (grok-load-long, plan 060 C2), asserted by content rather than by
-// golden: all 600 tagged chunks folded and the session restored.
+//
+// It is asserted by content rather than by golden (plan 060 C2): all 600
+// tagged chunks folded and the session restored.
 func TestGrokFrameLoadLongReplayDoesNotDeadlock(t *testing.T) {
 	t.Cleanup(acp.SetLoadSessionTimeout(longReplayCap))
 	got := runLoadFrame(t, "grok-load-long", 100, 30, "<wait:text:restored><wait:idle>", FrameOpts{
@@ -195,12 +161,9 @@ func runLoadFrame(t *testing.T, script string, cols, rows int, keys string, opts
 	t.Helper()
 	bin := buildFakeAgent(t)
 	isolateSkillsHome(t)
-	prov := agent.CursorProvider()
-	if strings.HasPrefix(script, "grok-") {
-		t.Setenv("XAI_API_KEY", "")
-		t.Setenv("GROK_CODE_XAI_API_KEY", "")
-		prov = agent.GrokProvider()
-	}
+	prov := agent.GrokProvider()
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	plain, _, err := runFrameModes(t, func() Config {
 		ws := frameWorkspace(t)
 		return Config{

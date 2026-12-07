@@ -45,7 +45,7 @@ func TestFrameContinueLoadsASeededRow(t *testing.T) {
 	frameHome(t)
 	got := runFrame(t, "frame", "--cols", "100", "--rows", "30",
 		"--agent-bin", fakeAgentPath(t), "--fake-script", "load",
-		"--seed-session", "cursor:sess-load-1:fix: the flaky pty test",
+		"--seed-session", "grok:sess-load-1:fix: the flaky pty test",
 		"--continue", "--keys", "<wait:text:restored><wait:idle>", "--timeout", "20s")
 	for _, want := range []string{
 		"List the files in the current working directory in one line.",
@@ -82,7 +82,7 @@ func TestFrameSeedingStaysInsideTheIsolatedHome(t *testing.T) {
 			}
 			runFrame(t, "frame", "--cols", "100", "--rows", "30",
 				"--agent-bin", fakeAgentPath(t), "--fake-script", "load",
-				"--seed-session", "cursor:sess-load-1:seeded session",
+				"--seed-session", "grok:sess-load-1:seeded session",
 				"--continue", "--keys", "<wait:text:restored>", "--timeout", "20s")
 
 			index := filepath.Join(outer, ".craze", "sessions.jsonl")
@@ -113,8 +113,8 @@ func TestFrameResumePicksARowAndLoadsIt(t *testing.T) {
 	frameHome(t)
 	got := runFrame(t, "frame", "--cols", "100", "--rows", "30",
 		"--agent-bin", fakeAgentPath(t), "--fake-script", "load",
-		"--seed-session", "cursor:sess-old:an older session",
-		"--seed-session", "cursor:sess-load-1:the newest session",
+		"--seed-session", "grok:sess-old:an older session",
+		"--seed-session", "grok:sess-load-1:the newest session",
 		"--resume", "--keys", "<down><enter><wait:text:restored><wait:idle>", "--timeout", "20s")
 	for _, want := range []string{"the workspace holds main.py and README.md", "restored", "an older session ─"} {
 		if !strings.Contains(got, want) {

@@ -52,10 +52,10 @@ func noTitles(t *testing.T) func() map[string]string {
 // when nothing runs anywhere. An entry not yet ready is named by its host id.
 func TestAttachResolvesTheSessionInThisDirectory(t *testing.T) {
 	here, there := t.TempDir(), t.TempDir()
-	mine := rundir.Entry{CrazeSessionID: "craze-here", HostID: "aaaaaaaaaaaa", Provider: "cursor", Workspace: here}
+	mine := rundir.Entry{CrazeSessionID: "craze-here", HostID: "aaaaaaaaaaaa", Provider: "grok", Workspace: here}
 	also := rundir.Entry{HostID: "bbbbbbbbbbbb", Provider: "grok", Workspace: here + "/"}
 	away := rundir.Entry{CrazeSessionID: "craze-there", HostID: "cccccccccccc", Provider: "grok", Workspace: there}
-	nowhere := rundir.Entry{HostID: "dddddddddddd", Provider: "cursor"}
+	nowhere := rundir.Entry{HostID: "dddddddddddd", Provider: "grok"}
 	titles := func() map[string]string {
 		return map[string]string{"craze-here": "fix the parser", "craze-there": "port the docs"}
 	}
@@ -89,7 +89,7 @@ func TestAttachResolvesTheSessionInThisDirectory(t *testing.T) {
 func TestAttachResolvesBySessionID(t *testing.T) {
 	here := t.TempDir()
 	target := rundir.Entry{CrazeSessionID: "craze-1", ProviderSessionID: "prov-1", HostID: "aaaaaaaaaaaa",
-		Provider: "cursor", Workspace: "/somewhere/else"}
+		Provider: "grok", Workspace: "/somewhere/else"}
 	other := rundir.Entry{CrazeSessionID: "craze-2", ProviderSessionID: "prov-2", HostID: "bbbbbbbbbbbb",
 		Provider: "grok", Workspace: here}
 	entries := []rundir.Entry{other, target}
@@ -148,9 +148,9 @@ func TestTheNoSessionWordingTitlesFromTheIndex(t *testing.T) {
 	here := t.TempDir()
 	seedRow(t, sessions.Row{SessionID: "s-1", Provider: "grok", CWD: "/elsewhere", CrazeID: "craze-titled",
 		Title: "an older title", TitleKind: sessions.TitleKindUser}, time.Hour)
-	seedRow(t, sessions.Row{SessionID: "s-2", Provider: "cursor", CWD: "/elsewhere", CrazeID: "craze-titled",
+	seedRow(t, sessions.Row{SessionID: "s-2", Provider: "grok", CWD: "/elsewhere", CrazeID: "craze-titled",
 		Title: "fix the parser", TitleKind: sessions.TitleKindUser}, time.Minute)
-	seedRow(t, sessions.Row{SessionID: "s-3", Provider: "cursor", CWD: "/elsewhere", CrazeID: "craze-untitled",
+	seedRow(t, sessions.Row{SessionID: "s-3", Provider: "grok", CWD: "/elsewhere", CrazeID: "craze-untitled",
 		TitleKind: sessions.TitleKindNone}, time.Minute)
 	entries := []rundir.Entry{
 		{CrazeSessionID: "craze-titled", HostID: "aaaaaaaaaaaa", Workspace: "/elsewhere"},
@@ -349,7 +349,7 @@ func TestAttachDialsTheEntry(t *testing.T) {
 	}
 	crazeID := eng.State().CrazeSessionID
 	entry := waitEntry(t, entryPath(env, hostID), func(e rundir.Entry) bool { return e.Ready })
-	entry.Provider = "cursor" // what the fallback reads, told apart from the host's grok
+	entry.Provider = "claude" // what the fallback reads, told apart from the host's grok
 	cfg, err := attachConfig(attachTarget{entry: entry, sessionID: entry.CrazeSessionID},
 		attachView{theme: "dracula", noMouse: true, noBackground: true})
 	if err != nil {
@@ -363,7 +363,7 @@ func TestAttachDialsTheEntry(t *testing.T) {
 		cfg.PersistProvider || cfg.ClaimSession != nil {
 		t.Fatalf("the attach TUI was handed something of a host's: %+v", cfg)
 	}
-	if info := cfg.Backend.Info(); info.Provider != "cursor" || info.Workspace != entry.Workspace || info.CrazeSessionID != crazeID {
+	if info := cfg.Backend.Info(); info.Provider != "claude" || info.Workspace != entry.Workspace || info.CrazeSessionID != crazeID {
 		t.Fatalf("Info before the attach: %+v", info)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

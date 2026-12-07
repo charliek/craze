@@ -26,6 +26,7 @@ import (
 	"github.com/charliek/craze/internal/hostspawn"
 	"github.com/charliek/craze/internal/protocol"
 	"github.com/charliek/craze/internal/remote"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/roster"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/version"
@@ -46,6 +47,9 @@ import (
 // provider known, the configured default read) only for a create that will
 // spawn. The provider is the configured default when absent
 // (Creates.DefaultProvider, read at this create), and none is bad_request.
+// A retired default (plan 060 A2) is its successor, which the host is left to
+// resolve from the same config file (createReq.hostDefault), so the session
+// never saves it as the default and the file is never rewritten.
 // The permission mode is a plain launch's: bypass, `--force`'s default —
 // config.toml has no permission setting. Never an agent binary (SD-16): the
 // host finds its own — CRAZE_AGENT_BIN is not in its environment (ChildEnv),
@@ -283,6 +287,10 @@ type creator struct {
 	mu    sync.Mutex
 	calls map[string]*createCall
 
+	// retiredOnce is the retired default provider's log line: said once per
+	// hub start, at the first create that resolves it (check).
+	retiredOnce sync.Once
+
 	// launches counts the creates whose launch is reserved (launch) and that
 	// are not yet done with its host — the start still running, or the host
 	// still to be ended, settled or handed on by its create — each Added
@@ -391,10 +399,21 @@ func (c *conn) create(req *request) bool {
 // createReq is one create's params, normalized: the cwd cleaned, the
 // permission mode settled (bypass when absent), the provider as the client
 // sent it ("" for none) beside the one it resolves to, and their hash.
+//
+// hostDefault says the host resolves that provider itself, given none on its
+// command line: a create that named none, on a configured default that is a
+// retired id, whose successor provider is (check; plan 060 A2). Named on the
+// host's command line, the successor would be a choice, which a new session
+// saves as the next plain craze's default — rewriting config.toml from the
+// retired id. Left to the host, it reads the same config file (CRAZE_PROVIDER
+// is not in its environment: ChildEnv) and resolves the retired id to the same
+// successor, as the fallback it is, which is never saved. A file edited
+// between this check and the host's start is read as it is then.
 type createReq struct {
-	p        protocol.CreateParams
-	provider string
-	hash     string
+	p           protocol.CreateParams
+	provider    string
+	hostDefault bool
+	hash        string
 }
 
 // createMembers is every member session.create's params may carry; and
@@ -534,10 +553,25 @@ func (cr *creator) check(p *createReq) *protocol.Error {
 		if provider == "" {
 			return badParams("params.provider is required: this hub has no default provider (config.toml's provider)")
 		}
-		if !cr.o.KnownProvider(provider) {
+		if r, ok := retired.Lookup(provider); ok && cr.o.KnownProvider(r.Successor) {
+			// A retired default resolves to its successor (plan 060 A2),
+			// said once in the hub's log per start, the config file left as
+			// it is: the host resolves it too (hostDefault), and saves
+			// nothing.
+			cr.retiredOnce.Do(func() {
+				cr.h.logf("craze: %s", retired.Warning(provider, "config.toml"))
+			})
+			provider = r.Successor
+			p.hostDefault = true
+		} else if !cr.o.KnownProvider(provider) {
 			return badParams("the default provider %q (config.toml's provider) is not one this craze can start", provider)
 		}
 	} else if !cr.o.KnownProvider(provider) {
+		// A retired id is refused like any other, with its note after (plan
+		// 060 A2): a create that names one asked for it on purpose.
+		if note := retired.Note(provider); note != "" {
+			return badParams("params.provider %q is not a provider this craze can start; %s", provider, note)
+		}
 		return badParams("params.provider %q is not a provider this craze can start", provider)
 	}
 	p.provider = provider
@@ -792,7 +826,13 @@ func (h *hub) create(ctx context.Context, p createReq) createAnswer {
 	// Title: the normalized one parse settled (plan 043 D8), which the host
 	// normalizes again to the same title (engine.NormalizeTitle is
 	// idempotent) and seeds before its engine is published.
-	spec := hostspawn.Spec{HostID: hostID, Log: logPath, Workspace: q.Cwd, Provider: p.provider, Model: q.Model,
+	// Provider: none for a retired default, which the host resolves from the
+	// same config file as the fallback it is (createReq.hostDefault).
+	provider := p.provider
+	if p.hostDefault {
+		provider = ""
+	}
+	spec := hostspawn.Spec{HostID: hostID, Log: logPath, Workspace: q.Cwd, Provider: provider, Model: q.Model,
 		Effort: q.Effort, Fast: q.Fast, NoForce: q.PermissionMode == protocol.PermissionPrompt, NoHostStatus: true,
 		HubPID: h.pid, Title: q.Title}
 	if q.RequestID != "" {

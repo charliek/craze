@@ -35,10 +35,10 @@ flags (not `--continue`); see [craze prompt](#craze-prompt).
 | `--workspace` | Existing workspace directory (default: current directory) |
 | `--model` | Model to start on: an ACP model id, or on `native` a model alias. Native resolves it against every model it knows — shipped or yours, connected or not, [deprecated](configuration.md#deprecated-models) or not — and a model whose provider has no key refuses to start, saying how to give it one. An alias may also be written `<provider id>/<alias>`, the provider id being the one `craze auth login` takes (`zai-coding-plan/glm-5.3` is `glm-5.3`), when the name alone matches no model. An alias craze has [retired](configuration.md#retired-models) is refused (kind `config`) with its replacement first (`native: <alias> was retired; use <replacement>`, and nothing after it); a stored session whose recorded `--model` was retired since is refused the same way when it reloads, and is never moved to the replacement: start a new session. It applies to this start only, and is never remembered as a default; a new native session takes the effort last picked for that model in a session's `/model`, when the model still offers it ([Model memory](configuration.md#model-memory-recentjson)) |
 | `--effort` | Effort to start at, where the model offers an effort setting: a level's id (`high`), the id in any case (`HIGH`), or its name (`extra high`) — tried in that order, and a step counts only when it matches exactly one level. Set after `--model`, so against that model's levels, and before the session takes any prompt. A value that matches no level, or more than one, or a model with no effort setting, leaves the model's own effort, with one line in the session's diagnostics (below). Applies to this start only — a `--continue` or `--resume` load included — and is never remembered. `craze new --wait` on `native` (with `--model`) and on `codex` is strict instead: a level the model does not list is refused with kind `config` ([model checks](#model-checks)) |
-| `--fast`, `--no-fast` | Start with the model's fast setting on, or off, where the model offers one (cursor's per-model `fast`, and on grok the unified build's per-model `fast`, which only fast-capable models advertise: composer-2.5, gpt-6.2-sol, claude-opus-5-5 and others). Neither leaves it as the model has it. With `--model`, it is matched against the model `--model` moves to, so `--provider grok --model gpt-6.2-sol --fast` starts with fast on even when grok's own default model has no fast setting. Set as `--effort` is; a model without one is a line in the session's diagnostics (below). No native model has one: `craze new --wait` on the native provider [refuses `--fast`](#model-checks). On `claude` `--fast` is refused, exit 2 (`--fast cannot be used with provider claude: fast mode bills extra usage on a Claude plan`), by every command that takes it; `--no-fast` is accepted |
+| `--fast`, `--no-fast` | Start with the model's fast setting on, or off, where the model offers one (on grok the unified build's per-model `fast`, which only fast-capable models advertise: composer-2.5, gpt-6.2-sol, claude-opus-5-5 and others). Neither leaves it as the model has it. With `--model`, it is matched against the model `--model` moves to, so `--provider grok --model gpt-6.2-sol --fast` starts with fast on even when grok's own default model has no fast setting. Set as `--effort` is; a model without one is a line in the session's diagnostics (below). No native model has one: `craze new --wait` on the native provider [refuses `--fast`](#model-checks). On `claude` `--fast` is refused, exit 2 (`--fast cannot be used with provider claude: fast mode bills extra usage on a Claude plan`), by every command that takes it; `--no-fast` is accepted |
 | `--agent-bin` | Path to the agent binary for this launch's own provider (or `CRAZE_AGENT_BIN`); a session of another provider uses its own. See [Agent binaries](configuration.md#agent-binaries) |
-| `--provider` | Provider: `cursor`, `grok`, `claude`, `antigravity` (ACP agents; claude is Claude Code on your Claude plan, [Claude sessions](#claude-sessions); antigravity is Google's `agy` on your Antigravity plan, [Antigravity sessions](#antigravity-sessions)), `codex` (OpenAI's `codex app-server`, [Codex sessions](#codex-sessions)), or `native` (runs inside craze). Empty is unset. Unknown id exits 2 |
-| `--force` | Run without interactive permission prompts (yolo): Cursor's `--force`, Grok's `--always-approve`, Antigravity's `agy acp --dangerously-skip-permissions` (without it, `agy acp`), and Codex's `approvalPolicy: "never"` (without it, `on-request` in `agent` mode). Default: on |
+| `--provider` | Provider: `grok` (the default; its unified build also runs Cursor's models), `claude`, `antigravity` (ACP agents; claude is Claude Code on your Claude plan, [Claude sessions](#claude-sessions); antigravity is Google's `agy` on your Antigravity plan, [Antigravity sessions](#antigravity-sessions)), `codex` (OpenAI's `codex app-server`, [Codex sessions](#codex-sessions)), or `native` (runs inside craze). Empty is unset. Unknown id exits 2; the retired `cursor` too, with what to run instead ([below](#the-retired-cursor-provider)) |
+| `--force` | Run without interactive permission prompts (yolo): Grok's `--always-approve`, Antigravity's `agy acp --dangerously-skip-permissions` (without it, `agy acp`), and Codex's `approvalPolicy: "never"` (without it, `on-request` in `agent` mode). Default: on |
 | `--no-force` | Disable yolo and handle permission requests |
 | `--no-mouse` | Disable mouse reporting (wheel scroll and clicks) |
 | `--no-background` | Keep the terminal's own background and text colours instead of the theme's. Same as `background = false` |
@@ -46,7 +46,6 @@ flags (not `--continue`); see [craze prompt](#craze-prompt).
 | `--theme` | TUI theme preset. See [Configuration](configuration.md) |
 | `--ask` | Set session mode to ask after session start (on `codex`, runs in Codex's OS-enforced read-only sandbox with `approvalPolicy: "never"`). `claude` and `antigravity` have no ask mode: the start fails, `mode ask is not advertised` (on antigravity before the agent is spawned) |
 | `--plan` | Set session mode to plan after session start (on `claude`, in `session/new` itself; on `codex`, uses Codex's `plan` collaboration mode with Codex's OS-enforced read-only sandbox) |
-| `--plugin-dir` | Extra plugin directory whose commands and skills craze expands (repeatable). Relative to the workspace; a missing directory is a diagnostic (see below), not an error; ignored (with a diagnostic) on every provider but cursor — grok, claude, antigravity and codex load their own plugins/skills, and native reads Claude Code's enabled ones |
 | `--continue`, `-c` | Load the newest session in this workspace instead of starting a new one, skipping sub-agent sessions. No matching session exits 1 |
 | `--version`, `-v` | Print the craze version and exit, as `craze version` does. Answered before any argument is checked |
 | `--resume`, `-r` | Open a picker of the last 10 sessions in this workspace. Empty index exits 1 the same way; `Esc` in the picker exits 0 |
@@ -69,12 +68,27 @@ matched) or `ambiguous` (more than one did); its `none` is that reason, never
 the effort level `none`, which `--effort none` asks for like any other level
 on a model that lists it (grok's GPT models do).
 
-The session's diagnostics (those lines, and a `--plugin-dir` one) go to the
+The session's diagnostics (those lines) go to the
 [host's log](configuration.md#host-logs) for the ordinary, detached `craze`, and
 to stderr in process (`detach = false`) or for a `craze serve` run by hand.
 
+`--plugin-dir` is **deprecated**, and hidden from `--help`: `craze`, `craze
+prompt` and `craze serve` still accept it (repeatable, as before), so a script
+that passes it keeps running, but its value is ignored and craze writes one
+line to stderr — never stdout, so `--json` output is unchanged:
+
+```text
+craze: --plugin-dir is deprecated and ignored (no provider reads it)
+```
+
+It added directories to the plugin commands and skills craze expanded for
+the retired cursor provider. Native's own expansion reads Claude Code's
+enabled plugins and never read it, and grok, claude, antigravity and codex
+load their own. A launch no longer hands it to the session host it spawns. It
+will be removed.
+
 `--provider` on the TUI skips the startup picker. Without it, `$CRAZE_PROVIDER`
-then `provider` in the config file then `cursor` is the default, and the picker
+then `provider` in the config file then `grok` is the default, and the picker
 lets you change it before Start. The picker holds its choice to the same flags
 `--provider` is held to: picking `native` with `--agent-bin` or
 `CRAZE_AGENT_BIN` set shows the message `--provider native` would exit 2
@@ -83,7 +97,7 @@ with, as an error row, and starts nothing (see [TUI reference](tui.md)).
 provider picked there runs the binary `[agents]` names for it, or the one on
 `PATH` ([Agent binaries](configuration.md#agent-binaries)).
 `craze prompt` has no picker; it uses the same precedence. `craze frame`
-ignores env and config and defaults to cursor unless `--provider` is passed.
+ignores env and config and defaults to grok unless `--provider` is passed.
 
 ```bash
 ./bin/craze
@@ -95,6 +109,80 @@ ignores env and config and defaults to cursor unless `--provider` is passed.
 ./bin/craze --resume
 ./bin/craze --provider grok --continue
 ```
+
+### The retired `cursor` provider
+
+`cursor` was a provider id until Cursor's CLI became the unified grok build;
+Cursor's models now run on grok ([The cursor provider is
+gone](../getting-started/upgrading.md#the-cursor-provider-is-gone)). Every
+command explains it rather than calling it merely unknown:
+
+- **Named** — `--provider` naming `cursor` on `craze`, `craze prompt`, `craze
+  new` (with or without `--wait`) or `craze serve` — it is refused, exit 2
+  (`craze` says so whatever its stdout is, before its non-tty refusal; `craze
+  new --json`, with or without `--wait`, also prints it as one JSON object on
+  stdout, kind `config`):
+
+    ```text
+    craze: unknown provider "cursor" (want grok, claude, antigravity, codex, or native); Cursor's models now run on grok: --provider grok --model composer-2.5
+    ```
+
+- **As the default** it resolves to grok, with a warning that names where it
+  came from — `craze: provider "cursor" (config.toml) is retired — Cursor's
+  models now run on grok; using grok. Set provider = "grok" or pick one with
+  /provider.` — and the source decides which commands take it:
+    - `$CRAZE_PROVIDER=cursor` is read by the commands that resolve a launch
+      provider — the TUI, `craze prompt`, `craze serve` and [`craze
+      providers`](#craze-providers) (not `--hub`, which asks the hub) — which
+      print the line with `(CRAZE_PROVIDER)` in it: `craze prompt` and `craze
+      providers` on stderr, `craze serve` with its diagnostics (stderr, or its
+      `--log`), and the TUI on stderr once it exits, with craze's other
+      diagnostics (its picker preselects grok meanwhile). The hub-backed
+      creates — `craze new`, `craze new --wait` and the hub — never read the
+      variable.
+    - `provider = "cursor"` in `config.toml` is read by those four (when
+      `$CRAZE_PROVIDER` is unset), which print the line the same way, and by
+      `craze new`, `craze new --wait` and the hub's `session.create`. `craze
+      new`, with or without `--wait`, prints the line once on stderr when it
+      starts a session with no `--provider` (its stdout, `--json`'s included,
+      is unchanged);
+      the hub that starts a plain `craze new`'s session writes it to its log,
+      once per start, and reports grok as its default.
+
+    Nothing is saved and `config.toml` is never rewritten ([Provider
+    precedence](configuration.md#provider-precedence)) — nor by a new session
+    the TUI's session list starts on that grok without a `/provider` choice,
+    whose host resolves the same default itself.
+
+- **A saved cursor session** is left out of `--continue`, `--resume`, the
+  session list and [`craze ps --saved`](#saved-sessions) — which leaves out
+  the cursor rows a hub from before the upgrade lists, too. Named by its whole
+  id — [`craze new --load`](#craze-new-load), `craze serve --load <craze id>`
+  or `--load cursor:<id>`, [`craze send <craze id>`](#craze-send) — it is
+  refused, exit 1: `that session's provider "cursor" is not one this craze
+  can resume; Cursor's models now run on grok: --provider grok --model
+  composer-2.5`. `craze wait` on one that has ended says `the session has
+  ended`, with no `craze send … reloads it` hint. grok cannot
+  load it, so it is never moved there; the row stays in the index.
+
+- **A session a host from before the upgrade still runs on cursor** is listed
+  and opens, but the session list starts no new session of its provider:
+  with no `/provider` choice, a new session there is refused on the hint
+  line, `a new session cannot run provider "cursor"; Cursor's models now run
+  on grok: --provider grok --model composer-2.5`. Choose one with
+  `/provider`.
+
+- **In routing** — a route's `provider` in `config.toml`, which [`craze
+  resolve`](#craze-resolve) and [`craze review`](#craze-review) both read —
+  it is a configuration error, exit 2, naming the route with the same note:
+  `craze: target "sol" route provider "cursor" is retired; Cursor's models
+  now run on grok: --provider grok --model composer-2.5`. `--caller` naming
+  `cursor`, on `craze resolve` or `craze review`, is a usage error, exit 2,
+  with the note too: `craze: caller provider "cursor" is retired; …`. `craze
+  review --provider` naming `cursor` is a usage error, exit 2, as any
+  provider it does not know is, naming it: `craze review: unknown provider
+  "cursor" (want grok, claude, antigravity, codex, or native); Cursor's
+  models now run on grok: --provider grok --model composer-2.5`.
 
 ### `--continue` and `--resume`
 
@@ -248,8 +336,8 @@ misbehaved. Three things still refuse instead: the session already
 
 ### Native sessions
 
-Native sessions are indexed and resumable on the same terms as cursor's and
-grok's: `--continue` and `--resume` find and load a native row the same way,
+Native sessions are indexed and resumable on the same terms as grok's:
+`--continue` and `--resume` find and load a native row the same way,
 and `--plan`/`--ask` set the resumed session's mode explicitly, overriding
 whatever mode the transcript's own last `mode_change` recorded (see
 [Resuming a session](tui.md#resuming-a-session)).
@@ -484,12 +572,13 @@ it is the same host in the foreground, logging to stderr; SIGHUP is ignored.
 
 It takes the session flags the TUI takes — `--workspace`, `--model`,
 `--effort`, `--fast`/`--no-fast`, `--agent-bin`, `--provider`,
-`--force`/`--no-force`, `--ask`/`--plan`, `--plugin-dir`, `--continue`/`-c` —
-with the same refusals in the same words, and:
+`--force`/`--no-force`, `--ask`/`--plan`, `--continue`/`-c` —
+with the same refusals in the same words (the retired `cursor` included), and the
+deprecated, ignored `--plugin-dir` with the same stderr line ([Flags](#flags)), and:
 
 | Flag | Description |
 |------|-------------|
-| `--load` | Load a session by id instead of starting one: a craze session id, or `<provider>:<session id>` for an index row that has no craze id yet. It runs in the row's own workspace: an explicit `--workspace` naming another directory is exit 2, a row whose directory is gone is exit 1, and no such row is exit 1. `--provider` filters as it does for `-c` |
+| `--load` | Load a session by id instead of starting one: a craze session id, or `<provider>:<session id>` for an index row that has no craze id yet. It runs in the row's own workspace: an explicit `--workspace` naming another directory is exit 2, a row whose directory is gone is exit 1, and no such row is exit 1. A row of the retired cursor provider, named by its craze id or as `cursor:<id>`, is exit 1 too: `craze serve: --load "<id>": that session's provider "cursor" is not one this craze can resume; Cursor's models now run on grok: --provider grok --model composer-2.5`. `--provider` filters as it does for `-c` |
 | `--log` | Write the host's diagnostics, its crash output and the agent's stderr to this file, rotated once at 4 MiB (default: stderr) |
 | `--web-search`, `--no-web-search` | A new session's [web search](#web-search-flags): offer a native session the web tools, or offer none, whatever the home says. The TUI does not take them. Both together exit 2; either with `--load` or `--continue` exit 2 (a loaded session keeps the choice it was created with). `--web-search` that cannot be honoured is exit 1, kind `config`, before anything is claimed. The choice is recorded on the session's row, attended or not |
 
@@ -526,15 +615,18 @@ echo "hello" | ./bin/craze prompt --json
 | `--fast`, `--no-fast` | Start with the model's fast setting on, or off, where the model offers one; neither leaves it as the model has it. Both together exit 2 |
 | `--web-search`, `--no-web-search` | Offer this run's native session the web tools, or offer none, whatever the home says ([web search](#web-search-flags)). Both together exit 2. `--web-search` that cannot be honoured (an explicit off in `config.toml`, a provider other than native) is exit 1 before any provider is called: the message on stderr and, with `--json`, the `error` event; `--no-web-search` is never refused |
 | `--agent-bin` | Path to the agent binary for this launch's provider (or `CRAZE_AGENT_BIN`, then `[agents]` in `config.toml`: [Agent binaries](configuration.md#agent-binaries)) |
-| `--provider` | Provider: `cursor`, `grok`, `claude`, `antigravity` (ACP agents), `codex` (`codex app-server`), or `native` (runs inside craze) |
+| `--provider` | Provider: `grok`, `claude`, `antigravity` (ACP agents), `codex` (`codex app-server`), or `native` (runs inside craze); the retired `cursor` is refused, exit 2 ([The retired `cursor` provider](#the-retired-cursor-provider)) |
 | `--follow-up` | Additional prompt on the same session (repeatable) — the headless queue, see below |
 | `--permission-decision` | Headless permission answer: `allow-once` or `reject-once` (repeatable) |
-| `--force` | Run without interactive permission prompts (`--force` for Cursor, `--always-approve` for Grok, `--dangerously-skip-permissions` for Antigravity, `approvalPolicy: "never"` for Codex). Default: on |
+| `--force` | Run without interactive permission prompts (`--always-approve` for Grok, `--dangerously-skip-permissions` for Antigravity, `approvalPolicy: "never"` for Codex). Default: on |
 | `--no-force` | Disable yolo and handle permission requests |
 | `--ask` | Set session mode to ask after session start (`codex` enforces its OS read-only sandbox). `claude` and `antigravity` have no ask mode: start fails, `mode ask is not advertised` |
 | `--plan` | Set session mode to plan after session start (on `claude`, in `session/new` itself; on `codex`, uses Codex's `plan` collaboration mode with its OS read-only sandbox) |
-| `--plugin-dir` | Extra plugin directory whose commands and skills craze expands (repeatable). Relative to the workspace; a missing directory is a diagnostic (see below), not an error; ignored (with a diagnostic) on every provider but cursor — grok, claude, antigravity and codex load their own plugins/skills, and native reads Claude Code's enabled ones |
 | `--json` | Write only JSON events to stdout |
+
+`--plugin-dir` is deprecated and ignored here too: one line on stderr, `craze:
+--plugin-dir is deprecated and ignored (no provider reads it)`, and stdout is
+unchanged ([Flags](#flags)).
 
 Without `--json`, only the **main session's** assistant text is written to
 stdout — a sub-agent's text is never printed, so a piped reply stays the
@@ -617,14 +709,13 @@ calls and replies arrive as tagged `user`, `thought`, `tool` and `text` lines.
 `toolCallId`, `durationMs`, `toolCalls`, `turns`, `tokens`, `output` and
 `error` alongside, each omitted when empty, plus `transcript` (whether the
 provider streams one), which is always present — `true` or `false`. Grok's
-lines come from its own lifecycle notifications; cursor
-sends none, so craze synthesizes the same lines from the `cursor/task`
-receipt. A claude session also writes `"event":"removed"` for a finished
+lines come from its own lifecycle notifications. A claude session also writes `"event":"removed"` for a finished
 sub-agent row it no longer keeps (a reader drops it too). `tool.task` carries `description`, `model`, `agentId`, `durationMs`
 and `status` (`running`, `completed`, `failed`, `cancelled`).
 
-`command` is one plugin command or skill craze found on disk and expanded
-into the prompt (see [Slash commands](tui.md#slash-commands)):
+`command` is one plugin command or skill a native session found on disk and
+expanded into the prompt (see [Slash commands](tui.md#slash-commands)); only a
+native session writes one:
 `{"type":"command","name":"watch-pr","qualified":"git-commands:watch-pr",
 "plugin":"git-commands","kind":"command","path":"/home/…/watch-pr.md",
 "text":"…"}`. `name` is the entry's own name and `qualified` its
@@ -772,7 +863,7 @@ socket bytes were already relayed to stdout:
 ```text
 craze bridge: no session running
 craze bridge: no session <id>
-craze bridge: 2 sessions running; pass --session <id>: <id> (grok, /a), <id> (cursor, /b)
+craze bridge: 2 sessions running; pass --session <id>: <id> (grok, /a), <id> (claude, /b)
 craze bridge: session <id> is unreachable: <reason>
 ```
 
@@ -977,8 +1068,8 @@ each, from [the hub](#the-hub)'s roster:
 
 ```text
 SESSION   STATE        PROVIDER  MODEL                       DIR       SINCE  TITLE
-0000a001  needs you    cursor    sonnet-4.6                  ~/proj-a  2m     fix the flaky test
-0000c003  starting     cursor    -                           ~         3h     add the ps command
+0000a001  needs you    grok      composer-2.5                ~/proj-a  2m     fix the flaky test
+0000c003  starting     claude    -                           ~         3h     add the ps command
 0000e007  idle         native    muse-spark-1.3-contributor  ~/newer   5m     -
 ```
 
@@ -1029,7 +1120,7 @@ chosen by the same rule — newest first, at most 200:
 
 ```text
 SESSION   PROVIDER  DIR       AGE  TITLE
-4c1d7e90  cursor    ~/proj-a  2h   fix the flaky test
+4c1d7e90  claude    ~/proj-a  2h   fix the flaky test
 legacy01  grok      ~/proj-b  3d   -
 ```
 
@@ -1043,7 +1134,8 @@ legacy01  grok      ~/proj-b  3d   -
 
 One row per session, its newest — the row a reopen loads — listed only
 when its provider is one this craze can resume (a session whose newest row is
-a newer craze's, of a provider this one does not know, is not listed at all)
+a newer craze's, of a provider this one does not know, or of the retired
+`cursor`, is not listed at all)
 and the row is well-formed (a hand-edited row whose craze id is not one a load
 takes — `[A-Za-z0-9._-]`, at most 128 bytes — is not:
 [bounds](protocol.md#sessionssaved)), and **sub-agents' sessions are left out** (the session list shows
@@ -1071,7 +1163,10 @@ craze ps: the hub is not available (<reason>); reading the session index directl
 
 `--json` prints the `sessions.saved` result on one line — `{"sessions":[…],
 "more":…}`, each session's `id` what reopens it — byte for byte the same
-through the hub or from the index. An index that cannot be read lists
+through the hub or from the index. A hub that outlived an upgrade answers as
+its older craze would, so a session it lists of a provider this craze cannot
+resume (the retired `cursor`'s) is left out here too, in the table and under
+`--json`, whose line is then written as this craze writes it. An index that cannot be read lists
 nothing, exit 0 — the hub's log says why, or stderr when `craze ps` reads the
 index itself; a registry that cannot be read, or one holding a live host's
 entry that cannot be read, is exit 1 (a running session could not be told
@@ -1133,7 +1228,7 @@ list (`←`) and `craze ps` find it — until its host's idle exit.
 | Flag | Description |
 |------|-------------|
 | `-C`, `--dir <dir>` | Start the session in this directory (default: the current one) |
-| `--provider <id>` | The session's provider. Without it the hub's configured default — `provider` in `config.toml`, the one the last session to start persisted — and with none configured the create is refused (plain mode: `craze new: no default provider yet; pass --provider cursor, grok, claude, antigravity, codex or native`, exit 1; `--json` passes the hub's refusal through). An unknown id is a usage error, exit 2, kind `config` under `--json` |
+| `--provider <id>` | The session's provider. Without it the hub's configured default — `provider` in `config.toml`, the one the last session to start persisted; the retired `cursor` there is grok, with the [retired warning](#the-retired-cursor-provider) once on stderr (stdout, `--json`'s included, unchanged) and in the hub's log — and with none configured the create is refused (plain mode: `craze new: no default provider yet; pass --provider grok, claude, antigravity, codex or native`, exit 1; `--json` passes the hub's refusal through). An unknown id is a usage error, exit 2, kind `config` under `--json`; a `--provider` of the retired `cursor` is refused that way before any hub is asked, with what to run instead |
 | `--model <id>` | The model to start on. Without it the session uses the agent's own default: craze keeps no default model of its own for an ACP provider |
 | `--effort <value>` | The effort to start at, where the model offers one (as the [session flag](#flags)) |
 | `--fast` / `--no-fast` | The fast setting to start with, where the model offers one |
@@ -1171,31 +1266,39 @@ The caller is read from the environment, in this order:
    native in its shell commands' — replacing any it inherited, so it names the
    immediate caller.
 2. Otherwise `claude` when `CLAUDECODE=1` (Claude Code's Bash tool sets it),
-   `cursor` when `CURSOR_AGENT` is set (a standalone `cursor-agent`'s shell
-   sets it), `antigravity` when `ANTIGRAVITY_AGENT` is set (a standalone
+   `grok` when `GROK_AGENT=1` (grok sets it in every shell command its agent
+   runs; only exactly `1` counts, since a user may export an agent's name
+   there), `antigravity` when `ANTIGRAVITY_AGENT` is set (a standalone
    `agy`'s shell commands set it), or `codex` when `CODEX_THREAD_ID` is set (a
    standalone `codex`'s shell commands set it) — exactly one of them. With two
    or more, one started another and the caller is unknown: nothing is refused.
 
-grok sets no marker craze trusts, so a grok agent is never refused here. If
+`CURSOR_AGENT` is not read: the unified grok build sets `GROK_AGENT` beside
+it, and Cursor's editor agent may set it without being grok. If
 your terminal exports `ANTIGRAVITY_AGENT` outside `agy` (the Antigravity desktop
 app's may) or `CODEX_THREAD_ID` outside `codex`, `craze new` targeting that
 provider from it is refused: pass `--allow-same-provider`. So a
-cursor session that Claude Code started (both `CLAUDECODE=1` and
-`CRAZE_SESSION_PROVIDER=cursor`) may start claude, and not cursor.
+grok session that Claude Code started (both `CLAUDECODE=1` and
+`CRAZE_SESSION_PROVIDER=grok`) may start claude, and not grok.
 
 The provider checked is the one each path would start: `--provider`'s; for plain
 `craze new` without it, the hub's default (`sessions.createOptions`'s
 `defaultProvider`, or `config.toml`'s `provider` when no hub runs), which the
 create is then bound to, and none (no default, or one craze does not know) is
 not checked; for `--wait` without it, `config.toml`'s `provider`, never
-`CRAZE_PROVIDER`; for `--load`, the saved session's own. `craze send`, `wait`
-and `cancel` are never refused: they continue a session already started.
+`CRAZE_PROVIDER`; for `--load`, the saved session's own. A retired `cursor`
+default, on either path, is checked as grok, which is what starts — on plain
+`craze new` from `config.toml` whether or not a hub runs — and is not bound
+into the create, so the session stays a default's and does not save grok as
+one. `craze send`, `wait` and `cancel` are never refused: they continue a
+session already started.
 
 The session's host finds its agent binary as a session the list starts for
 another provider does — `[agents]` in `config.toml`, then `PATH`: a hub never
 hands a host the launch's `--agent-bin` or `CRAZE_AGENT_BIN`. It persists its
-provider as the next plain launch's default, as every new session does.
+provider as the next plain launch's default, as every new session does,
+unless it is grok standing in for a retired `cursor` default: a fallback is
+never saved.
 
 A refusal is the hub's own words on one line, exit 1 — a session whose start
 failed (`the session did not start: …`, its host's error), a
@@ -1207,7 +1310,7 @@ collected them — first waiting up to half a second for its copy of that stderr
 to finish — sanitized and folded onto the line with ` / `, at most 512 bytes,
 and **not redacted** — `acp: agent exited: exit status 1: Error: Your macOS
 login keychain is locked. / Run security unlock-keychain and try again.` for
-`cursor` on a locked keychain. An agent that exits before craze sends
+an agent that keeps its sign-in in a locked keychain. An agent that exits before craze sends
 `initialize`, or exits 0, gets craze's own words only. Everything the agent
 printed is in the [host's log](configuration.md#host-logs). So is a session that started and
 refused its first prompt: it runs on, idle, and the line says why. A hub from
@@ -1269,33 +1372,20 @@ the exit code, then `.error`. This is plain `craze new`'s shape; `craze new
 On macOS a session the hub creates runs in the hub's login (security)
 session, and a hub keeps the session of whichever command first started it
 for as long as it runs — and it runs while any session does. The login
-keychain, which `cursor` needs, is unlocked only in the GUI login session, so
-**start craze, or its hub, from a terminal in your Mac's login session** — a
-Roost tab, Terminal.app — for agents that need it. A hub first started over
-`ssh` cannot start a `cursor` session: the start fails, and its error ends
-with a hint saying so and naming the hub's pid, `…; this session runs outside
-your macOS login session (its launcher was started over ssh): if the agent
-needs the login keychain, as cursor does, stop the hub with kill 4242 (no
-session ends) and run this again from a terminal in your Mac's login session
-(a Roost tab, Terminal.app)`. `kill <hub pid>` ends only the hub: every
-session runs on, and the next `craze new` starts a hub where it runs. The
-hint is added only when the agent exited, and it says "if": being outside the
-login session does not prove the keychain is what stopped the agent.
-
-So over `ssh` to a Mac, cursor needs the GUI login session: run craze from a
-terminal on the Mac, or through shed-host-agent, not from the ssh login. A
-`craze` or `craze prompt` run over `ssh` that starts cursor itself (an explicit
-`--provider cursor`, or `--continue`/`--resume` of a cursor session) now names
-the reason while it starts instead of sitting at `starting…` with nothing to
-say. `craze prompt` writes one line on stderr and carries on:
-
-```text
-craze prompt: cursor may not start here: this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain; run craze from a terminal on the Mac
-```
-
-and the TUI draws the same words as a note in the transcript (`cursor may not
-start here: …`). It is a warning, never a refusal: nothing is stopped, and a
-cursor that can reach the keychain some other way starts as usual.
+keychain is unlocked only in the GUI login session, so an agent that keeps
+its sign-in there needs craze, or its hub, **started from a terminal in your
+Mac's login session** — a Roost tab, Terminal.app. craze does not judge that
+ahead of a start (grok keeps its sign-in in its own home, not the keychain):
+no provider is marked unavailable for it, and the start goes on. When a host
+the hub first started over `ssh` sees its agent exit at the start, the error
+ends with a hint naming the hub's pid, `…; this session runs outside your
+macOS login session (its launcher was started over ssh): if the agent needs
+the login keychain, stop the hub with kill 4242 (no session ends) and run this
+again from a terminal in your Mac's login session (a Roost tab,
+Terminal.app)`. `kill <hub pid>` ends only the hub: every session runs on,
+and the next `craze new` starts a hub where it runs. The hint is added only
+when the agent exited, and it says "if": being outside the login session does
+not prove the keychain is what stopped the agent.
 
 ### craze new --load
 
@@ -1344,9 +1434,17 @@ deciding:
 
 A suffix or a prefix needs at least four characters. Two sessions in the
 deciding tier are refused, exit 1, naming them (`craze new: 2 saved sessions
-match 1111: aaaa1111 (cursor, /w), bbbb1111 (grok, /v)`); none is `craze
-new: no saved session <id> (craze ps --saved lists them)`, exit 1. The whole
-id goes to the hub.
+match 1111: aaaa1111 (claude, /w), bbbb1111 (grok, /v)`); none is `craze
+new: no saved session <id> (craze ps --saved lists them)`, exit 1. A session
+of the retired cursor provider is never a candidate, but an id naming one
+exactly — its craze id, `cursor:<id>` or its provider session id, or any
+row's of a session whose newest row is cursor's (a load takes the newest, so
+an older grok row of it names it too) — is `craze new: that session's
+provider "cursor" is not one this craze can resume; Cursor's models now run on
+grok: --provider grok --model composer-2.5`, exit 1. It is answered once no
+session matches the id exactly, before the id is tried as the end or the
+beginning of a craze id, so another session whose id merely ends with it is
+never opened in its place. The whole id goes to the hub.
 
 `--json` is the only other flag it takes: it prints `session.reopen`'s
 result — `{"session": <roster row>, "joined": …}` — on one line. Like plain
@@ -1392,7 +1490,7 @@ nothing is sent to it; it still reopens a session that records none.
 ```bash
 ./bin/craze new --wait --provider native --model chatgpt/gpt-6.1-sol "fix the flaky test in stats/"
 ./bin/craze new --wait --timeout 9m --max-message 20000 --provider grok --prompt-file /tmp/task.md --remove-prompt-file
-./bin/craze new --wait --plan --provider cursor --json "how would you split core.py?"
+./bin/craze new --wait --plan --provider grok --model composer-2.5 --json "how would you split core.py?"
 ./bin/craze new --wait --exit-after-turn --session-file /tmp/run.json --provider native --json "fix the flaky test in stats/"
 ```
 
@@ -1439,11 +1537,11 @@ the settings it started with.
 | Flag | Description |
 |------|-------------|
 | `-C`, `--dir <dir>` | The session's directory (default: the current one) |
-| `--provider <id>` | The session's provider; without it `provider` in `config.toml`, and with none configured exit 1 (`no default provider yet; pass --provider …`) |
+| `--provider <id>` | The session's provider; without it `provider` in `config.toml` (the retired `cursor` there is grok, with the [retired warning](#the-retired-cursor-provider)), and with none configured exit 1 (`no default provider yet; pass --provider …`), as with one craze does not know (`config.toml's provider "x" is not one this craze knows; pass --provider …`) |
 | `--model`, `--effort`, `--fast` / `--no-fast`, `--no-force` | As plain `craze new`'s, but on the native provider `--model`, an explicit `--effort` and `--fast` are [checked before the host starts](#model-checks): a model that is not there, an effort the model does not list, and `--fast` are refused, exit 1 |
 | `--title <title>` | As plain `craze new`'s: the session's name from its start, pinned, normalized the same way (one that comes to nothing is a usage error). No hub is asked, so no hub's `createTitle` is needed: the host this starts is named directly |
 | `--web-search`, `--no-web-search` | Offer the native session the web tools (`websearch`, `webfetch`), or offer none, whatever the home says ([below](#web-search-flags)); recorded for every later load. Both together exit 2. `--web-search` that cannot be honoured is [refused](#model-checks) before the prompt is read and before any host starts, exit 1 |
-| `--plan`, `--ask` | Start in plan or ask mode — for a native session, `--ask` refuses edits and the shell, and `--plan` refuses edits but the agent's own plan file and lets the shell through; a task that says "read-only" is a request, not a rule. **The turn ends at the plan, on every provider**: the result is `completed` with the plan (`plan`), the session still in plan mode. A native session accepts its own plan and stops; on cursor and grok craze accepts nothing — it answers the plan cancelled and ends the turn (its stop reason `cancelled`, the plan auto-answered `returned`) — since an ACP agent told its plan is accepted goes on to carry it out. A plain `craze wait` afterwards reports such a turn the same way while its host still holds the turn's events, and `cancelled` once it does not; `craze wait --from <handle>` — the handle `craze send` prints — recognises it whenever its replay is honoured |
+| `--plan`, `--ask` | Start in plan or ask mode — for a native session, `--ask` refuses edits and the shell, and `--plan` refuses edits but the agent's own plan file and lets the shell through; a task that says "read-only" is a request, not a rule. **The turn ends at the plan, on every provider**: the result is `completed` with the plan (`plan`), the session still in plan mode. A native session accepts its own plan and stops; on grok craze accepts nothing — it answers the plan cancelled and ends the turn (its stop reason `cancelled`, the plan auto-answered `returned`) — since an ACP agent told its plan is accepted goes on to carry it out. A plain `craze wait` afterwards reports such a turn the same way while its host still holds the turn's events, and `cancelled` once it does not; `craze wait --from <handle>` — the handle `craze send` prints — recognises it whenever its replay is honoured |
 | `--prompt-file <path>` | Read the prompt from this file, `-` for stdin ([The prompt](#the-prompt)) |
 | `--remove-prompt-file` | Delete `--prompt-file`'s file once it has been read |
 | `--timeout <duration>` | Stop waiting after this long, counted from the command's start — the host's start included: `running`, exit 5, with a handle. Before the prompt was sent, the session is stopped instead, exit 1, `timed out before the prompt was sent` |
@@ -1472,7 +1570,7 @@ A provider that cannot start is exit 1 with the host's own words, and the
 session is stopped:
 
 ```text
-craze new: session 8327352e did not start: agent binary not found: /opt/cursor/agent; install it, or set [agents].cursor in ~/.craze/config.toml; the session it started was stopped
+craze new: session 8327352e did not start: agent binary not found: /opt/grok/bin/grok; install it, or set [agents].grok in ~/.craze/config.toml; the session it started was stopped
 ```
 
 A prompt whose answer was lost with its connection is never sent again: exit
@@ -1782,7 +1880,7 @@ result from files later. What it needs to know:
   you read. A claude session's result carries `usage` too: tokens as Claude counts
   them, never priced (`costPicoUsd` 0, `unpriced: true`), its `usage.session` the
   turns this host ran, with the plan's limit beside them ([Usage](protocol.md#a-claude-sessions-usage)).
-  cursor and grok sessions report no usage.
+  grok and antigravity sessions report no usage.
 
 ## craze send
 
@@ -1827,8 +1925,11 @@ detached ([a waiter run detached](#a-waiter-run-detached)).
 the id, it is looked up in the [session index](configuration.md#session-index)
 — the newest row of each session, by the same short, prefix and whole-id
 rules (a row written before craze ids existed is not addressable; a session of
-a provider craze cannot load again has no row: `no session <id>`; several
-match: exit 1, naming them) — and a host is started to load it, as `craze new
+a provider craze cannot load again has no row: `no session <id>` — but one of
+the retired cursor provider named by its whole craze id is exit 1, `craze
+send: that session's provider "cursor" is not one this craze can resume;
+Cursor's models now run on grok: --provider grok --model composer-2.5`;
+several match: exit 1, naming them) — and a host is started to load it, as `craze new
 --wait` starts one. A session `craze new --wait` started is loaded unattended
 again, with the mode, permission mode, model and effort it started with (its
 row's `unattended`); a session of your own is loaded as the ordinary
@@ -2152,7 +2253,6 @@ workspace. It is what the agent's tools said, not a look at the disk:
     | Provider | A call is an edit when |
     |----------|------------------------|
     | `native` | its kind is `edit` (`write`, `edit`) |
-    | `cursor` | its kind is `edit`, `delete` or `move`: a delete lists the deleted path, a rename both names |
     | `grok` | its tool is `search_replace` or `write`, whatever kind it reports; any other tool does not count |
     | `antigravity` | its tool is `edit_file` or `write_file`, whatever kind it reports; any other tool does not count. A write into the session's own `agy` brain directory is not a workspace edit: the one `agy` asks feedback on is the plan file, any other (`task_list.md`, a walkthrough) is dropped |
     | `codex` | its completed `fileChange` (`apply_patch`) item succeeded: every changed path counts, and moves (`move_path`) list both old and new paths |
@@ -2193,8 +2293,7 @@ workspace. It is what the agent's tools said, not a look at the disk:
   its own brain directory for the session, `$HOME/.gemini/antigravity-cli/brain/<session id>/`,
   and asks feedback on (`RequestFeedback` in its tool call); `task_list.md` and the
   other artifacts `agy` writes there are not reported, and a write into another
-  session's brain directory is an `outsideFiles` entry. cursor's plan is not a file of its own, and it has no
-  `planFile`.
+  session's brain directory is an `outsideFiles` entry.
 - **One call lists at most 64 paths.** `filesTruncated: true` says one named more.
 
 ### Each status
@@ -2215,7 +2314,7 @@ What each status carries:
 its own (its bracket carries no reason) and a turn read from an older host report
 `end_turn`.
 
-**`planEnded`** is computed from how the turn actually ended. Cursor and grok are
+**`planEnded`** is computed from how the turn actually ended. grok is
 told a plan is cancelled, which ends the turn there: `completed`, `stopReason:
 cancelled`. A native session's approved plan ends its turn with `end_turn`, the
 reason it has always had, so `craze prompt`'s exit is unchanged. An agent that goes
@@ -2272,7 +2371,7 @@ turn's `usage` is simply what finished before the failure.
   after a finished step has that step's `usage`, and `usageComplete: false` with the
   next step under way.
 - A `craze cancel` mid-step reads the same, with `stopReason: cancelled`.
-- cursor and grok report no usage and show no steps, so a turn of theirs that is cut
+- grok and antigravity report no usage and show no steps, so a turn of theirs that is cut
   short has no `usage` and says `usageComplete: false`; one that completes says
   neither.
 - A sub-agent's steps are not steps of the turn. What it spent reaches `usage` with
@@ -2408,12 +2507,11 @@ are harmless: each holds the record's lock while it acts on it.
   cannot read, a failed write, or more than 1000 groups running at once in one host.
   Crossing off is what keeps a long session of short commands far from that cap.
 - **The instant between a command's start and its line being written.**
-- **A cursor or grok agent's commands**, which are the agent's own. An agent's
-  group is ended only while the agent itself is running. An agent that has already
-  exited leaves anything still in its group alone. A cursor agent runs its shell
-  commands in a session of their own, so after a `SIGKILL`ed host they keep running,
-  and neither the waiter nor a sweep can reach them. A grok agent's commands end with
-  the agent. A caller that needs certainty checks its workspace's processes itself.
+- **An agent's own commands** (a grok agent's, or any other agent provider's), which
+  are the agent's own. An agent's group is ended only while the agent itself is
+  running. An agent that has already exited leaves anything still in its group
+  alone. A grok agent's commands end with the agent. A caller that needs certainty
+  checks its workspace's processes itself.
 - **Other boots and PID namespaces.** Numbers in a record written in a container, or
   before a reboot, mean nothing here, so nothing is signalled and the record is left
   to [age out](configuration.md#host-logs).
@@ -2479,7 +2577,9 @@ craze wait: cancel sent, not confirmed; craze wait <short> --from <handle> follo
 ```
 
 `has ended` is an id no running session has, which the session index still
-holds; with `--from`, the handle is named beside it, as it is with every
+holds — with the `craze send … reloads it` hint only when that session's
+provider is one craze can load again (never for the retired cursor's); with
+`--from`, the handle is named beside it, as it is with every
 failure once there is one. `ended` is the session ending while the command
 waited with no ending for its target: a prompt still queued, the agent's own
 turn ([no ending seen](#no-ending-seen)). A turn the session's close cut short is a
@@ -2999,8 +3099,8 @@ nor any part of one, is ever printed.
 ./bin/craze providers --hub --json
 ```
 
-Lists the agent providers craze can start a session of — cursor, grok, claude, antigravity, codex
-and native — with each one's state on this machine and, for a
+Lists the agent providers craze can start a session of — grok, claude, antigravity, codex
+and native, in that order — with each one's state on this machine and, for a
 provider that is not ready, why and what to do about it. These are **agent**
 providers, what [`--provider`](#flags) picks; [`craze auth
 list`](#craze-auth-list) lists the native provider's **model** providers and
@@ -3008,7 +3108,6 @@ their keys.
 
 ```text
 PROVIDER     STATE        REASON                              FIX
-cursor       unavailable  cursor-agent not found on PATH      install cursor-agent, or set [agents].cursor in /home/you/.craze/config.toml
 grok         ready        -                                   -
 claude       unavailable  claude-agent-acp not found on PATH  install the adapter: npm i -g @agentclientprotocol/claude-agent-acp (Node ≥22), or set [agents].claude in /home/you/.craze/config.toml
 antigravity  unavailable  agy not found on PATH               install agy, or set [agents].antigravity in /home/you/.craze/config.toml
@@ -3020,41 +3119,39 @@ native       needs setup  no model provider has a key         craze auth login (
 |-------|------|
 | `ready` | It can start here |
 | `needs setup` | Native, with no model whose provider has a key: none is stored or exported, or the ChatGPT plan is signed in with plan usage off. [`craze auth login`](#craze-auth-login) connects one |
-| `unavailable` | It cannot start here, and nothing in craze can fix that: the binary is missing, cursor is outside the Mac's login session, or native's model files cannot be read |
+| `unavailable` | It cannot start here, and nothing in craze can fix that: the binary is missing, or native's model files cannot be read |
 
 How each is judged:
 
-- **cursor and grok** are ready when their agent binary resolves the way a
-  session of theirs would find it ([Agent binaries](configuration.md#agent-binaries)):
+- **grok** is ready when its agent binary resolves the way a
+  session of it would find it ([Agent binaries](configuration.md#agent-binaries)):
   `$CRAZE_AGENT_BIN` for the provider a plain `craze` would start
-  (`$CRAZE_PROVIDER`, else `provider` in `config.toml`, else cursor), then
-  `[agents].<provider>`, then the provider's own name on `PATH`. A binary that
+  (`$CRAZE_PROVIDER`, else `provider` in `config.toml`, else grok; a retired
+  `cursor` there counts as grok, and `craze providers` prints [the retired
+  line](#the-retired-cursor-provider) on stderr each run; `--hub`, which asks
+  the hub, prints none), then
+  `[agents].grok`, then `grok` on `PATH`. A binary that
   is not found makes it unavailable, and the reason names where craze looked:
-  `cursor-agent not found on PATH`, or the override and its path,
-  `[agents].cursor /opt/x/cursor-agent not found` (the fix then says to point
-  that override at an existing binary). A provider whose binary is not found
-  is still listed, as unavailable.
+  `grok not found on PATH`, or the override and its path,
+  `[agents].grok /opt/x/grok not found` (the fix then says to point
+  that override at an existing binary). Whether grok is signed in is not
+  checked here: a signed-out one fails the start. A provider
+  whose binary is not found is still listed, as unavailable.
 - **claude** ([Claude sessions](#claude-sessions)) is judged the same way as
-  cursor's and grok's, for its two binaries:
-  the adapter `claude-agent-acp` (found as cursor's and grok's binaries are)
+  grok, for its two binaries:
+  the adapter `claude-agent-acp` (found as grok's binary is)
   and Claude Code's `claude` (`$CLAUDE_CODE_EXECUTABLE`, else `PATH`). Either
   missing is unavailable, named with its install: `install the adapter: npm i
   -g @agentclientprotocol/claude-agent-acp (Node ≥22), or set [agents].claude
   in …`, and `install Claude Code (claude), or set CLAUDE_CODE_EXECUTABLE`.
 - **antigravity** ([Antigravity sessions](#antigravity-sessions)) is judged as
-  cursor's and grok's are, for its one binary, `agy`: `agy not found on PATH`,
+  grok is, for its one binary, `agy`: `agy not found on PATH`,
   fix `install agy, or set [agents].antigravity in …`. Signing in is not checked
   here: a logged-out `agy` fails the start, with kind `auth`.
-- **codex** ([Codex sessions](#codex-sessions)) is judged as cursor's and
-  grok's are, for its one binary, `codex`: `codex not found on PATH`, fix
+- **codex** ([Codex sessions](#codex-sessions)) is judged as grok is, for its
+  one binary, `codex`: `codex not found on PATH`, fix
   `install codex, or set [agents].codex in …`. Signing in is not checked here:
   an unauthenticated `codex` fails the start on `account/read`, with kind `auth`.
-- **cursor, on macOS,** is also unavailable when this craze runs outside the
-  Mac's login session — started over `ssh` — where cursor may not reach the
-  login keychain (`this craze runs outside the macOS login session (over
-  ssh), …`; fix: `run craze from a terminal on the Mac`). A missing binary is
-  reported first. Elsewhere the session is not known, and nothing is marked
-  for it.
 - **native** is ready when its model table loads and a model's provider has a
   key — what a native session would start on. With none it needs setup
   (`no model provider has a key`). It also needs setup when models are funded
@@ -3095,7 +3192,7 @@ dialog's default, which the check gates like any other row.
 | `--hub` | Ask the running hub instead: its own view, its default provider and its recent directories (below). It never starts a hub |
 
 ```json
-{"providers":[{"id":"cursor","label":"cursor","state":"unavailable","reason":"cursor-agent not found on PATH","fix":"install cursor-agent, or set [agents].cursor in /home/you/.craze/config.toml"},{"id":"grok","label":"grok","state":"ready"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}]}
+{"providers":[{"id":"grok","label":"grok","state":"ready"},{"id":"claude","label":"claude","state":"unavailable","reason":"claude-agent-acp not found on PATH","fix":"install the adapter: npm i -g @agentclientprotocol/claude-agent-acp (Node ≥22), or set [agents].claude in /home/you/.craze/config.toml"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}]}
 ```
 
 Each entry has the provider's `id` (what `--provider` takes), its `label` (what
@@ -3109,18 +3206,16 @@ objects the hub's
 `--hub` asks the running per-machine hub — what `craze new` and a phone
 create through — instead of answering from this process. The hub judges each
 provider as a session it creates would start: its binary from `[agents]` in
-the hub's `config.toml`, then the hub's `PATH`, never `$CRAZE_AGENT_BIN`;
-native from the hub's craze directory; and, on macOS, cursor from the hub's
-login session, so a hub first started over `ssh` shows cursor unavailable
-even when this terminal is in the Mac's login session (the fix names the
-hub's pid to stop). After the table come the provider a `craze new` without
-`--provider` starts and the directories sessions last ran in, newest first:
+the hub's `config.toml`, then the hub's `PATH`, never `$CRAZE_AGENT_BIN`; and
+native from the hub's craze directory — the environment the hub started with,
+which may not be this terminal's. After the table come the provider a `craze new` without
+`--provider` starts (the retired `cursor` in the hub's `config.toml` shows as
+grok, the provider the create starts) and the directories sessions last ran in, newest first:
 
 ```text
-PROVIDER  STATE        REASON                          FIX
-cursor    unavailable  cursor-agent not found on PATH  install cursor-agent, or set [agents].cursor in /home/you/.craze/config.toml
-grok      ready        -                               -
-native    needs setup  no model provider has a key     craze auth login (an API key, or "craze auth login chatgpt" for a ChatGPT plan)
+PROVIDER  STATE        REASON                       FIX
+grok      ready        -                            -
+native    needs setup  no model provider has a key  craze auth login (an API key, or "craze auth login chatgpt" for a ChatGPT plan)
 default: grok
 recent: /home/you/projects/lumen
 recent: /home/you/projects/shed
@@ -3131,8 +3226,9 @@ recent: /home/you/projects/shed
 `sessions.createOptions` result as the hub wrote it: `providers`,
 `defaultProvider` when there is one, and `recentDirs` (`dir`, `usedAt`).
 
-`--hub` finds a running hub and never starts one — over `ssh`, a started hub
-would be the very ssh-born hub it is asking about. With none running it says
+`--hub` finds a running hub and never starts one: a hub it started would only
+answer with this terminal's own environment, which plain `craze providers`
+already reports. With none running it says
 `no hub is running` and exits 1 (`craze ps` starts one). A hub from an older
 craze, which cannot answer, is reported (`this hub (craze …) cannot list what
 it can create; it exits once no session runs and no client is connected, or
@@ -3378,9 +3474,18 @@ paid routes. Panel resolves each seat independently, labeling a supported
 same-family seat `native_subagent`. The caller must configure the model,
 effort and permissions of that sub-agent.
 
-`--caller` overrides automatic maker detection. Normally Craze takes the
-union of CRAZE_SESSION_PROVIDER, CLAUDECODE=1, CURSOR_AGENT, ANTIGRAVITY_AGENT,
-and CODEX_THREAD_ID for roles. A known immediate caller skips its own provider
+`--caller` overrides automatic maker detection: one of `grok`, `claude`,
+`antigravity`, `codex` and `native`. The retired `cursor` there, on `craze
+resolve` or `craze review`, is a usage error, exit 2, with the note: `craze:
+caller provider "cursor" is retired; Cursor's models now run on grok:
+--provider grok --model composer-2.5`.
+Normally Craze takes the union of CRAZE_SESSION_PROVIDER, CLAUDECODE=1,
+GROK_AGENT=1 (exactly `1`), ANTIGRAVITY_AGENT and CODEX_THREAD_ID for roles;
+CURSOR_AGENT is not read. A route in `config.toml` that names the retired
+`cursor` makes routing fail closed, exit 2, naming the route: `craze: target
+"sol" route provider "cursor" is retired; Cursor's models now run on grok:
+--provider grok --model composer-2.5` ([Cross-provider
+routing](configuration.md#cross-provider-routing)). A known immediate caller skips its own provider
 unless `--allow-same-provider` is set. `--effort` overrides the target default;
 it is one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`,
 lowest first. When the route's model has a known effort catalog, an
@@ -3507,7 +3612,7 @@ script; `craze completion <shell> --help` says how for that shell. `craze help
 | Code | When |
 |------|------|
 | 0 | Session started; quitting after a usable session, including an error *during* the session; also `Esc` on the `--resume` picker (no session was ever started) |
-| 1 | Session never started (no login, agent would not come up — a binary that is missing says `agent binary not found: cursor-agent is not on PATH (also tried agent); install it, or set [agents].cursor in <config>` — or a load the agent refused), a runtime failure, or nothing to `--continue`/`--resume` — no matching session, or a session index craze could not read |
+| 1 | Session never started (no login, agent would not come up — a binary that is missing says `agent binary not found: grok is not on PATH; install it, or set [agents].grok in <config>` — or a load the agent refused), a runtime failure, or nothing to `--continue`/`--resume` — no matching session, or a session index craze could not read |
 | 2 | Usage error: an unknown or malformed flag, a stray argument, an unknown command or provider or theme, a flag value or combination craze refuses (`--ask` with `--plan`, `--continue` with `--resume`), missing prompt text, or a non-tty TUI. The non-tty refusal is checked before `--continue`/`--resume` are considered. `craze bridge` is the exception: it exits 1 for every failure, usage errors included |
 
 With `--json` in the line, a usage error also prints [one object](#usage-errors-under-json) on stdout. A usage error never echoes what was typed (a mistyped word may be a pasted key): `craze: unknown command; see craze --help` (with `(did you mean "ps"?)` when a command name is close), `craze ps: takes no arguments; see craze ps --help`, `craze prompt: unknown or malformed flag; see craze prompt --help`. A flag with an invalid value keeps its own message.

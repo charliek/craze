@@ -37,11 +37,11 @@ WAIT = 10.0
 
 def _config(fake_agent_bin: Path) -> None:
     """The test's config.toml: the suite's idle exit, and the fake agent as
-    cursor -- the only way a host craze new --wait starts can find it."""
+    grok -- the only way a host craze new --wait starts can find it."""
     craze_home = Path(os.environ["CRAZE_HOME"])
     craze_home.mkdir(parents=True, exist_ok=True)
     (craze_home / "config.toml").write_text(
-        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\nhost_idle_exit_unattended = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ncursor = "{fake_agent_bin}"\n',
+        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\nhost_idle_exit_unattended = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ngrok = "{fake_agent_bin}"\n',
         encoding="utf-8",
     )
 
@@ -84,7 +84,7 @@ def test_new_wait_then_send_wait_and_stop(craze_bin: Path, fake_agent_bin: Path,
     work = tmp_path / "proj"
     work.mkdir()
 
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "first", "task")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "first", "task")
     assert out.returncode == 0 and out.stderr == b"", out
     res = json.loads(out.stdout)
     assert res["status"] == "completed" and res["message"] == "echo: first task" and res["turn"] == "turn-1", res
@@ -126,7 +126,7 @@ def test_send_reloads_a_stopped_session(craze_bin: Path, fake_agent_bin: Path, t
     _config(fake_agent_bin)
     work = tmp_path / "proj"
     work.mkdir()
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "--plan", "-C", str(work), "plan it")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "--plan", "-C", str(work), "plan it")
     res = json.loads(out.stdout)
     assert out.returncode == 0 and res["status"] == "completed", out
     session, short = res["session"], res["short"]
@@ -151,10 +151,10 @@ def test_the_prompt_rules(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path)
     task = tmp_path / "task.md"
     task.write_text("x", encoding="utf-8")
     for args, want in [
-        (["new", "--wait", "--provider", "cursor", "-C", str(tmp_path)], b"craze new: needs a prompt"),
-        (["new", "--wait", "--provider", "cursor", "-C", str(tmp_path), "--prompt-file", str(task), "words"], b"not both"),
-        (["new", "--wait", "--provider", "cursor", "-C", str(tmp_path), "  "], b"craze new: the prompt is empty"),
-        (["new", "--provider", "cursor", "-C", str(tmp_path), "--plan"], b"craze new: --plan needs --wait"),
+        (["new", "--wait", "--provider", "grok", "-C", str(tmp_path)], b"craze new: needs a prompt"),
+        (["new", "--wait", "--provider", "grok", "-C", str(tmp_path), "--prompt-file", str(task), "words"], b"not both"),
+        (["new", "--wait", "--provider", "grok", "-C", str(tmp_path), "  "], b"craze new: the prompt is empty"),
+        (["new", "--provider", "grok", "-C", str(tmp_path), "--plan"], b"craze new: --plan needs --wait"),
         (["send", "abcd1234", "--max-message", "9", "x"], b"craze send: --max-message needs --wait"),
     ]:
         out = _craze(craze_bin, *args)
@@ -224,7 +224,7 @@ def test_a_tree_kill_cancels_the_turn_and_leaves_the_session(craze_bin: Path, fa
     env["CRAZE_FAKE_SCRIPT"] = "long-turn"
     env["CRAZE_FAKE_GATE"] = str(gate)
     waiter = subprocess.Popen(
-        [str(craze_bin), "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "a long task"],
+        [str(craze_bin), "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "a long task"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -290,14 +290,14 @@ def test_usage_errors_under_json(craze_bin: Path, fake_agent_bin: Path, tmp_path
     ):
         _usage_object(_craze(craze_bin, *args))
     _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "nosuch", "-C", work, "x"), "config")
-    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", work, "  "), "prompt")
-    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", work), "prompt")
-    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", work, "--prompt-file", "/no/such/file"), "prompt")
+    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", work, "  "), "prompt")
+    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", work), "prompt")
+    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", work, "--prompt-file", "/no/such/file"), "prompt")
     # Over 512 KiB, from a file: words that long are past the OS's own bound
     # on one argument (Linux: 128 KiB).
     over = tmp_path / "over.md"
     over.write_text("x" * ((512 << 10) + 1), encoding="utf-8")
-    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", work, "--prompt-file", str(over)), "prompt")
+    _usage_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", work, "--prompt-file", str(over)), "prompt")
     env = {**os.environ, REMOVED_CONFIG_ENV: "/x"}
     _usage_object(subprocess.run([str(craze_bin), "wait", "abcd1234", "--json"], capture_output=True, env=env, stdin=subprocess.DEVNULL, timeout=WAIT))
 
@@ -322,7 +322,7 @@ def test_failures_and_endings_say_their_kinds(craze_bin: Path, fake_agent_bin: P
     _config(fake_agent_bin)
     work = tmp_path / "proj"
     work.mkdir()
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "go", script="turnfail")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "go", script="turnfail")
     res = json.loads(out.stdout)
     assert out.returncode == 3 and res["status"] == "failed" and res["stopReason"] == "error", out
     assert res["error"] == {"message": res["error"]["message"], "kind": "agent", "retryable": False}, res
@@ -333,7 +333,7 @@ def test_failures_and_endings_say_their_kinds(craze_bin: Path, fake_agent_bin: P
     assert out.returncode == 3 and again["partial"] is True and again["error"] == res["error"] and again["stopReason"] == "error", out
     _stop(craze_bin, short)
 
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work / "nope"), "go")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(work / "nope"), "go")
     assert out.returncode == 1 and _one_object(out)["error"]["kind"] == "workspace", out
     assert _one_object(out)["error"]["retryable"] is False and sorted(_one_object(out)) == ["error"], out
     out = _craze(craze_bin, "wait", "abcd1234", "--json")
@@ -342,12 +342,12 @@ def test_failures_and_endings_say_their_kinds(craze_bin: Path, fake_agent_bin: P
 
 
 def test_an_agent_refusing_the_model_at_the_start(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> None:
-    """cursor's -32602 for a --model it does not serve is told from any other start
+    """grok's -32602 for a --model it does not serve is told from any other start
     failure: it names the model, is `model_not_found`, and says a retry will not
     help; its data, the agent's own diagnostic, stays out of the message; and the
     session the command started is stopped."""
     _config(fake_agent_bin)
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "--model", "nope-model", "-C", str(tmp_path), "go", script="permodel")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "--model", "nope-model", "-C", str(tmp_path), "go", script="echo")
     assert out.returncode == 1, out
     err = _one_object(out)["error"]
     assert err["kind"] == "model_not_found" and err["retryable"] is False, out
@@ -383,14 +383,12 @@ def test_a_plan_returned_says_its_turn_ended_there(craze_bin: Path, fake_agent_b
     """An ACP agent's plan under --plan: completed, its stop reason cancelled, and
     planEnded says so. A turn that ended any other way has no planEnded."""
     _config(fake_agent_bin)
-    with (Path(os.environ["CRAZE_HOME"]) / "config.toml").open("a", encoding="utf-8") as f:
-        f.write(f'grok = "{fake_agent_bin}"\n')
     out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "--plan", "-C", str(tmp_path), "plan it", script="grok-plan")
     res = json.loads(out.stdout)
     assert out.returncode == 0 and res["status"] == "completed" and res["stopReason"] == "cancelled", out
     assert res["planEnded"] is True and res["plan"], res
     _stop(craze_bin, res["short"])
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(tmp_path), "hi")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(tmp_path), "hi")
     res = json.loads(out.stdout)
     assert out.returncode == 0 and res["stopReason"] == "end_turn" and "planEnded" not in res and "error" not in res, out
     _stop(craze_bin, res["short"])
@@ -414,7 +412,7 @@ def _long_turn_waiter(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> 
     env["CRAZE_FAKE_SCRIPT"] = "long-turn"
     env["CRAZE_FAKE_GATE"] = str(gate)
     waiter = subprocess.Popen(
-        [str(craze_bin), "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "--session-file", str(file), "a long task"],
+        [str(craze_bin), "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "--session-file", str(file), "a long task"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -629,10 +627,8 @@ def test_a_cancel_mid_step_reads_the_same(craze_bin: Path, fake_agent_bin: Path,
 
 
 def _edits(craze_bin: Path, fake_agent_bin: Path, provider: str, workspace: Path, script: str) -> dict:
-    """A waiting turn of the fake agent's edits script, as provider, in workspace."""
+    """A waiting turn of the fake agent's script, as provider, in workspace."""
     _config(fake_agent_bin)
-    with (Path(os.environ["CRAZE_HOME"]) / "config.toml").open("a", encoding="utf-8") as f:
-        f.write(f'grok = "{fake_agent_bin}"\n')
     out = _craze(craze_bin, "new", "--wait", "--json", "--provider", provider, "-C", str(workspace), "go", script=script)
     assert out.returncode == 0, out
     res = json.loads(out.stdout)
@@ -641,10 +637,22 @@ def _edits(craze_bin: Path, fake_agent_bin: Path, provider: str, workspace: Path
 
 
 @pytest.mark.parametrize("through_a_symlink", [False, True])
-def test_files_from_a_cursor_turn(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path, through_a_symlink: bool) -> None:
-    """Every way a call ends and a path is spelled, through the binary: only what
-    completed with kind edit, delete or move, spelled from the workspace, with -C
-    itself a symlink; a file: URI decoded, any other left out, and a name kept whole."""
+def test_files_from_a_turn_spelt_every_way(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path, through_a_symlink: bool) -> None:
+    """Every way a call ends and a path is spelled, through the binary, on grok's
+    edit tools (the fake's edit-paths): only what completed, spelled from the
+    workspace, with -C itself a symlink; a file: URI decoded, any other left out,
+    a name kept whole, a call's second path kept, and one call's paths cut at 64.
+
+    The expectation, call by call (internal/agent/edited.go): made completes, so
+    made.txt; failed and cancelled end otherwise and unfinished never ends, so
+    none of theirs; ran is run_terminal_command, not an edit tool; relative is
+    rel/one.txt from the workspace; real names the workspace's resolved path, so
+    real.txt; deleted keeps its missing directories; again.txt is listed once,
+    by the call that completed; two-paths names two-from.txt and two-to.txt;
+    uri.txt from its file: URI, the https: one dropped; the zero-width name
+    whole; ../escaped.txt and the sibling directory are outside; and many
+    names 70 paths, of which one call's stamp keeps editedPathsCap (64) and
+    says it was cut."""
     root = tmp_path.resolve()
     real = root / "w"
     real.mkdir()
@@ -652,7 +660,7 @@ def test_files_from_a_cursor_turn(craze_bin: Path, fake_agent_bin: Path, tmp_pat
     if through_a_symlink:
         workspace = root / "link"
         workspace.symlink_to(real)
-    res = _edits(craze_bin, fake_agent_bin, "cursor", workspace, "edits")
+    res = _edits(craze_bin, fake_agent_bin, "grok", workspace, "edit-paths")
     many = [f"many/{i:02d}.txt" for i in range(64)]
     assert res["files"] == [
         "made.txt",
@@ -660,11 +668,8 @@ def test_files_from_a_cursor_turn(craze_bin: Path, fake_agent_bin: Path, tmp_pat
         "real.txt",
         "gone/dir/deleted.txt",
         "again.txt",
-        "removed.txt",
-        "new-name.txt",
-        "old-name.txt",
-        "moved-from.txt",
-        "moved-to.txt",
+        "two-from.txt",
+        "two-to.txt",
         "uri.txt",
         "zero\u200bwidth.txt",
         *many,
@@ -694,7 +699,7 @@ def test_files_absent_and_the_plain_footer(craze_bin: Path, fake_agent_bin: Path
     output's footer says all three when there are some."""
     workspace = tmp_path.resolve() / "w"
     workspace.mkdir()
-    res = _edits(craze_bin, fake_agent_bin, "cursor", workspace, "echo")
+    res = _edits(craze_bin, fake_agent_bin, "grok", workspace, "echo")
     assert res["files"] == [], res
     assert not {"outsideFiles", "planFile", "filesTruncated"} & res.keys(), res
     out = _craze(craze_bin, "new", "--wait", "--provider", "grok", "-C", str(workspace), "go", script="grok-edits")
@@ -988,7 +993,7 @@ def test_a_signal_during_the_join_keeps_the_commands_exit_code(craze_bin: Path, 
     _config(fake_agent_bin)
     work = tmp_path / "w"
     work.mkdir()
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "go", script="turnfail")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "go", script="turnfail")
     assert out.returncode == 3, out
     short = json.loads(out.stdout)["short"]
     leader = child = 0
@@ -1070,8 +1075,8 @@ def test_no_craze_a_native_command_runs_inherits_its_hosts_mark(craze_bin: Path,
     inner.mkdir()
     command = (
         f'env > own.env; sh -c \'env > child.env\'; '
-        f'"{craze_bin}" new --json --provider cursor -C "{inner}" nested > new.json 2> new.err; '
-        f'"{craze_bin}" prompt --provider cursor --workspace "{inner}" nested > prompt.out 2>&1'
+        f'"{craze_bin}" new --json --provider grok -C "{inner}" nested > new.json 2> new.err; '
+        f'"{craze_bin}" prompt --provider grok --workspace "{inner}" nested > prompt.out 2>&1'
     )
     with SSEFixture() as fixture:
         fixture.set_script([call_step("bash", {"command": command, "timeout": 60000}), answer("done")])
@@ -1281,7 +1286,7 @@ def test_a_detached_waiter_runs_rounds_over_an_idled_out_host(craze_bin: Path, f
 
     r0 = tmp_path / "r0"
     prompt = _big(r0 / "prompt.md", "round zero", 40 << 10)
-    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work),
+    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "grok", "-C", str(work),
                      "--session-file", str(r0 / "session.json"), "--prompt-file", str(r0 / "prompt.md"), "--remove-prompt-file")
     code, res = _round_done(proc, r0)
     assert code == 0 and res["status"] == "completed" and res["message"] == "echo: " + prompt, (code, {k: v for k, v in res.items() if k != "message"})
@@ -1311,7 +1316,7 @@ def _detached_long_round(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) 
     gate = tmp_path / "gate"
     os.mkfifo(gate)
     r0 = tmp_path / "r0"
-    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "--session-file", str(r0 / "session.json"),
+    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "--session-file", str(r0 / "session.json"),
                      "a long task", script="long-turn", env={"CRAZE_FAKE_GATE": str(gate)})
     fd = _open_gate(gate, proc)
     return proc, r0, fd, json.loads((r0 / "session.json").read_text(encoding="utf-8"))["short"]
@@ -1346,7 +1351,7 @@ def test_a_detached_send_round_is_read_then_cancelled(craze_bin: Path, fake_agen
     work = tmp_path / "proj"
     work.mkdir()
     r0 = tmp_path / "r0"
-    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work),
+    proc = _detached(craze_bin, r0, "new", "--wait", "--json", "--provider", "grok", "-C", str(work),
                      "--session-file", str(r0 / "session.json"), "round zero", script="sigint-hold")
     code, res = _round_done(proc, r0)
     assert code == 0 and res["status"] == "completed", (code, res)
@@ -1414,7 +1419,7 @@ def test_the_prompt_bound_is_512_kib(craze_bin: Path, fake_agent_bin: Path, tmp_
     work.mkdir()
     review = tmp_path / "panel-prompt.md"
     text = _big(review, "review this plan", 53_000)
-    out = _craze(craze_bin, "new", "--wait", "--json", "--plan", "--provider", "cursor", "-C", str(work), "--prompt-file", str(review))
+    out = _craze(craze_bin, "new", "--wait", "--json", "--plan", "--provider", "grok", "-C", str(work), "--prompt-file", str(review))
     res = _one_object(out)
     assert out.returncode == 0 and res["status"] == "completed" and res["message"] == "echo: " + text, (out.returncode, out.stderr)
     _stop_json(craze_bin, res["short"])
@@ -1422,14 +1427,14 @@ def test_the_prompt_bound_is_512_kib(craze_bin: Path, fake_agent_bin: Path, tmp_
     most = tmp_path / "most.md"
     text = _big(most, "the most", 512 << 10)
     most.write_text("\n" + text + "\n", encoding="utf-8")
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(work), "--prompt-file", str(most))
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(work), "--prompt-file", str(most))
     res = _one_object(out)
     assert out.returncode == 0 and res["status"] == "completed" and res["message"] == "echo: " + text, (out.returncode, out.stderr)
     _stop_json(craze_bin, res["short"])
 
     over = tmp_path / "over.md"
     _big(over, "one too many", (512 << 10) + 1)
-    for args in (["new", "--wait", "--json", "--provider", "cursor", "-C", str(work)], ["send", "abcd1234", "--json"]):
+    for args in (["new", "--wait", "--json", "--provider", "grok", "-C", str(work)], ["send", "abcd1234", "--json"]):
         out = _craze(craze_bin, *args, "--prompt-file", str(over))
         _usage_object(out, "prompt")
         assert b"the prompt is over 512 KiB" in out.stderr, out

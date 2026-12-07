@@ -12,11 +12,15 @@ import (
 )
 
 // agentModel is a started model on a clock the test owns, tall enough that no
-// degradation step caps the agent rows.
+// degradation step caps the agent rows. Its provider is antigravity's: sub-agent
+// rows with no transcript of their own (receipt only), no stop and no
+// background marker — the surface these tests pin. A test about another
+// provider's surface sets its own.
 func agentModel(t *testing.T, now *time.Time) Model {
 	t.Helper()
 	isolateSkillsHome(t)
 	stub := NewStub()
+	stub.SetProvider(agent.AntigravityProvider())
 	stub.Clock = func() time.Time { return *now }
 	m := New(Config{
 		Session:   stub,
@@ -50,7 +54,7 @@ func finishedTaskTool(id, desc string) agent.ToolEvent {
 		Description: desc,
 		Prompt:      "prompt for " + id,
 		DurationMs:  8010,
-		Model:       "cursor-grok-4.6-high-fast",
+		Model:       "grok-4.6-high-fast",
 		Receipt:     true,
 	}
 	return t
@@ -528,7 +532,7 @@ func TestAgentRowMarksBackgroundOnlyForAProviderWithIt(t *testing.T) {
 	finished := running
 	finished.Status = agent.SubagentCompleted
 	finished.DurationMs = 8010
-	finished.Model = "cursor-grok-4.6-high-fast"
+	finished.Model = "grok-4.6-high-fast"
 
 	if m.caps().SubagentBackground {
 		t.Fatal("the stub's provider must not have background children for this test")
@@ -561,7 +565,6 @@ func TestAgentRowMarksBackgroundOnlyForAProviderWithIt(t *testing.T) {
 func TestShortModelNameDropsRoutingPrefixes(t *testing.T) {
 	for in, want := range map[string]string{
 		"grok-4.6":                    "grok-4.6",
-		"cursor-grok-4.6-high-fast":   "grok-4.6-high-fast",
 		"openrouter/gemini-3.8-flash": "gemini-3.8-flash",
 		"":                            "",
 	} {

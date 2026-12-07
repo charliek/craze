@@ -15,13 +15,13 @@ import (
 // against BuildSlashCatalog, which C3 makes the TUI's menu: the same inputs,
 // the same rows, in the same order.
 
-// cursorInputs is a cursor session's facts: modes shown, tasks panel, the
-// three canonical modes advertised, no catalog yet.
-func cursorInputs() SlashInputs {
+// grokInputs is a grok session's facts: modes shown, tasks panel, grok's
+// three modes advertised, no catalog yet.
+func grokInputs() SlashInputs {
 	return SlashInputs{
-		Provider:     CursorProvider().Name(),
-		Capabilities: CursorProvider().Capabilities(),
-		Modes:        []string{"agent", "plan", "ask"},
+		Provider:     GrokProvider().Name(),
+		Capabilities: GrokProvider().Capabilities(),
+		Modes:        []string{"default", "plan", "ask"},
 	}
 }
 
@@ -147,11 +147,11 @@ func TestSlashMethodsAreTheProtocols(t *testing.T) {
 // last, after /exit (its Requires is the client's reading of the snapshot,
 // plan 047 D4) and /sessions never (P13).
 func TestSlashCatalogBuiltinGates(t *testing.T) {
-	noModes := cursorInputs()
+	noModes := grokInputs()
 	noModes.Modes = nil
-	modesOff := cursorInputs()
+	modesOff := grokInputs()
 	modesOff.Capabilities.Modes = false
-	noTodos := cursorInputs()
+	noTodos := grokInputs()
 	noTodos.Capabilities.Todos = false
 	native := SlashInputs{Provider: NativeProvider().Name(), Capabilities: NativeProvider().Capabilities(), Modes: []string{"agent", "plan", "ask"}}
 	for _, tc := range []struct {
@@ -159,7 +159,7 @@ func TestSlashCatalogBuiltinGates(t *testing.T) {
 		in   SlashInputs
 		want string
 	}{
-		{"cursor", cursorInputs(), "help,model,clear,tasks,theme,rename,plan,ask,agent,btw,exit,effort"},
+		{"grok", grokInputs(), "help,model,clear,tasks,theme,rename,plan,ask,agent,btw,exit,effort"},
 		{"native adds connect after model, and websearch last", native, "help,model,connect,clear,tasks,theme,rename,plan,ask,agent,btw,exit,effort,websearch"},
 		{"no modes advertised", noModes, "help,model,clear,tasks,theme,rename,btw,exit,effort"},
 		{"modes not shown by the provider", modesOff, "help,model,clear,tasks,theme,rename,btw,exit,effort"},
@@ -185,7 +185,7 @@ func TestSlashCatalogBuiltinGates(t *testing.T) {
 // resolved to the id the session advertised for it (ResolveMode's aliases),
 // and one with no such id cannot run, in the TUI's own refusal words.
 func TestSlashCatalogUnavailableModesStayListed(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Modes = []string{"code", "architect"}
 	c := BuildSlashCatalog(in)
 	for name, want := range map[string]SlashRun{
@@ -212,7 +212,7 @@ func TestSlashCatalogUnavailableModesStayListed(t *testing.T) {
 // a name with whitespace, a control character, U+FFFD or invalid UTF-8 never
 // reaches the catalog, and a description is folded onto one safe line.
 func TestSlashCatalogRejectsUntypableNames(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Commands = []CommandInfo{
 		{Name: "two words", Description: "not one token"},
 		{Name: "ctrl\x07bell", Description: "control character"},
@@ -235,7 +235,7 @@ func TestSlashCatalogRejectsUntypableNames(t *testing.T) {
 // plugin rows, then the disk skills — and a plugin row says its plugin and its
 // second spelling.
 func TestSlashCatalogOrderAgentThenPluginThenSkill(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Commands = []CommandInfo{{Name: "advertised", Description: "advertised advertised"}}
 	in.Plugins = ResolvePluginNames([]PluginEntry{{Plugin: "probe-plugin", Name: "probe-echo", Description: "the plugin one"}}, []string{"advertised"}, false)
 	in.Skills = []Skill{{Name: "on-disk", Description: "found by the walk"}}
@@ -270,7 +270,7 @@ func TestSlashCatalogOrderAgentThenPluginThenSkill(t *testing.T) {
 // plugin row passes the token gate on its name, its id and its qualified
 // spelling, and its description is folded onto one line.
 func TestSlashCatalogSanitisesPluginRows(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Plugins = []PluginCommand{
 		{Plugin: "ok", Bare: "good", Display: "good", Qualified: "ok:good", Description: "first line\nsecond line"},
 		{Plugin: "two words", Bare: "spaced", Display: "spaced", Qualified: "two words:spaced"},
@@ -295,7 +295,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 		return SlashItem{Name: name, Description: desc, Source: SlashSourceAgent, Run: SlashRun{Kind: SlashRunPrompt, Arg: SlashArgOptional}}
 	}
 	t.Run("advertised beats plugin beats disk", func(t *testing.T) {
-		in := cursorInputs()
+		in := grokInputs()
 		in.Commands = []CommandInfo{{Name: "research", Description: "Agent-advertised command"}, {Name: "dup", Description: "the agent's"}}
 		in.Plugins = []PluginCommand{
 			{Plugin: "p", Bare: "dup", Display: "dup", Qualified: "p:dup", Description: "the plugin's dup"},
@@ -317,7 +317,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 		}
 	})
 	t.Run("a builtin claims its name", func(t *testing.T) {
-		in := cursorInputs()
+		in := grokInputs()
 		in.Commands = []CommandInfo{{Name: "HELP"}, {Name: "plan"}}
 		in.Skills = []Skill{{Name: "rename"}}
 		if got := nonBuiltinNames(BuildSlashCatalog(in)); len(got) != 0 {
@@ -327,7 +327,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 	t.Run("a builtin the gates left out claims nothing", func(t *testing.T) {
 		// The TUI's catalog seeds its seen set from the builtins it listed, so
 		// on a session with no modes an agent's own /ask is offered.
-		in := cursorInputs()
+		in := grokInputs()
 		in.Modes = nil
 		in.Commands = []CommandInfo{{Name: "ask", Description: "the agent's ask"}}
 		in.Plugins = []PluginCommand{{Plugin: "keys", Bare: "connect", Display: "connect", Qualified: "keys:connect"}}
@@ -342,7 +342,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 		// them keeps its place: a client that shows the builtin hides it, one
 		// that does not shows it — the TUI's menu today with and without side
 		// questions, and with and without an effort option.
-		in := cursorInputs()
+		in := grokInputs()
 		in.Commands = []CommandInfo{{Name: "btw", Description: "the agent's btw"}, {Name: "exit", Description: "the agent's exit"}, {Name: "Effort", Description: "the agent's effort"}}
 		in.Plugins = []PluginCommand{{Plugin: "side", Bare: "btw", Display: "btw", Qualified: "side:btw"}}
 		c := BuildSlashCatalog(in)
@@ -354,7 +354,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 		}
 	})
 	t.Run("sessions is the client's", func(t *testing.T) {
-		in := cursorInputs()
+		in := grokInputs()
 		in.Commands = []CommandInfo{{Name: "sessions", Description: "the agent's sessions"}}
 		if got := nonBuiltinNames(BuildSlashCatalog(in)); !slices.Equal(got, []string{"sessions"}) {
 			t.Fatalf("the host claimed /sessions: %v", got)
@@ -367,7 +367,7 @@ func TestSlashCatalogFirstClaimWins(t *testing.T) {
 // "help" (BuiltinSlashNames), so the catalog has craze's bare /help and the
 // plugin's helper:help — displayed qualified, with no second spelling.
 func TestSlashCatalogPluginNamedLikeABuiltin(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Plugins = ResolvePluginNames([]PluginEntry{{Plugin: "helper", Name: "help", Description: "the plugin one"}}, nil, false)
 	c := BuildSlashCatalog(in)
 	if got := slashRow(t, c, "help"); got.Source != SlashSourceBuiltin {
@@ -382,7 +382,7 @@ func TestSlashCatalogPluginNamedLikeABuiltin(t *testing.T) {
 // plugin row answers to plugin:name only while it is displayed bare. Two
 // plugins shipping /rescue are both displayed qualified, so neither has one.
 func TestSlashCatalogQualifiedOnlyWhenItDiffers(t *testing.T) {
-	in := cursorInputs()
+	in := grokInputs()
 	in.Plugins = ResolvePluginNames([]PluginEntry{
 		{Plugin: "alpha", Name: "rescue"}, {Plugin: "beta", Name: "rescue"}, {Plugin: "zeta", Name: "runner"},
 	}, nil, false)
@@ -408,7 +408,7 @@ func TestSlashCatalogQualifiedOnlyWhenItDiffers(t *testing.T) {
 // on the wire too.
 func TestSlashCatalogDescriptionsAreDisplayLines(t *testing.T) {
 	raw := "\x1b[31mred\x1b[0m and\tthen\r\n\u009d0;title\u009c a  title"
-	in := cursorInputs()
+	in := grokInputs()
 	in.Commands = []CommandInfo{{Name: "c", Description: raw}}
 	in.Plugins = []PluginCommand{{Plugin: "p", Bare: "pc", Display: "pc", Qualified: "p:pc", Description: raw}}
 	in.Skills = []Skill{{Name: "s", Description: raw}}
@@ -450,9 +450,9 @@ func TestSlashCatalogForReadsTheSnapshot(t *testing.T) {
 	if slashRow(t, got, "connect").Source != SlashSourceBuiltin {
 		t.Fatal("native's catalog lists /connect")
 	}
-	// A zero ProviderInfo is cursor's (ProviderInfo.provider): no /connect.
+	// A zero ProviderInfo is grok's (ProviderInfo.provider): no /connect.
 	if slices.Contains(slashNames(SlashCatalogFor(Snapshot{}, nil)), "connect") {
-		t.Fatal("a cursor snapshot listed /connect")
+		t.Fatal("a grok snapshot listed /connect")
 	}
 	// SlashCatalogWith gates on the capabilities it is handed, not the
 	// snapshot provider's: none here, so native's mode rows go.
@@ -482,7 +482,7 @@ func TestSlashItemHoldsNoReferences(t *testing.T) {
 	}
 	walk("SlashItem", reflect.TypeFor[SlashItem]())
 
-	c := BuildSlashCatalog(cursorInputs())
+	c := BuildSlashCatalog(grokInputs())
 	cp := cloneSlash(c.Items)
 	cp[0].Description = "changed"
 	if c.Items[0].Description == "changed" {

@@ -32,13 +32,13 @@ func claudeCatalog() []agent.ConfigOption {
 
 // TestClaudeModelDialogHidesFast (plan 052 § D3): claude's picker offers no
 // fast tab — fast mode bills extra usage on a Claude plan — and keeps every
-// other option the catalog has. Cursor's keeps its fast tab.
+// other option the catalog has. Grok's keeps its fast tab.
 func TestClaudeModelDialogHidesFast(t *testing.T) {
 	cfg := claudeCatalog()
 	for _, tc := range []struct {
 		p        agent.Provider
 		wantFast bool
-	}{{agent.ClaudeProvider(), false}, {agent.CursorProvider(), true}} {
+	}{{agent.ClaudeProvider(), false}, {agent.GrokProvider(), true}} {
 		tabs := catalogTabs(agent.Snapshot{Provider: tc.p.Info(), Config: cfg})
 		var fast, ultra bool
 		for _, tab := range tabs {
@@ -247,7 +247,7 @@ func TestQuestionCardOtherRow(t *testing.T) {
 }
 
 // TestQuestionCardWithoutTextHasNoOtherRow: a question that takes no free
-// text — every cursor and grok question — draws no "Other…" row, and its
+// text — every grok question — draws no "Other…" row, and its
 // numbers stop at its options.
 func TestQuestionCardWithoutTextHasNoOtherRow(t *testing.T) {
 	m, stub := questionCard(t)
@@ -263,7 +263,7 @@ func TestQuestionCardWithoutTextHasNoOtherRow(t *testing.T) {
 // TestClaudeQuestionEscCancels (plan 052 § B4 as amended, 2026-11-17): Esc on
 // a claude question card cancels it — Claude Code's Esc, which aborts the
 // tool — rather than skipping it, which would let the tool run on empty
-// answers. The hint says so, and the row reads cancelled. Cursor's card still
+// answers. The hint says so, and the row reads cancelled. Grok's card still
 // skips (TestQuestionCardEscSkipsTheWholeRequest).
 func TestClaudeQuestionEscCancels(t *testing.T) {
 	m, stub := sizedCards(t)

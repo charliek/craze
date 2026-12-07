@@ -347,34 +347,6 @@ func TestNativeCatalogUnchangedByAgents(t *testing.T) {
 	}
 }
 
-// TestCursorDiscoveryIgnoresAgentsDir (A10): cursor's scan shares rootEntries
-// with native, and a plugin's agents/ changes nothing about it — no entry, and
-// not a file read: the persona pass runs only under native's parse option.
-// Every one of cursor's sources is exercised: a --plugin-dir, the cursor
-// cache and a Claude install.
-func TestCursorDiscoveryIgnoresAgentsDir(t *testing.T) {
-	home, ws := t.TempDir(), t.TempDir()
-	files := map[string]string{
-		"commands/review.md":   commandFile("review a diff", "body"),
-		"skills/lint/SKILL.md": skillDoc("lint", "lint the tree"),
-		"agents/review.md":     personaDoc("review", "a persona"),
-		"agents/other.md":      personaDoc("other", "another persona"),
-	}
-	dir := writeTree(t, filepath.Join(t.TempDir(), "dirpack"), files)
-	cachePlugin(t, home, "mkt", "cachepack", "v1", true, files)
-	installPack(t, home, ws, files)
-
-	d := newPluginDiscovery(ws, home, nil)
-	d.scanSources(cursorScan, []string{dir})
-	wantNames(t, d.out, "dirpack:review", "dirpack:lint", "cachepack:review", "cachepack:lint", "pack:review", "pack:lint")
-	if d.agents != nil || d.nAgentFiles != 0 || d.nFiles != 6 {
-		t.Fatalf("cursor's scan read personas: %d agents, %d persona files, %d files (want 6)", len(d.agents), d.nAgentFiles, d.nFiles)
-	}
-	// The exported entry point says the same.
-	wantNames(t, DiscoverPlugins(cursorScan, ws, home, []string{dir}),
-		"dirpack:review", "dirpack:lint", "cachepack:review", "cachepack:lint", "pack:review", "pack:lint")
-}
-
 // TestSkillParseUnchangedByAgents (A10): the agent-only reader is a second
 // pass of its own; the reader skills and commands share is untouched. Each
 // base document below — the shapes skills.go's tests pin — reads to exactly
@@ -427,7 +399,7 @@ func TestSkillParseUnchangedByAgents(t *testing.T) {
 		}
 	}
 
-	// The entry parsers, cursor's reading and native's, over a file with and
+	// The entry parsers, the plain reading and native's, over a file with and
 	// without the agent keys.
 	plain := "---\nname: probe\ndescription: a probe\n---\nbody\n"
 	agentish := "---\nname: probe\ntools:\n  - Read\ndescription: a probe\ndisallowedTools: Bash(rm:*)\nmodel: opus\n---\nbody\n"
@@ -441,8 +413,8 @@ func TestSkillParseUnchangedByAgents(t *testing.T) {
 			}
 		}
 	}
-	nA, dA, iA, errA := parseSkillMarkdown("/x/probe/SKILL.md", []byte(plain), false)
-	nB, dB, iB, errB := parseSkillMarkdown("/x/probe/SKILL.md", []byte(agentish), false)
+	nA, dA, iA, errA := parseSkillMarkdown("/x/probe/SKILL.md", []byte(plain))
+	nB, dB, iB, errB := parseSkillMarkdown("/x/probe/SKILL.md", []byte(agentish))
 	if nA != nB || dA != dB || iA != iB || (errA == nil) != (errB == nil) {
 		t.Errorf("parseSkillMarkdown moved with the agent keys: %q %q %v %v / %q %q %v %v", nA, dA, iA, errA, nB, dB, iB, errB)
 	}

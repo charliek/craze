@@ -19,7 +19,7 @@ import (
 )
 
 // The start settings (plan 032 §3.11, P6): --effort and --fast/--no-fast set
-// inside Start, after --model, on both providers. The live cases run the fake
+// inside Start, after --model. The live cases run grok's fake
 // agent with its call record (CRAZE_FAKE_DUMP_CALLS) — the order craze wrote
 // its calls in — so "before the first prompt" is read off the wire, not
 // inferred.
@@ -64,11 +64,11 @@ func TestEffortValueMatchRules(t *testing.T) {
 	}
 }
 
-// TestFastValue is --fast and --no-fast through FastOnOff: cursor's toggle
-// both ways; a toggle with no off value takes --fast and not --no-fast; no
-// toggle takes neither.
+// TestFastValue is --fast and --no-fast through FastOnOff: a model_config
+// toggle both ways; a toggle with no off value takes --fast and not --no-fast;
+// no toggle takes neither.
 func TestFastValue(t *testing.T) {
-	cursor := &ConfigOption{ID: "fast", Category: fastCategory, SelectValues: []SelectValue{
+	toggle := &ConfigOption{ID: "fast", Category: fastCategory, SelectValues: []SelectValue{
 		{Value: "true", Name: "Fast\u200b\u200b"}, {Value: "false", Name: "Off"},
 	}}
 	onOnly := &ConfigOption{ID: "fast", Category: fastCategory, SelectValues: []SelectValue{{Value: "turbo", Name: "Turbo"}}}
@@ -79,8 +79,8 @@ func TestFastValue(t *testing.T) {
 		value string
 		ok    bool
 	}{
-		{"cursor on", cursor, true, "true", true},
-		{"cursor off", cursor, false, "false", true},
+		{"toggle on", toggle, true, "true", true},
+		{"toggle off", toggle, false, "false", true},
 		{"on only, on", onOnly, true, "turbo", true},
 		{"on only, off", onOnly, false, "", false},
 		{"none", nil, true, "", false},
@@ -157,20 +157,22 @@ func startSettingsSession(t *testing.T, script string, opts Options) (*session, 
 // TestStartSettingsAreSetBeforeStartReturns: a new session's --effort and
 // --fast are sent after session/new and before Start returns — so the first
 // prompt is written after both — and the install publishes them: the
-// snapshot and a client folding the stream agree. The negative control is the
-// same start without them: nothing is set, and the agent's defaults stand.
+// snapshot and a client folding the stream agree. Grok's start model offers no
+// fast, so the session is put on gpt-6.2-sol, which has both. The negative
+// control is the same start without them: nothing is set, and the agent's
+// defaults stand.
 func TestStartSettingsAreSetBeforeStartReturns(t *testing.T) {
 	t.Run("set", func(t *testing.T) {
 		calls := dumpCalls(t)
-		s, diag := startSettingsSession(t, "effort", Options{Effort: "low", Fast: boolPtr(true)})
+		s, diag := startSettingsSession(t, "echo", Options{Model: "gpt-6.2-sol", Effort: "low", Fast: boolPtr(true)})
 		got := calls()
-		if !before(got, "session/new", "session/set_config_option effort=low") ||
-			!before(got, "session/set_config_option effort=low", "session/set_config_option fast=true") ||
+		if !before(got, "session/new", "session/set_config_option reasoning_effort=low") ||
+			!before(got, "session/set_config_option reasoning_effort=low", "session/set_config_option fast=true") ||
 			slices.Contains(got, "session/prompt") {
 			t.Fatalf("Start's calls: %q", got)
 		}
 		snap := s.Snapshot()
-		if optCurrent(snap, "effort") != "low" || optCurrent(snap, "fast") != "true" {
+		if optCurrent(snap, "reasoning_effort") != "low" || optCurrent(snap, "fast") != "true" {
 			t.Fatalf("the session starts at %s", cfgString(snap.Config))
 		}
 		wantFoldMatchesSnapshot(t, flushAll(s), snap)
@@ -186,11 +188,11 @@ func TestStartSettingsAreSetBeforeStartReturns(t *testing.T) {
 	})
 	t.Run("absent", func(t *testing.T) {
 		calls := dumpCalls(t)
-		s, _ := startSettingsSession(t, "effort", Options{})
-		if got := sets(calls()); len(got) != 0 {
+		s, _ := startSettingsSession(t, "echo", Options{Model: "gpt-6.2-sol"})
+		if got := sets(calls()); !slices.Equal(got, []string{"model=gpt-6.2-sol"}) {
 			t.Fatalf("a start with neither set %q", got)
 		}
-		if snap := s.Snapshot(); optCurrent(snap, "effort") != "medium" || optCurrent(snap, "fast") != "false" {
+		if snap := s.Snapshot(); optCurrent(snap, "reasoning_effort") != "high" || optCurrent(snap, "fast") != "false" {
 			t.Fatalf("the session starts at %s", cfgString(snap.Config))
 		}
 	})
@@ -200,24 +202,24 @@ func TestStartSettingsAreSetBeforeStartReturns(t *testing.T) {
 // the id in another case, the name, a value the session already holds (sent
 // as nothing), and one that matches nothing — skipped, journalled
 // effort_unmatched with the values offered, said on Diag, and the session
-// starts at its own.
+// starts at its own. Grok's start model, muse-spark-1.3, is at high.
 func TestStartEffortMatchesTheSessionsValues(t *testing.T) {
 	for _, tc := range []struct {
 		effort, want string
 		sent         []string
 	}{
-		{"LOW", "low", []string{"effort=low"}},
-		{"High", "high", []string{"effort=high"}},
-		{"medium", "medium", nil},
-		{"ultra", "medium", nil},
+		{"LOW", "low", []string{"reasoning_effort=low"}},
+		{"Extra High", "xhigh", []string{"reasoning_effort=xhigh"}},
+		{"high", "high", nil},
+		{"ultra", "high", nil},
 	} {
 		t.Run(tc.effort, func(t *testing.T) {
 			calls := dumpCalls(t)
-			s, diag := startSettingsSession(t, "effort", Options{Effort: tc.effort})
+			s, diag := startSettingsSession(t, "echo", Options{Effort: tc.effort})
 			if got := sets(calls()); !slices.Equal(got, tc.sent) {
 				t.Fatalf("sent %q, want %q", got, tc.sent)
 			}
-			if got := optCurrent(s.Snapshot(), "effort"); got != tc.want {
+			if got := optCurrent(s.Snapshot(), "reasoning_effort"); got != tc.want {
 				t.Fatalf("the session starts at effort %q, want %q", got, tc.want)
 			}
 			w := journalOf(t, s.log)
@@ -229,61 +231,11 @@ func TestStartEffortMatchesTheSessionsValues(t *testing.T) {
 				}
 				return
 			}
-			if len(notes) != 1 || notes[0]["effort"] != "ultra" || notes[0]["reason"] != effortNoMatch || notes[0]["option"] != "effort" {
+			if len(notes) != 1 || notes[0]["effort"] != "ultra" || notes[0]["reason"] != effortNoMatch || notes[0]["option"] != "reasoning_effort" {
 				t.Fatalf("the effort_unmatched notes: %v", notes)
 			}
-			if !strings.Contains(diag.String(), `craze: --effort "ultra" matches none of this session's efforts (low, medium, high)`) {
+			if !strings.Contains(diag.String(), `craze: --effort "ultra" matches none of this session's efforts (minimal, low, medium, high, xhigh, max)`) {
 				t.Fatalf("Diag: %q", diag.String())
-			}
-		})
-	}
-}
-
-// TestStartSettingsFollowTheModel: on cursor's per-model catalogs the settings
-// are chosen after --model, against the catalog of the model the session
-// starts on — claude-opus-5 has a max effort, grok-4.6 (the agent's own) does
-// not, which is the negative control. Fast both ways and absent on grok-4.6,
-// whose fast starts on: --no-fast sets it off, --fast sends nothing, neither
-// leaves it. glm-5.2 has no fast toggle: fast_unmatched.
-func TestStartSettingsFollowTheModel(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		opts   Options
-		sent   []string
-		effort string
-		fast   string
-		kind   string // the one diag kind noted, "" for none
-	}{
-		{"max after --model", Options{Model: "claude-opus-5", Effort: "max"}, []string{"model=claude-opus-5", "effort=max"}, "max", "false", ""},
-		{"max without --model", Options{Effort: "max"}, nil, "high", "true", diagEffortUnmatched},
-		{"--no-fast", Options{Fast: boolPtr(false)}, []string{"fast=false"}, "high", "false", ""},
-		{"--fast, already on", Options{Fast: boolPtr(true)}, nil, "high", "true", ""},
-		{"neither", Options{}, nil, "high", "true", ""},
-		{"--fast on composer-2.5", Options{Model: "composer-2.5", Fast: boolPtr(true)}, []string{"model=composer-2.5", "fast=true"}, "", "true", ""},
-		{"--fast on glm-5.2", Options{Model: "glm-5.2", Fast: boolPtr(true)}, []string{"model=glm-5.2"}, "", "", diagFastUnmatched},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			calls := dumpCalls(t)
-			s, _ := startSettingsSession(t, "permodel", tc.opts)
-			if got := sets(calls()); !slices.Equal(got, tc.sent) {
-				t.Fatalf("sent %q, want %q", got, tc.sent)
-			}
-			snap := s.Snapshot()
-			if optCurrent(snap, "effort") != tc.effort || optCurrent(snap, "fast") != tc.fast {
-				t.Fatalf("the session starts at %s", cfgString(snap.Config))
-			}
-			wantFoldMatchesSnapshot(t, flushAll(s), snap)
-			w := journalOf(t, s.log)
-			closeJournaled(t, s, w)
-			lines := fileLines(t, w)
-			for _, kind := range []string{diagEffortUnmatched, diagFastUnmatched, diagSettingRefused} {
-				want := 0
-				if kind == tc.kind {
-					want = 1
-				}
-				if got := len(diags(lines, kind)); got != want {
-					t.Fatalf("%d %s notes, want %d", got, kind, want)
-				}
 			}
 		})
 	}
@@ -293,12 +245,12 @@ func TestStartSettingsFollowTheModel(t *testing.T) {
 // --effort's set (-32602) is journalled start_setting_refused and said on
 // Diag, the session starts at its own effort, and --fast after it is still
 // applied. The negative control is a set that is never answered: that is no
-// refusal, and the start fails (TestAnUnansweredStartSettingFailsTheStart).
+// refusal, and the start fails (TestAnUnansweredGrokStartSettingFailsTheStart).
 func TestARefusedStartSettingIsNotedAndTheSessionStarts(t *testing.T) {
-	t.Setenv("CRAZE_FAKE_SET_REFUSE", "effort")
-	s, diag := startSettingsSession(t, "effort", Options{Effort: "low", Fast: boolPtr(true)})
+	t.Setenv("CRAZE_FAKE_SET_REFUSE", "reasoning_effort")
+	s, diag := startSettingsSession(t, "echo", Options{Model: "gpt-6.2-sol", Effort: "low", Fast: boolPtr(true)})
 	snap := s.Snapshot()
-	if optCurrent(snap, "effort") != "medium" || optCurrent(snap, "fast") != "true" {
+	if optCurrent(snap, "reasoning_effort") != "high" || optCurrent(snap, "fast") != "true" {
 		t.Fatalf("the session starts at %s", cfgString(snap.Config))
 	}
 	if !strings.Contains(diag.String(), "craze: --effort low was refused, and the session starts without it:") {
@@ -307,7 +259,7 @@ func TestARefusedStartSettingIsNotedAndTheSessionStarts(t *testing.T) {
 	w := journalOf(t, s.log)
 	closeJournaled(t, s, w)
 	notes := diags(fileLines(t, w), diagSettingRefused)
-	if len(notes) != 1 || notes[0]["setting"] != "effort" || notes[0]["option"] != "effort" || notes[0]["value"] != "low" ||
+	if len(notes) != 1 || notes[0]["setting"] != "effort" || notes[0]["option"] != "reasoning_effort" || notes[0]["value"] != "low" ||
 		!strings.Contains(notes[0]["error"].(string), "Invalid params") {
 		t.Fatalf("the start_setting_refused notes: %v", notes)
 	}
@@ -324,86 +276,14 @@ func gateSets(t *testing.T) {
 	t.Setenv("CRAZE_FAKE_SET_GATE", fifo)
 }
 
-// TestAnUnansweredStartSettingFailsTheStart (plan 032 X47): a set the agent
-// never answers fails the start once startSettingWait has passed, naming the
-// flag — on a new session and on a load, for --effort and for --fast — under
-// a caller's context that never ends, context.Background(), as the TUI's
-// start and a detached host's have it. The caller's own cancellation is still
-// its own error, not reworded as the bound's.
-func TestAnUnansweredStartSettingFailsTheStart(t *testing.T) {
-	for _, tc := range []struct {
-		name, script string
-		load         bool
-		set          func(*Options)
-		sent, flag   string
-	}{
-		{"new, --effort", "effort", false, func(o *Options) { o.Effort = "low" }, "effort=low", "--effort low"},
-		{"new, --fast", "effort", false, func(o *Options) { o.Fast = boolPtr(true) }, "fast=true", "--fast"},
-		{"load, --effort", "permodel", true, func(o *Options) { o.Effort = "low" }, "effort=low", "--effort low"},
-		{"load, --no-fast", "permodel", true, func(o *Options) { o.Fast = boolPtr(false) }, "fast=false", "--no-fast"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			prev := startSettingWait
-			startSettingWait = 200 * time.Millisecond
-			t.Cleanup(func() { startSettingWait = prev })
-			gateSets(t)
-			calls := dumpCalls(t)
-			var s *session
-			if tc.load {
-				s = newLoadSession(t, tc.script, tc.set)
-			} else {
-				opts := Options{
-					Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=" + tc.script},
-					Workspace: t.TempDir(), Stderr: &bytes.Buffer{},
-				}
-				tc.set(&opts)
-				s = newTestSession(t, opts)
-			}
-			done := make(chan error, 1)
-			go func() { done <- s.Start(context.Background()) }()
-			select {
-			case err := <-done:
-				want := "agent: " + tc.flag + ": the agent did not answer its set within 200ms"
-				if err == nil || err.Error() != want {
-					t.Fatalf("Start with its set unanswered: %v, want %q", err, want)
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("Start did not fail with its set unanswered")
-			}
-			if got := calls(); !slices.Contains(got, "session/set_config_option "+tc.sent) {
-				t.Fatalf("the calls: %q", got)
-			}
-		})
-	}
-	t.Run("the caller's cancellation", func(t *testing.T) {
-		gateSets(t)
-		calls := dumpCalls(t)
-		s := newTestSession(t, Options{
-			Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=effort"},
-			Workspace: t.TempDir(), Stderr: &bytes.Buffer{}, Effort: "low",
-		})
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- s.Start(ctx) }()
-		waitFor(t, "the set on the wire", func() bool { return slices.Contains(calls(), "session/set_config_option effort=low") })
-		cancel()
-		select {
-		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("Start with its set unanswered: %v, want its context's end", err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("Start did not return once its context ended")
-		}
-	})
-}
-
-// TestAnUnansweredGrokStartSettingFailsTheStart is
-// TestAnUnansweredStartSettingFailsTheStart over grok's dialect (plan 060
-// C2): the bound and the flag-naming failure are no dialect's own, on a new
-// session (grok-echo) and on a load whose result carries options to set
-// (grok-load, CRAZE_FAKE_GROK_LOAD_OPTIONS on gpt-6.2-sol, which has both).
+// TestAnUnansweredGrokStartSettingFailsTheStart (plan 032 X47): a set the
+// agent never answers fails the start once startSettingWait has passed, naming
+// the flag — on a new session (grok-echo) and on a load whose result carries
+// options to set (grok-load, CRAZE_FAKE_GROK_LOAD_OPTIONS on gpt-6.2-sol,
+// which has both) — under a caller's context that never ends,
+// context.Background(), as the TUI's start and a detached host's have it. The
+// caller's own cancellation is still its own error, not reworded as the
+// bound's.
 func TestAnUnansweredGrokStartSettingFailsTheStart(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -446,12 +326,33 @@ func TestAnUnansweredGrokStartSettingFailsTheStart(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the caller's cancellation", func(t *testing.T) {
+		gateSets(t)
+		calls := dumpCalls(t)
+		s := newTestSession(t, grokOptions(t, "grok-echo", Options{Stderr: &bytes.Buffer{}, Effort: "low"}))
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- s.Start(ctx) }()
+		waitFor(t, "the set on the wire", func() bool {
+			return slices.Contains(calls(), "session/set_config_option reasoning_effort=low")
+		})
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Start with its set unanswered: %v, want its context's end", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("Start did not return once its context ended")
+		}
+	})
 }
 
-// TestGrokStartSettingsApplyOnALoad is TestStartSettingsApplyOnALoad over
-// grok's dialect (plan 060 C2): --effort and --fast apply to a loaded
-// session after its replay, each announced by SetConfig's own delta, and the
-// fold agrees with the snapshot. The load's result carries the options
+// TestGrokStartSettingsApplyOnALoad: --effort and --fast apply to a loaded
+// session too, after its replay — the session the load restored is the one
+// they are for — each announced by SetConfig's own delta, since a load's
+// snapshot is published before them; the fold agrees with the snapshot. The load's result carries the options
 // (CRAZE_FAKE_GROK_LOAD_OPTIONS, gpt-6.2-sol at high, fast off).
 func TestGrokStartSettingsApplyOnALoad(t *testing.T) {
 	calls := dumpCalls(t)
@@ -524,43 +425,6 @@ func TestAStartSettingTimeoutKeepsItsFlag(t *testing.T) {
 	<-setCtx.Done()
 	if err := startSetFailure(setCtx, setCtx.Err(), "--effort low"); err != context.DeadlineExceeded {
 		t.Fatalf("the caller's deadline first: %v, want it as it is", err)
-	}
-}
-
-// TestStartSettingsApplyOnALoad: --effort and --fast apply to a loaded session
-// too, after its replay — the session the load restored is the one they are
-// for — each announced by SetConfig's own delta, since a load's snapshot is
-// published before them; the fold agrees with the snapshot.
-func TestStartSettingsApplyOnALoad(t *testing.T) {
-	calls := dumpCalls(t)
-	s := newLoadSession(t, "permodel", func(o *Options) { o.Effort = "low"; o.Fast = boolPtr(false) })
-	if err := s.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	got := calls()
-	if !before(got, "session/load", "session/set_config_option effort=low") ||
-		!before(got, "session/set_config_option effort=low", "session/set_config_option fast=false") {
-		t.Fatalf("the load's calls: %q", got)
-	}
-	snap := s.Snapshot()
-	if optCurrent(snap, "effort") != "low" || optCurrent(snap, "fast") != "false" {
-		t.Fatalf("the loaded session is at %s", cfgString(snap.Config))
-	}
-	evs := flushAll(s)
-	wantFoldMatchesSnapshot(t, evs, snap)
-	var after []Event
-	ended := false
-	for _, ev := range evs {
-		if ev.Type == EventReplay && ev.Replay != nil && ev.Replay.Phase == ReplayEnd {
-			ended = true
-			continue
-		}
-		if ended && ev.Type == EventMeta && ev.State != nil && ev.State.Config != nil {
-			after = append(after, ev)
-		}
-	}
-	if len(after) != 2 {
-		t.Fatalf("%d config deltas after the replay, want one per setting:\n%s", len(after), formatEvents(evs))
 	}
 }
 

@@ -77,7 +77,7 @@ func TestCreateStartsASession(t *testing.T) {
 	cmd, argv := s.cmd(0)
 	// --hub-pid: this hub (in this process), for the host's macOS
 	// login-session hint (plan 035 P3).
-	for _, want := range []string{"serve", "--host-id=" + row.HostID, "--workspace=" + work, "--provider=cursor",
+	for _, want := range []string{"serve", "--host-id=" + row.HostID, "--workspace=" + work, "--provider=grok",
 		"--model=m-1", "--effort=high", "--fast", "--no-force", "--no-host-status", "--request-id=req-1",
 		"--request-hash=" + e.RequestHash, "--hub-pid=" + strconv.Itoa(os.Getpid())} {
 		if !slices.Contains(argv, want) {
@@ -138,24 +138,24 @@ func TestCreateRefusesBadParams(t *testing.T) {
 		{"no params", nil, protocol.ReasonBadRequest},
 		{"null", json.RawMessage("null"), protocol.ReasonBadRequest},
 		{"not an object", []int{1}, protocol.ReasonBadRequest},
-		{"an unknown member", map[string]any{"cwd": work, "provider": "cursor", "agentBin": "/bin/sh"}, protocol.ReasonUnknownField},
-		{"a session id", map[string]any{"cwd": work, "provider": "cursor", "sessionId": "s"}, protocol.ReasonUnknownField},
-		{"no cwd", map[string]any{"provider": "cursor"}, protocol.ReasonBadRequest},
-		{"a relative cwd", map[string]any{"cwd": "work", "provider": "cursor"}, protocol.ReasonBadRequest},
-		{"a cwd that does not exist", map[string]any{"cwd": work + "/nope", "provider": "cursor"}, protocol.ReasonBadRequest},
-		{"a cwd that is a file", map[string]any{"cwd": file, "provider": "cursor"}, protocol.ReasonBadRequest},
-		{"a cwd of a number", map[string]any{"cwd": 7, "provider": "cursor"}, protocol.ReasonBadRequest},
-		{"an empty prompt", map[string]any{"cwd": work, "provider": "cursor", "prompt": ""}, protocol.ReasonBadRequest},
-		{"a blank prompt", map[string]any{"cwd": work, "provider": "cursor", "prompt": " \n"}, protocol.ReasonBadRequest},
+		{"an unknown member", map[string]any{"cwd": work, "provider": "grok", "agentBin": "/bin/sh"}, protocol.ReasonUnknownField},
+		{"a session id", map[string]any{"cwd": work, "provider": "grok", "sessionId": "s"}, protocol.ReasonUnknownField},
+		{"no cwd", map[string]any{"provider": "grok"}, protocol.ReasonBadRequest},
+		{"a relative cwd", map[string]any{"cwd": "work", "provider": "grok"}, protocol.ReasonBadRequest},
+		{"a cwd that does not exist", map[string]any{"cwd": work + "/nope", "provider": "grok"}, protocol.ReasonBadRequest},
+		{"a cwd that is a file", map[string]any{"cwd": file, "provider": "grok"}, protocol.ReasonBadRequest},
+		{"a cwd of a number", map[string]any{"cwd": 7, "provider": "grok"}, protocol.ReasonBadRequest},
+		{"an empty prompt", map[string]any{"cwd": work, "provider": "grok", "prompt": ""}, protocol.ReasonBadRequest},
+		{"a blank prompt", map[string]any{"cwd": work, "provider": "grok", "prompt": " \n"}, protocol.ReasonBadRequest},
 		{"an unknown provider", map[string]any{"cwd": work, "provider": "gx"}, protocol.ReasonBadRequest},
 		{"no provider and no default", map[string]any{"cwd": work}, protocol.ReasonBadRequest},
-		{"a null model", map[string]any{"cwd": work, "provider": "cursor", "model": nil}, protocol.ReasonBadRequest},
-		{"a model with a NUL", map[string]any{"cwd": work, "provider": "cursor", "model": "a\x00b"}, protocol.ReasonBadRequest},
-		{"an effort too long", map[string]any{"cwd": work, "provider": "cursor", "effort": strings.Repeat("e", 65)}, protocol.ReasonBadRequest},
-		{"fast of a string", map[string]any{"cwd": work, "provider": "cursor", "fast": "yes"}, protocol.ReasonBadRequest},
-		{"a permission mode there is none of", map[string]any{"cwd": work, "provider": "cursor", "permissionMode": "ask"}, protocol.ReasonBadRequest},
-		{"a request id with a space", map[string]any{"cwd": work, "provider": "cursor", "requestId": "a b"}, protocol.ReasonBadRequest},
-		{"a request id too long", map[string]any{"cwd": work, "provider": "cursor", "requestId": strings.Repeat("r", 65)}, protocol.ReasonBadRequest},
+		{"a null model", map[string]any{"cwd": work, "provider": "grok", "model": nil}, protocol.ReasonBadRequest},
+		{"a model with a NUL", map[string]any{"cwd": work, "provider": "grok", "model": "a\x00b"}, protocol.ReasonBadRequest},
+		{"an effort too long", map[string]any{"cwd": work, "provider": "grok", "effort": strings.Repeat("e", 65)}, protocol.ReasonBadRequest},
+		{"fast of a string", map[string]any{"cwd": work, "provider": "grok", "fast": "yes"}, protocol.ReasonBadRequest},
+		{"a permission mode there is none of", map[string]any{"cwd": work, "provider": "grok", "permissionMode": "ask"}, protocol.ReasonBadRequest},
+		{"a request id with a space", map[string]any{"cwd": work, "provider": "grok", "requestId": "a b"}, protocol.ReasonBadRequest},
+		{"a request id too long", map[string]any{"cwd": work, "provider": "grok", "requestId": strings.Repeat("r", 65)}, protocol.ReasonBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			refusedAs(t, createOn(t, c, tc.params), protocol.CodeBadRequest, tc.reason)
@@ -222,7 +222,7 @@ func TestCreateSpawnFailures(t *testing.T) {
 	}
 	t.Run("no host command", func(t *testing.T) {
 		env := testEnv(t)
-		rn := runWith(t, env, nil, creates("cursor"))
+		rn := runWith(t, env, nil, creates("grok"))
 		c := dial(t, rn.line(t).Socket)
 		c.hello(t)
 		e := refusedAs(t, createOn(t, c, map[string]any{"cwd": t.TempDir()}), protocol.CodeUnavailable, protocol.ReasonSpawnFailed)
@@ -330,7 +330,7 @@ func TestCreateFailureIsKept(t *testing.T) {
 // flight is never forgotten.
 func TestCreateTableEviction(t *testing.T) {
 	setVar(t, &createKeepMax, 2)
-	cr := newCreator(&hub{}, *creates("cursor"))
+	cr := newCreator(&hub{}, *creates("grok"))
 	now := time.Now()
 	done := func(id string, at time.Time) {
 		cr.calls[id] = &createCall{id: id, done: make(chan struct{}), at: at, finished: true}
@@ -365,7 +365,7 @@ func TestCreateReplayAfterARestart(t *testing.T) {
 			env := testEnv(t)
 			gate := gateDir(t)
 			s := hostsAsChildren(t, env, always("gate:"+gate))
-			first := runWith(t, env, nil, creates("cursor"))
+			first := runWith(t, env, nil, creates("grok"))
 			c := dial(t, first.line(t).Socket)
 			c.hello(t)
 			work := t.TempDir()
@@ -379,7 +379,7 @@ func TestCreateReplayAfterARestart(t *testing.T) {
 			if e, listed := listedEntry(t, env, id); !listed || e.RequestID != "r-restart" {
 				t.Fatalf("the gated host is not listed with its request: %+v, %v", e, listed)
 			}
-			second := runWith(t, env, nil, creates("cursor"))
+			second := runWith(t, env, nil, creates("grok"))
 			c2 := dial(t, second.line(t).Socket)
 			c2.hello(t)
 			refusedAs(t, createOn(t, c2, map[string]any{"cwd": work, "requestId": "r-restart"}),
@@ -411,7 +411,7 @@ func TestCreateReplayAfterARestart(t *testing.T) {
 		// already: no wait, no shortened bound, is needed to tell them apart.
 		env := testEnv(t)
 		s := hostsAsChildren(t, env, always("ok"))
-		first := runWith(t, env, nil, creates("cursor"))
+		first := runWith(t, env, nil, creates("grok"))
 		c := dial(t, first.line(t).Socket)
 		c.hello(t)
 		p := map[string]any{"cwd": t.TempDir(), "prompt": "hi", "requestId": "r-old"}
@@ -423,7 +423,7 @@ func TestCreateReplayAfterARestart(t *testing.T) {
 		if e, _ := listedEntry(t, env, res.Session.HostID); time.Since(e.StartedAt) < 2*createStartWait {
 			t.Fatalf("the session's entry says it started at %v: not long before the bound", e.StartedAt)
 		}
-		second := runWith(t, env, nil, creates("cursor"))
+		second := runWith(t, env, nil, creates("grok"))
 		c2 := dial(t, second.line(t).Socket)
 		c2.hello(t)
 		again := result(t, createOn(t, c2, p))
@@ -627,7 +627,7 @@ func TestACreateKeepsTheHubBusy(t *testing.T) {
 	hk := quiet()
 	var g grace
 	g.install(hk)
-	rn := runWith(t, env, hk, creates("cursor"))
+	rn := runWith(t, env, hk, creates("grok"))
 	sock := rn.line(t).Socket
 	h := rn.serving(t)
 	select {
@@ -1127,7 +1127,7 @@ func writeEntry(t *testing.T, env rundir.Env, id, body string) {
 // refused for them (the check itself still holds).
 func TestARepeatIsAnsweredBeforeTheWorldIsChecked(t *testing.T) {
 	env := testEnv(t)
-	cfg, setDefault := mutableCreates("cursor")
+	cfg, setDefault := mutableCreates("grok")
 	s := hostsAsChildren(t, env, func(n int) string {
 		if n == 1 {
 			return "fail"
@@ -1184,14 +1184,14 @@ func TestRecoveryStaysInItsNamespace(t *testing.T) {
 	work := t.TempDir()
 	same := map[string]any{"cwd": work, "prompt": "hi", "requestId": "r-ns"}
 	sa := hostsAsChildren(t, a, always("ok"))
-	rnA := runWith(t, a, nil, creates("cursor"))
+	rnA := runWith(t, a, nil, creates("grok"))
 	ca := dial(t, rnA.line(t).Socket)
 	ca.hello(t)
 	resA := result(t, createOn(t, ca, same))
 	result(t, createOn(t, ca, map[string]any{"cwd": work, "requestId": "r-other"}))
 
 	sb := hostsAsChildren(t, b, always("ok"))
-	rnB := runWith(t, b, nil, creates("cursor"))
+	rnB := runWith(t, b, nil, creates("grok"))
 	cb := dial(t, rnB.line(t).Socket)
 	cb.hello(t)
 	resB := result(t, createOn(t, cb, same))
@@ -1211,7 +1211,7 @@ func TestKeptAnswersAreCappedAsTheyArePublished(t *testing.T) {
 	setVar(t, &createKeepMax, 2)
 	h := &hub{}
 	h.life.init()
-	cr := newCreator(h, *creates("cursor"))
+	cr := newCreator(h, *creates("grok"))
 	cr.calls["flight"] = &createCall{id: "flight", done: make(chan struct{})}
 	for i := range 3 {
 		if perr := h.life.beginCreate(); perr != nil {

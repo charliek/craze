@@ -200,7 +200,7 @@ func TestNoRepoDropsTheBranchSegment(t *testing.T) {
 	if strings.Contains(row, " │  │ ") {
 		t.Fatalf("an empty branch must not leave an empty segment: %q", row)
 	}
-	if !strings.HasPrefix(row, workspaceName(m.cwd)+" │ cursor") {
+	if !strings.HasPrefix(row, workspaceName(m.cwd)+" │ grok") {
 		t.Fatalf("row 1 without a repo: %q", row)
 	}
 }

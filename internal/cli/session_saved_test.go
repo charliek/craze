@@ -34,7 +34,7 @@ import (
 func resumeFlags(t *testing.T, ws string) *tuiFlags {
 	t.Helper()
 	f := launchFlags(t, ws)
-	f.provider, f.model = "cursor", "launch-model"
+	f.provider, f.model = "grok", "launch-model"
 	return f
 }
 
@@ -67,8 +67,8 @@ func TestTheSessionListResumesASavedSession(t *testing.T) {
 			env, ws, cmds := launchHome(t, nil)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 			elsewhere := absDir(t.TempDir())
-			row := sessions.Row{SessionID: "saved-1", Provider: "cursor", CWD: elsewhere, Title: "a saved one", UpdatedAt: time.Now()}
-			load := "cursor:saved-1"
+			row := sessions.Row{SessionID: "saved-1", Provider: "grok", CWD: elsewhere, Title: "a saved one", UpdatedAt: time.Now()}
+			load := "grok:saved-1"
 			if !legacy {
 				row.CrazeID = "0199aaaa-bbbb-7ccc-8ddd-0000000000e1"
 				load = row.CrazeID
@@ -83,8 +83,8 @@ func TestTheSessionListResumesASavedSession(t *testing.T) {
 				started(t, b)
 				info := b.Info()
 				crazeID = info.CrazeSessionID
-				if info.Workspace != elsewhere || info.Provider != "cursor" {
-					t.Fatalf("the resumed session runs %q in %q, want cursor in the row's %q", info.Provider, info.Workspace, elsewhere)
+				if info.Workspace != elsewhere || info.Provider != "grok" {
+					t.Fatalf("the resumed session runs %q in %q, want grok in the row's %q", info.Provider, info.Workspace, elsewhere)
 				}
 				_ = b.Close()
 				return tui.Result{}, nil
@@ -169,7 +169,7 @@ func TestTheSessionListResumesALegacyRowTwiceAtOnce(t *testing.T) {
 		return nil
 	})
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
-	row := sessions.Row{SessionID: "legacy-2", Provider: "cursor", CWD: absDir(t.TempDir()), Title: "a legacy one", UpdatedAt: time.Now()}
+	row := sessions.Row{SessionID: "legacy-2", Provider: "grok", CWD: absDir(t.TempDir()), Title: "a legacy one", UpdatedAt: time.Now()}
 	seedIndexRow(t, row)
 	fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
 		// A failing test lets a host still held go before the launch's
@@ -221,7 +221,7 @@ func TestTheSessionListResumesALegacyRowTwiceAtOnce(t *testing.T) {
 		if host.ref.held {
 			host, held = held, host
 		}
-		stored, ok, err := (&sessions.Store{}).Find("cursor", "legacy-2")
+		stored, ok, err := (&sessions.Store{}).Find("grok", "legacy-2")
 		switch {
 		case err != nil || !ok || stored.CrazeID == "":
 			t.Fatalf("the legacy row after the resumes: %+v, %v, %v", stored, ok, err)
@@ -267,7 +267,7 @@ func TestTheSessionListResumesTheHolderOfASavedRow(t *testing.T) {
 	env, ws, cmds := launchHome(t, nil)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000e3"
-	row := sessions.Row{SessionID: "held-3", Provider: "cursor", CWD: absDir(t.TempDir()), CrazeID: id, Title: "a held one", UpdatedAt: time.Now()}
+	row := sessions.Row{SessionID: "held-3", Provider: "grok", CWD: absDir(t.TempDir()), CrazeID: id, Title: "a held one", UpdatedAt: time.Now()}
 	seedIndexRow(t, row)
 	h := spawned(t, goSpawn(t, context.Background(), spawnOptions{env: env, flags: tuiFlags{force: true, agentBin: fakeAgentPath(t)}, load: id}))
 	if h.err != nil {
@@ -317,7 +317,7 @@ func TestTheSessionListRefusesASavedRowItCannotRun(t *testing.T) {
 		row  sessions.Row
 		want string
 	}{
-		{"its workspace gone", sessions.Row{SessionID: "r-1", Provider: "cursor", CWD: gone, CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000e4"},
+		{"its workspace gone", sessions.Row{SessionID: "r-1", Provider: "grok", CWD: gone, CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000e4"},
 			"craze: that session ran in " + gone + ", which is no longer a directory"},
 		{"its provider unknown", sessions.Row{SessionID: "r-2", Provider: "zed", CWD: absDir(t.TempDir())},
 			`craze: that session's provider "zed" is not one this craze can resume`},

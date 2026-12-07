@@ -28,8 +28,8 @@ func TestProviderRegistryRoundTrip(t *testing.T) {
 		}
 		seen[p.Name()] = true
 	}
-	if got := names; !reflect.DeepEqual(got, []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) {
-		t.Fatalf("Providers order %q, want [cursor grok claude antigravity codex native]", got)
+	if got := names; !reflect.DeepEqual(got, []string{"grok", "claude", "antigravity", "codex", "native"}) {
+		t.Fatalf("Providers order %q, want [grok claude antigravity codex native]", got)
 	}
 }
 
@@ -51,12 +51,12 @@ func TestRetiredProviderIsUnknown(t *testing.T) {
 // as Bins and SkillScan.
 func TestProvidersReturnsCopies(t *testing.T) {
 	got := Providers()
-	got[0] = GrokProvider()
-	if Providers()[0].Name() != cursorName {
+	got[0] = ClaudeProvider()
+	if Providers()[0].Name() != grokName {
 		t.Fatal("Providers handed back the registry itself")
 	}
-	if p, err := ProviderByName(cursorName); err != nil || p.Name() != cursorName {
-		t.Fatalf("ProviderByName(cursor) = %+v, %v after mutating a Providers result", p, err)
+	if p, err := ProviderByName(grokName); err != nil || p.Name() != grokName {
+		t.Fatalf("ProviderByName(grok) = %+v, %v after mutating a Providers result", p, err)
 	}
 }
 

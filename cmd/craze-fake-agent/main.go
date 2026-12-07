@@ -12,6 +12,10 @@ const usage = `craze-fake-agent is a scripted ACP stdio server for tests.
 Usage:
   craze-fake-agent [flags] [ignored...]
 
+The base dialect is grok's (unified build, below): an unprefixed script <name>
+is grok-<name>, the grok- prefix an alias. The claude-, antigravity- and
+codex- scripts speak their own agents' dialects.
+
 Flags:
   -script string
         Scripted behavior (default "echo"):
@@ -24,13 +28,9 @@ Flags:
                       second turn in flight
           tool        emit a tool_call update then a text chunk
           tasks       emit two tool_calls with updates, then text "done tasks"
-          todos       cursor/update_todos requests (replace then merge)
-          todos-notify same list sent as notifications (no JSON-RPC id)
           diff        read tool with rawOutput plus an edit tool with a diff
           bigdiff     edit tool with 200 KiB diff sides
           bash        execute tool completing with exitCode 127
-          task        sub-agent tool with a cursor/task receipt
-          task-late   same, receipt sent before the tool_call
           grok-subagent one grok explore child with progress and finish
           grok-subagent-fail same, child finishes failed
           grok-subagent-two two parallel children, colliding tool ids
@@ -57,14 +57,14 @@ Flags:
                       HERDR_PANE_ID are set in the agent's environment
                       ("none" when none is)
           planmode    session/new in plan mode; replies planned/implementing
-          planmode-card same, plus the cursor/create_plan card cursor sends
           effort      same as echo (session/new includes effort configOptions)
-          modelconfig same as echo, plus a category "model" config option: the
-                      shape of an agent that has no session/set_model and keeps
-                      its model among its options
-          modelconfig-refuse same, and session/set_model is answered -32601: the
-                      whole of that agent, so a client that tried
-                      set_model first would have to fall back to set_config
+          modelconfig same as echo: grok's session/new catalog already
+                      carries the category "model" config option
+          modelconfig-refuse same, and session/set_model is answered -32601:
+                      the shape of an agent that has no session/set_model and
+                      keeps its model among its options, so a client that
+                      tried set_model first would have to fall back to
+                      set_config
           modellate   echo with no model option at session/new and no
                       session/set_model follow-up of its own: the shape of an
                       agent whose FIRST config list arrives only after
@@ -72,13 +72,11 @@ Flags:
                       model value it held before that set_model, is delivered
                       by the test itself (r28 finding 3), so the schedule that
                       exercises it is forced rather than raced on the wire
-          preinstall  modelconfig, but a current_mode_update, a session_info_update
+          preinstall  echo, but a current_mode_update, a session_info_update
                       and a moved config list are sent BEFORE session/new is
                       answered, so every one of them is dispatched ahead of the
                       snapshot that reply carries — and contradicts it
           permission  request allow_once / reject_once and wait for the client
-          ask         emit cursor/ask_question then finish the turn
-          plan        emit cursor/create_plan then finish the turn
           hang        do not finish the prompt until session/cancel
           hang-ack    hang, plus one "ack: <prompt text>" chunk sent first so a
                       client can wait for proof the prompt was read before it
@@ -88,8 +86,8 @@ Flags:
           exit-two-lines reads its first request (craze's initialize), leaves
                       it unanswered, writes "Error: KEYCHAIN LOCKED" and "Run
                       unlock and retry." to stderr and exits 1: an agent that
-                      dies at its start with two lines to say why, as cursor
-                      does on a locked keychain. The request is read first,
+                      dies at its start with two lines to say why, as an
+                      agent does on a locked keychain. The request is read first,
                       so it was written before the exit: the call fails with
                       the exit's status, never with a write's broken pipe
           long-reply  echo's session, but every prompt is answered with 600
@@ -101,76 +99,55 @@ Flags:
           grok-ask    x.ai/ask_user_question then complete
           grok-plan   x.ai/exit_plan_mode then complete
           grok-ask-wrapped wrapped _x.ai/ask_user_question then complete
-          edits       cursor: tool calls ending and naming paths every way a
-                      result's files is told from, then text "edited"
-          grok-edits  the same over the grok dialect: tool names, its plan file
+          grok-edits  tool calls ending and naming paths every way a
+                      result's files is told from (grok's tool names, its plan
+                      file), then text "edited"
+          edit-paths  grok tool calls ending and naming paths every way a
+                      path can be spelled (relative, symlinked, file: URIs,
+                      outside the workspace, 70 at once), then text "edited"
           edit-race   a completed edit before session/new's reply; its failed
                       update after, once CRAZE_FAKE_GATE lets it
-          long-turn   cursor: two 600 ms execute tools then DONE step1 step2;
-                      a second prompt cancels the first and runs instead
-          grok-long-turn same over the grok dialect, with x.ai/queue/changed at
-                      turn start and x.ai/interject merged at the next tool
-                      result (DONE step1 <interjection> step2)
+          grok-long-turn two 600 ms execute tools then DONE step1 step2, with
+                      x.ai/queue/changed at turn start and x.ai/interject
+                      merged at the next tool result (DONE step1
+                      <interjection> step2)
           grok-long-turn-fallback interjections are never merged: each becomes
                       grok's own interject-fallback turn once the session is
                       idle, ended by turn_completed alone
-          load        advertises loadSession; session/load replays a two-chunk
-                      user message, a thought, a pending tool_call completed by
-                      an update, and a reply, then answers {modes, models}
-          grok-load   the same replay tagged _meta.isReplay, with the tool_call
-                      already completed, a subagent_spawned/finished pair and a
-                      turn_completed on _x.ai/session_notification; answers
-                      {models} alone
+          grok-load   advertises loadSession; session/load replays a two-chunk
+                      user message, a thought, a completed tool_call and a
+                      reply, all tagged _meta.isReplay, a
+                      subagent_spawned/finished pair and a turn_completed on
+                      _x.ai/session_notification; answers {models} alone
           load-missing session/load fails -32602 "Session not found"
           load-hang   session/load is never answered
           load-long   session/load replays 600 message chunks then answers
-          load-settings cursor's replay plus a current_mode_update and a
-                      config_option_update, answered by a result that
-                      contradicts both (mode agent, model default, no options)
-          permodel    cursor's per-model catalog (permodel.go): grok-4.6,
-                      composer-2.5, claude-opus-5 and glm-5.2, each with its
-                      own options; set_config_option(model, X) switches and
-                      answers X's catalog, pushing nothing; set_model switches
-                      and answers {}; session/load answers with the current
-                      model's catalog; an echo turn
-          permodel-empty same, and every set_config_option that succeeds
-                      answers {"configOptions": []}
-          permodel-noreply same, and set_config_option(model, X) answers {}
-          permodel-refuse same, and set_config_option(model, …) is refused
-                      -32602 "Unknown model config option: model"
-          permodel-nomodel same, and no catalog carries a model option
-          permodel-pushbefore same, and set_config_option(model, X) writes a
-                      config_option_update just before its reply: X's catalog
-                      with its last option moved to the other value
-          permodel-pushafter the same push, just after the reply
-          permodel-pushmodel-after after the reply, a push of the next
-                      model's catalog, the model moved on to it
-          prompt-dump echo's session, but each prompt is answered with one
-                      chunk listing its blocks: "prompt N: K blocks", then per
-                      block its index and type, a text block's quoted text, an
-                      image's mimeType, data=<base64 length>, bytes=<decoded
-                      length> and uri
-          grok-prompt-dump the same over the grok dialect
+          load-settings grok-load's replay plus a current_mode_update and a
+                      config_option_update, answered by a result that says
+                      nothing of either ({models} alone)
+          grok-prompt-dump echo's session, but each prompt is answered with
+                      one chunk listing its blocks: "prompt N: K blocks", then
+                      per block its index and type, a text block's quoted
+                      text, an image's mimeType, data=<base64 length>,
+                      bytes=<decoded length> and uri
           grok-btw    grok-echo, and _x.ai/btw is answered "btw: <question>" in
                       grok's nested shape ({"result":{"answer":...}}), recorded
                       in the prompt dump as {"btw":"<question>"}; a question
                       holding HOLD-BTW is never answered; the bare x.ai/btw
-                      and every cursor script answer -32601
+                      answers -32601
           grok-btw-missing the same, but _x.ai/btw is answered -32601, as an
                       older grok does
           grok-btw-escape the same, but the answer carries terminal escape
                       sequences ("btw: \x1b[31m<question>\x1b[0m\x07"), and
                       HOLD-BTW is not special
-          reject-image a prompt carrying an image block is refused -32602
-                      (after one message chunk when its text holds SAY-FIRST);
-                      any other prompt is answered as prompt-dump answers
-          grok-reject-image the same refusal over the grok dialect (SAY-FIRST
-                      too); the
-                      resend that follows it first gets a queue/changed naming
-                      the refused prompt (p-<n-1>) alone, by the resend's
-                      block 1, and that prompt's prompt_complete (cancelled),
-                      then its own queue entry, dump, prompt_complete and a
-                      reply carrying its promptId (p-<n>)
+          grok-reject-image a prompt carrying an image block is refused
+                      -32602 (after one message chunk when its text holds
+                      SAY-FIRST); the resend that follows it first gets a
+                      queue/changed naming the refused prompt (p-<n-1>) alone,
+                      by the resend's block 1, and that prompt's
+                      prompt_complete (cancelled), then its own queue entry,
+                      dump, prompt_complete and a reply carrying its promptId
+                      (p-<n>)
 
           claude-basic claude-agent-acp 0.107.3's shape (claude.go): no auth
                       methods, an _auth/status_update after initialize, setup
@@ -210,8 +187,8 @@ Flags:
                       "Authentication required"
 
 Every script advertises promptCapabilities as its dialect's live agent does:
-image true for the cursor scripts and the grok- ones (the unified build),
-false for the grok-legacy ones (grok 1.0.x).
+image true for the grok scripts (the unified build), false for the
+grok-legacy ones (grok 1.0.x).
 
 The grok- scripts answer as the unified grok build does (grok.go):
 cached_token and grok.com auth, modes default/plan/ask, and a per-model
@@ -224,26 +201,15 @@ the new model's default effort and keeps the session's fast; every set answers
 the options, then sends an _x.ai/session_notification model_changed and pushes
 the same options as a config_option_update, in that order (live grok 2.0.13).
 
-The grok variants (grokvariants.go) run an unprefixed script's behaviour over
-that unified dialect, for the tests of craze behaviours no dialect owns:
-
-          grok-hang, grok-hang-ack, grok-commands, grok-nocommands,
-          grok-callorder, grok-load-missing, grok-load-hang,
-          grok-authfail, grok-noauth, grok-permission
-                      their unprefixed script, unchanged (grok-noauth
-                      advertising no sign-in method in place of grok's)
-          grok-preinstall preinstall's mode, title and moved catalog before
-                      session/new's reply, the catalog grok's with the model
-                      on composer-2.5
-          grok-edit-race edit-race, the raced call a search_replace
-          grok-planmode planmode, starting in plan, its implement mode
-                      grok's default
-          grok-load-long load-long's 600 chunks tagged _meta.isReplay, and
-                      grok's {models} result
-          grok-load-settings grok-load's replay plus load-settings' mode and
-                      catalog updates, tagged, and grok's {models} result
-          grok-modellate session/new's catalog without its model option, and
-                      session/set_model answered {} for any id, as modellate
+The dialect-neutral behaviours above (grokvariants.go) run over that unified
+dialect, named bare or grok-<name> alike; where one speaks around session/new
+it is grok-shaped: preinstall's mode, title and moved catalog land before
+session/new's reply with the model on composer-2.5; edit-race's raced call is
+a search_replace; planmode starts in plan, its implement mode grok's default;
+load-long's 600 chunks are tagged _meta.isReplay and answered by grok's
+{models}; modellate's session/new catalog lacks its model option, and
+session/set_model is answered {} for any id; modelconfig-refuse answers
+session/set_model -32601; noauth advertises no sign-in method.
 
           grok-legacy grok 1.0.x's shape over grok-echo: xai.api_key and
                       cached_token, image:false, no modes, one model
@@ -251,11 +217,9 @@ that unified dialect, for the tests of craze behaviours no dialect owns:
                       and a set_config_option answered {}
           grok-legacy-prompt-dump grok-prompt-dump over that same shape
 
-The load scripts (load, grok-load, and the load- scripts and their grok
-variants) refuse session/new with an error, so a test can prove no
-client fell back to it. The permodel scripts advertise loadSession and answer
-both. Every other script advertises loadSession false and answers
-session/load with -32601.
+The load scripts (grok-load and the load- scripts) refuse session/new with an
+error, so a test can prove no client fell back to it. Every other script
+advertises loadSession false and answers session/load with -32601.
 
 Environment:
   --version            print CRAZE_FAKE_ADAPTER_VERSION (default 0.107.3) and
@@ -345,9 +309,9 @@ starts. Sent twice with the same names it is a repeat of an identical catalog. L
 "SET-TITLE <text>" sends a session_info_update titled <text>, the agent naming
 its own session.
 
-Unknown arguments (including acp, --force, agent, stdio, --always-approve,
---yolo, --no-auto-update, --trust, --dangerously-skip-permissions) are ignored
-so this binary can stand in for cursor-agent acp, grok agent stdio or agy acp.
+Unknown arguments (including acp, agent, stdio, --always-approve, --yolo,
+--no-auto-update, --dangerously-skip-permissions) are ignored so this binary
+can stand in for grok agent stdio, claude-agent-acp or agy acp.
 `
 
 func main() {
@@ -418,44 +382,14 @@ func main() {
 		}
 		return
 	}
-	switch script {
-	case "review-complete-on-cancel", "review-short", "review-damaged-index", "dirty_tree", "stall", "empty", "echo", "followup", "tool", "tasks", "effort", "modelconfig", "modelconfig-refuse",
-		"modellate", "preinstall", "permission", "ask", "plan",
-		"hang", "hang-ack", "sigint-hold", "authfail", "noauth", "todos", "todos-notify", "diff", "bigdiff",
-		"bash", "task", "task-late", "commands", "nocommands", "callorder", "markdown", "title", "planmode", "planmode-card",
-		"env", "turnfail", "long-reply",
-		"grok-echo", "grok-ask", "grok-plan", "grok-ask-wrapped", "edits", "grok-edits", "edit-race",
-		"grok-subagent", "grok-subagent-fail", "grok-subagent-two", "grok-subagent-two-hold", "grok-subagent-nested",
-		"grok-subagent-late", "grok-subagent-late-hold", "grok-subagent-hold", "grok-subagent-cancel", "grok-subagent-cancel-early",
-		"long-turn", "grok-long-turn", "grok-long-turn-fallback",
-		"load", "grok-load", "load-missing", "load-hang", "load-long", "load-settings",
-		"permodel", "permodel-empty", "permodel-noreply", "permodel-refuse", "permodel-nomodel",
-		"permodel-pushbefore", "permodel-pushafter", "permodel-pushmodel-after",
-		"prompt-dump", "grok-prompt-dump", "reject-image", "grok-reject-image",
-		"grok-btw", "grok-btw-missing", "grok-btw-escape",
-		"grok-legacy", "grok-legacy-prompt-dump",
-		"exit-two-lines",
-		"grok-hang", "grok-hang-ack", "grok-commands", "grok-nocommands", "grok-callorder",
-		"grok-preinstall", "grok-edit-race",
-		"grok-load-missing", "grok-load-hang", "grok-load-long", "grok-load-settings", "grok-modellate",
-		"grok-authfail", "grok-noauth", "grok-planmode", "grok-permission",
-		"claude-basic", "claude-load",
-		"claude-ask", "claude-ask-odd", "claude-plan", "claude-plan-odd", "claude-steer",
-		"claude-wake", "claude-wake-early", "claude-wake-placeholder", "claude-wake-placeholder-late",
-		"claude-wake-opentool", "claude-wake-nousage", "claude-wake-trailing",
-		"claude-replay-load", "claude-notice-idle", "claude-compaction-idle",
-		"claude-subagent", "claude-subagent-nested", "claude-subagent-early-child",
-		"claude-subagent-reuse", "claude-subagent-unknown", "claude-child-ask",
-		"claude-held-bg-subagent", "claude-unattended-bg",
-		"claude-usage", "claude-overage", "claude-errors",
-		"antigravity-basic", "antigravity-loggedout":
-	default:
+	script = canonicalScript(script)
+	if !knownGrokScript(script) && !knownOtherScript(script) {
 		fmt.Fprintf(os.Stderr, "craze-fake-agent: unknown script %q\n", script)
 		os.Exit(2)
 	}
 	dumpArgv()
 	dumpEnv()
-	if script == "exit-two-lines" {
+	if behaviourOf(script) == "exit-two-lines" {
 		exitTwoLines()
 	}
 	if err := run(script); err != nil {
@@ -465,7 +399,7 @@ func main() {
 }
 
 // exitTwoLines is exit-two-lines (plan 035 A6): an agent that dies at its
-// start with two lines on its stderr, as cursor does on a locked keychain.
+// start with two lines on its stderr, as an agent does on a locked keychain.
 // It reads its first request — craze's initialize — before it says anything,
 // so that request was written while the agent ran: the call is still pending
 // at the exit and fails with the exit's status (acp: agent exited: exit
@@ -475,6 +409,25 @@ func exitTwoLines() {
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 	fmt.Fprint(os.Stderr, "Error: KEYCHAIN LOCKED\nRun unlock and retry.\n")
 	os.Exit(1)
+}
+
+// knownOtherScript reports whether script is one of the claude or agy
+// scripts the fake runs.
+func knownOtherScript(script string) bool {
+	switch script {
+	case "claude-basic", "claude-load",
+		"claude-ask", "claude-ask-odd", "claude-plan", "claude-plan-odd", "claude-steer",
+		"claude-wake", "claude-wake-early", "claude-wake-placeholder", "claude-wake-placeholder-late",
+		"claude-wake-opentool", "claude-wake-nousage", "claude-wake-trailing",
+		"claude-replay-load", "claude-notice-idle", "claude-compaction-idle",
+		"claude-subagent", "claude-subagent-nested", "claude-subagent-early-child",
+		"claude-subagent-reuse", "claude-subagent-unknown", "claude-child-ask",
+		"claude-held-bg-subagent", "claude-unattended-bg",
+		"claude-usage", "claude-overage", "claude-errors",
+		"antigravity-basic", "antigravity-loggedout":
+		return true
+	}
+	return false
 }
 
 func dumpArgv() {

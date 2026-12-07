@@ -57,14 +57,14 @@ func withCalls(handler func(*acp.Message)) func(*acp.Message) {
 // loop, or — with CRAZE_FAKE_SET_GATE naming a FIFO — on a goroutine of its
 // own once one byte has been read from that FIFO, the read loop reading on
 // meanwhile. One byte answers one set. A set of the option
-// CRAZE_FAKE_SET_REFUSE names is refused instead, when its turn comes: -32602,
-// as cursor refuses a set it will not take.
+// CRAZE_FAKE_SET_REFUSE names is refused instead, when its turn comes: -32602
+// "Invalid params", data.message saying which (invalidParams).
 func (s *server) setGated(msg *acp.Message, handle func(*acp.Message)) {
 	run := func() {
 		var p acp.SetConfigParams
 		_ = json.Unmarshal(msg.Params, &p)
 		if refuse := os.Getenv("CRAZE_FAKE_SET_REFUSE"); refuse != "" && refuse == p.ConfigID {
-			_ = s.conn.ReplyErr(msg.ID, pmInvalidParams("Refused config option: "+p.ConfigID))
+			_ = s.conn.ReplyErr(msg.ID, invalidParams("Refused config option: "+p.ConfigID))
 			return
 		}
 		handle(msg)
@@ -112,4 +112,11 @@ func awaitSetGate(path string) {
 			return
 		}
 	}
+}
+
+// invalidParams is a -32602 "Invalid params" refusal whose data.message says
+// which refusal it is.
+func invalidParams(message string) *acp.RPCError {
+	data, _ := json.Marshal(map[string]string{"message": message})
+	return &acp.RPCError{Code: acp.CodeInvalidParams, Message: "Invalid params", Data: data}
 }

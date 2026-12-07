@@ -132,9 +132,9 @@ func TestTheRecorderWritesEachNewCatalog(t *testing.T) {
 	env := catalogEnv(t)
 	fc := &fakeCatalog{}
 	var log lockedBuffer
-	r := newCatalogRecorder(env, agent.CursorProvider(), fc.snapshot, &log)
+	r := newCatalogRecorder(env, agent.GrokProvider(), fc.snapshot, &log)
 	if r == nil {
-		t.Fatal("cursor has no recorder")
+		t.Fatal("grok has no recorder")
 	}
 	clock := stepRecorder(t, r)
 	t1 := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
@@ -144,7 +144,7 @@ func TestTheRecorderWritesEachNewCatalog(t *testing.T) {
 	r.changed()
 	clock.reading()
 	clock.at(at(0))
-	got := cached(t, env, "cursor", "grok-4.6", "composer")
+	got := cached(t, env, "grok", "grok-4.6", "composer")
 	if !got.ObservedAt.Equal(at(0)) || got.Models[0].Name != "Grok 4.6" || got.Models[1].Name != "" {
 		t.Fatalf("recorded %+v", got)
 	}
@@ -157,12 +157,12 @@ func TestTheRecorderWritesEachNewCatalog(t *testing.T) {
 	fc.set(agent.ModelInfo{ID: "grok-4.6", Name: "Grok 4.6"})
 	r.changed()
 	clock.reading()
-	if got := cached(t, env, "cursor", "grok-4.6", "composer"); !got.ObservedAt.Equal(at(0)) {
+	if got := cached(t, env, "grok", "grok-4.6", "composer"); !got.ObservedAt.Equal(at(0)) {
 		t.Fatalf("the same catalog was written again, at %v", got.ObservedAt)
 	}
 	// A changed one: written, at its own reading's time.
 	clock.at(at(2))
-	if got := cached(t, env, "cursor", "grok-4.6"); !got.ObservedAt.Equal(at(2)) {
+	if got := cached(t, env, "grok", "grok-4.6"); !got.ObservedAt.Equal(at(2)) {
 		t.Fatalf("the changed catalog was recorded at %v", got.ObservedAt)
 	}
 
@@ -196,7 +196,7 @@ func TestTheRecorderWritesEachNewCatalog(t *testing.T) {
 	case <-time.After(catalogStep):
 		t.Fatalf("the recorder did not close within %v", catalogStep)
 	}
-	if got := cached(t, env, "cursor", "last"); !got.ObservedAt.Equal(at(5)) {
+	if got := cached(t, env, "grok", "last"); !got.ObservedAt.Equal(at(5)) {
 		t.Fatalf("the pending catalog was recorded at %v", got.ObservedAt)
 	}
 	r.close()
@@ -218,7 +218,7 @@ func TestTheRecorderRefusesACatalogWithABadModel(t *testing.T) {
 	env := catalogEnv(t)
 	fc := &fakeCatalog{}
 	var log lockedBuffer
-	r := newCatalogRecorder(env, agent.CursorProvider(), fc.snapshot, &log)
+	r := newCatalogRecorder(env, agent.GrokProvider(), fc.snapshot, &log)
 	clock := stepRecorder(t, r)
 	t1 := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	at := func(n int) time.Time { return t1.Add(time.Duration(n) * time.Minute) }
@@ -229,7 +229,7 @@ func TestTheRecorderRefusesACatalogWithABadModel(t *testing.T) {
 	r.changed()
 	clock.reading()
 	clock.at(at(0))
-	cached(t, env, "cursor", "composer")
+	cached(t, env, "grok", "composer")
 
 	// A bad model beside two good ones (one new): nothing written — not
 	// the good two alone. The next kick's reading proves that one done.
@@ -239,7 +239,7 @@ func TestTheRecorderRefusesACatalogWithABadModel(t *testing.T) {
 	clock.at(at(1))
 	r.changed()
 	clock.reading()
-	if got := cached(t, env, "cursor", "composer"); !got.ObservedAt.Equal(at(0)) {
+	if got := cached(t, env, "grok", "composer"); !got.ObservedAt.Equal(at(0)) {
 		t.Fatalf("a catalog with a bad model was recorded: the cache was written at %v", got.ObservedAt)
 	}
 	want := "craze serve: the model catalog cache: not recorded: model 3 of 3 (id \"two-lines\", name \"Two\\nLines\") cannot be cached\n"
@@ -254,7 +254,7 @@ func TestTheRecorderRefusesACatalogWithABadModel(t *testing.T) {
 	r.changed()
 	clock.reading()
 	clock.at(at(3))
-	if got := cached(t, env, "cursor", "composer", "two-lines"); !got.ObservedAt.Equal(at(3)) {
+	if got := cached(t, env, "grok", "composer", "two-lines"); !got.ObservedAt.Equal(at(3)) {
 		t.Fatalf("the good catalog was recorded at %v", got.ObservedAt)
 	}
 	r.close()
@@ -269,7 +269,7 @@ func TestTheRecorderIsOnlyAnACPProviders(t *testing.T) {
 	if r := newCatalogRecorder(catalogEnv(t), agent.NativeProvider(), nil, nil); r != nil {
 		t.Fatal("native has a catalog recorder")
 	}
-	for _, p := range []agent.Provider{agent.CursorProvider(), agent.GrokProvider()} {
+	for _, p := range []agent.Provider{agent.GrokProvider(), agent.ClaudeProvider()} {
 		r := newCatalogRecorder(catalogEnv(t), p, func() agent.Snapshot { return agent.Snapshot{} }, nil)
 		if r == nil {
 			t.Fatalf("%s has no catalog recorder", p.Name())
@@ -312,15 +312,15 @@ func TestTheRecorderSaysWhatItCouldNotWrite(t *testing.T) {
 }
 
 // TestServeRecordsItsAgentsCatalog: a real craze serve, over the fake
-// cursor, records the catalog session/new installed — in HOME's cache tree,
+// grok, records the catalog session/new installed — in HOME's cache tree,
 // not under CRAZE_HOME — and a stop leaves it there for the next list.
 func TestServeRecordsItsAgentsCatalog(t *testing.T) {
 	env, ws := serveHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--workspace", ws)
 	r.waitServing(t, env, true)
-	got := cached(t, env, "cursor", "default", "composer")
-	if got.Models[0].Name != "Default" || got.Models[1].Name != "Composer" {
+	got := cached(t, env, "grok", "composer-2.5", "gpt-6.2-sol", "muse-spark-1.3", "kimi-k3")
+	if got.Models[0].Name != "Composer 2.5" || got.Models[1].Name != "GPT-6.2 Sol" {
 		t.Fatalf("recorded %+v", got)
 	}
 	if _, err := os.Stat(os.Getenv("CRAZE_HOME") + "/catalogs"); !errors.Is(err, fs.ErrNotExist) {
@@ -330,5 +330,5 @@ func TestServeRecordsItsAgentsCatalog(t *testing.T) {
 	if err := r.result(t, serveStep); err != nil {
 		t.Fatalf("craze serve after SIGTERM: %v", err)
 	}
-	cached(t, env, "cursor", "default", "composer")
+	cached(t, env, "grok", "composer-2.5", "gpt-6.2-sol", "muse-spark-1.3", "kimi-k3")
 }

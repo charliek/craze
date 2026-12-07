@@ -49,7 +49,7 @@ func TestAHubWhoseCrazeIsGoneNamesTheRemedyAndStaysUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := hostsAsChildrenOf(t, env, link, always("ok"))
-	rn := runWith(t, env, nil, creates("cursor"))
+	rn := runWith(t, env, nil, creates("grok"))
 	sock := rn.line(t).Socket
 	rn.serving(t)
 	bystander := dial(t, sock)

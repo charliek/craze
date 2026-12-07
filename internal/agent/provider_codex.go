@@ -56,7 +56,7 @@ func CodexProvider() Provider {
 		displayName:     codexName,
 		modeKinds:       codexModeKinds,
 		startModes:      codexStartModes,
-		implementPrompt: cursorImplementPrompt,
+		implementPrompt: implementPlanPrompt,
 		defaultBins:     []string{codexBin},
 		spawnArgs:       []string{"app-server", "--listen", "stdio://"},
 		loginHint:       codexLoginHint,

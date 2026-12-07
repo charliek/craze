@@ -345,7 +345,7 @@ func TestAFailedRewriteIsMadeGoodByTheNext(t *testing.T) {
 			}
 
 			s := tui.NewStubNoPrimary()
-			s.SetProvider(agent.CursorProvider())
+			s.SetProvider(agent.ClaudeProvider())
 			eng, err := engine.New(s, engine.Options{})
 			if err != nil {
 				t.Fatal(err)
@@ -356,7 +356,7 @@ func TestAFailedRewriteIsMadeGoodByTheNext(t *testing.T) {
 			if err := eng.Start(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			got := waitEntry(t, path, func(e rundir.Entry) bool { return e.Ready && e.Provider == "cursor" })
+			got := waitEntry(t, path, func(e rundir.Entry) bool { return e.Ready && e.Provider == "claude" })
 			if failNext.Load() {
 				t.Fatal("the hand-over's rewrite was never attempted")
 			}

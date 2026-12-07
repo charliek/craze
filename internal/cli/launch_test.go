@@ -259,7 +259,7 @@ func TestALaunchIsItsHostsClient(t *testing.T) {
 			t.Errorf("persist %v, viewer %v: the host persists, and the TUI is no viewer", cfg.PersistProvider, cfg.Viewer)
 		case cfg.Host == nil:
 			t.Error("the launching TUI has no host-status hub with a host's gate met")
-		case !cfg.ProviderLocked || cfg.Provider.Name() != "cursor":
+		case !cfg.ProviderLocked || cfg.Provider.Name() != "grok":
 			t.Errorf("provider %q locked %v", cfg.Provider.Name(), cfg.ProviderLocked)
 		}
 		return tui.Result{}, nil
@@ -300,7 +300,7 @@ func TestALaunchSpawnsOneHostTheTUIAdopts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewBackend: %v", err)
 		}
-		// A host this launch spawned: the TUI checks its start (LM-2(a)).
+		// A host this launch spawned (SpawnedHost).
 		if lb, ok := b.(*launchedBackend); !ok || !lb.SpawnedHost() {
 			t.Fatalf("the backend %T does not say this launch spawned its host", b)
 		}
@@ -318,7 +318,7 @@ func TestALaunchSpawnsOneHostTheTUIAdopts(t *testing.T) {
 	switch {
 	case cmds.count() != 1:
 		t.Fatalf("%d hosts spawned, want 1", cmds.count())
-	case !hasArg(argv, "--provider=cursor") || hasArg(argv, "--load=") || hasArg(argv, "--continue"):
+	case !hasArg(argv, "--provider=grok") || hasArg(argv, "--load=") || hasArg(argv, "--continue"):
 		t.Fatalf("the host's command line %q", argv)
 	case !hasArg(argv, "--no-host-status"):
 		t.Fatalf("the launching TUI's --no-host-status did not reach its host: %q", argv)
@@ -348,7 +348,7 @@ func TestANewSessionIsPersistedAsTheTUIWouldPersistIt(t *testing.T) {
 			t.Setenv("CRAZE_PROVIDER", "no-such-provider")
 			config := writeCrazeConfig(t, "theme = \"gruvbox\"\n")
 			fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
-				if !cfg.FallbackDefault || cfg.Provider.Name() != "cursor" {
+				if !cfg.FallbackDefault || cfg.Provider.Name() != "grok" {
 					t.Fatalf("the premise: provider %q, fallback %v", cfg.Provider.Name(), cfg.FallbackDefault)
 				}
 				b, err := cfg.NewBackend(cfg.Provider, explicit)
@@ -362,7 +362,7 @@ func TestANewSessionIsPersistedAsTheTUIWouldPersistIt(t *testing.T) {
 			if err := runTUI(nil, launchFlags(t, ws), hostEnv{}); err != nil {
 				t.Fatalf("runTUI: %v", err)
 			}
-			if got := hasArg(argvOf(t, cmds, 0), "--provider=cursor"); got != explicit {
+			if got := hasArg(argvOf(t, cmds, 0), "--provider=grok"); got != explicit {
 				t.Fatalf("--provider passed %v, want %v: %q", got, explicit, argvOf(t, cmds, 0))
 			}
 			e := onlyHost(t, env)
@@ -373,7 +373,7 @@ func TestANewSessionIsPersistedAsTheTUIWouldPersistIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Contains(string(body), `provider = "cursor"`); got != explicit {
+			if got := strings.Contains(string(body), `provider = "grok"`); got != explicit {
 				t.Fatalf("the provider persisted %v, want %v: %q", got, explicit, body)
 			}
 		})
@@ -391,8 +391,8 @@ func TestContinueSpawnsALoadOfItsRow(t *testing.T) {
 		t.Run(fmt.Sprintf("legacy %v", legacy), func(t *testing.T) {
 			env, ws, cmds := launchHome(t, nil)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "load")
-			row := sessions.Row{SessionID: "load-1", Provider: "cursor", CWD: absDir(ws), UpdatedAt: time.Now()}
-			want := "--load=cursor:load-1"
+			row := sessions.Row{SessionID: "load-1", Provider: "grok", CWD: absDir(ws), UpdatedAt: time.Now()}
+			want := "--load=grok:load-1"
 			if !legacy {
 				row.CrazeID = "0199aaaa-bbbb-7ccc-8ddd-0000000000d1"
 				want = "--load=" + row.CrazeID
@@ -403,7 +403,7 @@ func TestContinueSpawnsALoadOfItsRow(t *testing.T) {
 				switch {
 				case cfg.Continue == nil || cfg.Continue.SessionID != "load-1" || cfg.Continue.CrazeID != row.CrazeID:
 					t.Fatalf("Continue %+v, want the row", cfg.Continue)
-				case !cfg.Loading || !cfg.ProviderLocked || cfg.Provider.Name() != "cursor":
+				case !cfg.Loading || !cfg.ProviderLocked || cfg.Provider.Name() != "grok":
 					t.Fatalf("loading %v, locked %v, provider %q", cfg.Loading, cfg.ProviderLocked, cfg.Provider.Name())
 				}
 				if locks, _ := filepath.Glob(filepath.Join(env.Home, ".cache", "craze", "locks", "*.lock")); len(locks) != 0 {
@@ -458,7 +458,7 @@ func TestContinueOfAHeldSessionAttaches(t *testing.T) {
 	})
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000d2"
-	seedIndexRow(t, sessions.Row{SessionID: "held-2", Provider: "cursor", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
+	seedIndexRow(t, sessions.Row{SessionID: "held-2", Provider: "grok", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
 	polled := pollSignal(t)
 	holding := goSpawn(t, context.Background(), spawnOptions{env: env, flags: tuiFlags{force: true, agentBin: fakeAgentPath(t)}, load: id})
 	// After goSpawn's cleanup, so it runs first: a failing test lets the
@@ -608,7 +608,7 @@ func TestALaunchFailureIsAStartFailure(t *testing.T) {
 		_, ws, _ := launchHome(t, nil)
 		t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 		fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
-			_, err := cfg.LoadBackend(agent.CursorProvider(), sessions.Row{SessionID: "gone", Provider: "cursor", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000d3"})
+			_, err := cfg.LoadBackend(agent.GrokProvider(), sessions.Row{SessionID: "gone", Provider: "grok", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-0000000000d3"})
 			var refused *tui.Refusal
 			switch {
 			case !errors.As(err, &refused):
@@ -1020,7 +1020,7 @@ func TestAHostThatCannotBindIsAStartFailure(t *testing.T) {
 			env, ws, cmds := launchHome(t, nil)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 			const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000d6"
-			seedIndexRow(t, sessions.Row{SessionID: "bind-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
+			seedIndexRow(t, sessions.Row{SessionID: "bind-1", Provider: "grok", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
 			t.Setenv("CRAZE_RUNTIME_DIR", unusableRuntimeDir(t))
 			var spawnErr error
 			var view string
@@ -1058,7 +1058,7 @@ func TestAHostThatCannotBindIsAStartFailure(t *testing.T) {
 			argv := []string{"--workspace", ws, "--agent-bin", fakeAgentPath(t)}
 			switch from {
 			case "a known provider":
-				argv = append(argv, "--provider", "cursor")
+				argv = append(argv, "--provider", "grok")
 			case "the resume picker":
 				argv = append(argv, "--resume")
 			}
@@ -1248,7 +1248,7 @@ func TestAReattachSpawnsNothing(t *testing.T) {
 			env, ws, cmds := launchHome(t, nil)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 			const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000d9"
-			seedIndexRow(t, sessions.Row{SessionID: "re-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
+			seedIndexRow(t, sessions.Row{SessionID: "re-1", Provider: "grok", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
 			holder, err := spawnNow(t, spawnOptions{env: env, flags: tuiFlags{force: true, agentBin: fakeAgentPath(t)}, load: id})
 			if err != nil {
 				t.Fatalf("the host's spawn: %v", err)
@@ -1323,7 +1323,7 @@ func TestAReattachToAStoppingHostSpawnsInstead(t *testing.T) {
 	})
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000da"
-	seedIndexRow(t, sessions.Row{SessionID: "re-2", Provider: "cursor", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
+	seedIndexRow(t, sessions.Row{SessionID: "re-2", Provider: "grok", CWD: absDir(ws), CrazeID: id, UpdatedAt: time.Now()})
 
 	// The stopping host: serving the session, started, its attach fence up.
 	rh, _ := servingHost(t, env, io.Discard)
@@ -1331,7 +1331,7 @@ func TestAReattachToAStoppingHostSpawnsInstead(t *testing.T) {
 		t.Fatalf("the stopping host's claim: %v", err)
 	}
 	stub := tui.NewStubNoPrimary()
-	stub.SetProvider(agent.CursorProvider())
+	stub.SetProvider(agent.GrokProvider())
 	eng, err := engine.New(stub, engine.Options{CrazeSessionID: id})
 	if err != nil {
 		t.Fatal(err)

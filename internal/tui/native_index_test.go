@@ -84,7 +84,6 @@ func TestResumableSplitsFromHidden(t *testing.T) {
 		p                 agent.Provider
 		hidden, resumable bool
 	}{
-		{agent.CursorProvider(), false, true},
 		{agent.GrokProvider(), false, true},
 		{native, false, true},
 		{planted, true, false},

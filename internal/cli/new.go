@@ -20,6 +20,7 @@ import (
 	"github.com/charliek/craze/internal/errkind"
 	"github.com/charliek/craze/internal/hub"
 	"github.com/charliek/craze/internal/protocol"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/tui"
 	"github.com/charliek/craze/internal/version"
@@ -71,7 +72,7 @@ const (
 )
 
 // newProviderChoices is the providers craze new's no-default refusal names,
-// as a choice: "cursor, grok or native".
+// as a choice: "grok, claude, antigravity, codex or native".
 var newProviderChoices = joinOrPlain(agent.ProviderNames())
 
 // newClient is who craze new says it is to the hub.
@@ -123,7 +124,7 @@ func newNewCmd() *cobra.Command {
 			"session instead (craze ps --saved lists them), or answers the one running it already. Without --provider the hub's " +
 			"configured default (config.toml's provider) starts it. With --wait it starts an unattended " +
 			"session itself, without the hub — questions answered with their first option; a plan ends its " +
-			"turn and comes back in the result (cursor and grok are never told it was accepted) — " +
+			"turn and comes back in the result (grok is never told it was accepted) — " +
 			"sends it the prompt (PROMPT, --prompt-file, or stdin) and waits for its turn's result, as " +
 			"craze wait prints one; craze send continues the session.",
 		Args: cobra.ArbitraryArgs,
@@ -154,7 +155,7 @@ func newNewCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.title, "title", "", "name the session this from its start, pinned as /rename pins a title (one line, at most 120 characters)")
 	cmd.Flags().BoolVar(&f.json, "json", false, "print the hub's answer (session.create's result, or with --load session.reopen's) as JSON; with --wait, the result")
 	cmd.Flags().BoolVar(&f.allowSame, allowSameProviderFlag, false, "start the session even on the provider the agent running this command is on "+
-		"(CRAZE_SESSION_PROVIDER, or Claude Code's, cursor-agent's, agy's, or Codex's own marker), which craze new otherwise refuses")
+		"(CRAZE_SESSION_PROVIDER, or Claude Code's, grok's, agy's, or Codex's own marker), which craze new otherwise refuses")
 	cmd.Flags().StringVar(&f.load, "load", "", "reopen this saved session through the hub instead of starting one: an id craze ps --saved prints, "+
 		"or a whole craze or provider session id; it waits for the session's start and sends no prompt")
 	// --wait (plan 041 §3.2): another path, past the hub — the session's
@@ -190,6 +191,16 @@ func runNew(cmd *cobra.Command, f *newFlags, args []string) error {
 	provider, err := newProvider(f, newDefaultTarget)
 	if err != nil {
 		return err
+	}
+	// A create naming no provider over a retired default (plan 060 A2):
+	// the hub starts its successor, and says so only on its log, so the
+	// warning every default path prints is said here, once, on stderr —
+	// stdout, --json's included, is the create's alone. Before the guard,
+	// as craze new --wait says it: a refusal "as grok" then has its reason
+	// beside it. config.toml is left as it is (newTargetOf binds no
+	// successor).
+	if configured := tui.ConfigProvider(); provider == "" && retired.Note(configured) != "" {
+		warnRetiredProvider(cmd.ErrOrStderr(), configured, configSource)
 	}
 	if provider, err = newGuard(f, provider, newDefaultTarget); err != nil {
 		return err
@@ -415,12 +426,19 @@ func newRequestID() (string, error) {
 	return "new-" + hex.EncodeToString(b[:]), nil
 }
 
-// newDefaultTarget is the provider a plain craze new's create would start: the
-// running hub's own default (sessions.createOptions.defaultProvider), or —
+// newDefaultTarget is the default a plain craze new's create would start on:
+// the running hub's own default (sessions.createOptions.defaultProvider), or —
 // with no hub running, or one that cannot say — the config file's, which the
 // hub this create starts will read (hubCreates' tui.ConfigProvider). "" for
-// none; the create's own refusal says so.
+// none; the create's own refusal says so. A retired id in the config file
+// (plan 060 A2) is answered as it is, and no hub is asked: every hub reads
+// its default from that file, and this craze's answers a retired one's
+// successor in its place (hubDefaultProvider), which would hide that it is
+// one. Its callers take the answer through newTargetOf.
 func newDefaultTarget() string {
+	if id := tui.ConfigProvider(); retired.Note(id) != "" {
+		return id
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), hubBudget)
 	defer cancel()
 	if sock, err := hub.Find(ctx, rundir.ProcessEnv(), protocol.ConnectionCapabilities{CreateOptions: true}); err == nil {
@@ -434,19 +452,36 @@ func newDefaultTarget() string {
 	return tui.ConfigProvider()
 }
 
+// newTargetOf is the provider a create that names none starts on the default
+// id (newDefaultTarget's answer), and whether the create may name it — bind
+// it, so that the hub, which reads its default again when it creates, cannot
+// start another (review C2b 4): id itself, bound; or for a retired id (plan
+// 060 A2) its successor, never bound. A create naming its provider makes it a
+// choice, which the new session saves as the next plain craze's default,
+// rewriting config.toml; one naming none leaves the retired id to the hub and
+// its host, which resolve it to the same successor as the fallback it is and
+// save nothing.
+func newTargetOf(id string) (string, bool) {
+	if r, ok := retired.Lookup(id); ok {
+		return r.Successor, false
+	}
+	return id, true
+}
+
 // newProvider is the provider craze new's create names: --provider, checked
 // by its id alone (plan 037 LC-4) and held to --fast (refuseFast); or, with
 // none, "" — the hub's own default — unless --fast was given. Then --fast is
-// held to the provider the create would start (target: newDefaultTarget;
-// plan 052 § J2's rule for the target, review F3), exit 2 on claude, and that
-// provider is the one named.
+// held to the provider the create would start (target: newDefaultTarget,
+// through newTargetOf; plan 052 § J2's rule for the target, review F3), exit
+// 2 on claude, and that provider is the one named — unless it stands in for a
+// retired default (newTargetOf), which is left to the hub.
 func newProvider(f *newFlags, target func() string) (string, error) {
 	provider := strings.TrimSpace(f.provider)
 	if provider != "" {
 		return provider, f.checkNamedProvider(provider)
 	}
 	if f.fast {
-		if id := target(); id != "" {
+		if id, bind := newTargetOf(target()); id != "" {
 			if p, err := agent.ProviderByName(id); err == nil {
 				if err := f.refuseFast(p); err != nil {
 					return "", err
@@ -455,7 +490,9 @@ func newProvider(f *newFlags, target func() string) (string, error) {
 				// default again when it creates, and one changed in between
 				// would start a provider this check never saw. Only when the
 				// check ran: with no --fast the hub's own default stands.
-				return id, nil
+				if bind {
+					return id, nil
+				}
 			}
 		}
 	}
@@ -480,10 +517,12 @@ func (f *newFlags) refuseFast(p agent.Provider) error {
 // newGuard is plain craze new's self-delegation guard (plan 052 § J2, R2-6),
 // on the provider the create would start: provider when one is named, and
 // otherwise the hub's own default (target: newDefaultTarget, read before the
-// create), resolved only when there is a caller to check it against. A
+// create, through newTargetOf — a retired default is checked as its
+// successor), resolved only when there is a caller to check it against. A
 // default that passes is bound into the create, as --fast's is (newProvider),
-// so the id checked is the one the create starts; with no default, or one no
-// provider has, nothing is checked and the hub's own refusal stands.
+// so the id checked is the one the create starts — but never a retired
+// default's successor (newTargetOf); with no default, or one no provider has,
+// nothing is checked and the hub's own refusal stands.
 func newGuard(f *newFlags, provider string, target func() string) (string, error) {
 	if f.allowSame || !callerKnown() {
 		return provider, nil
@@ -491,9 +530,12 @@ func newGuard(f *newFlags, provider string, target func() string) (string, error
 	if provider != "" {
 		return provider, selfDelegation(provider, false)
 	}
-	id := target()
+	id, bind := newTargetOf(target())
 	if _, err := agent.ProviderByName(id); id == "" || err != nil {
 		return "", nil
+	}
+	if !bind {
+		return "", selfDelegation(id, false)
 	}
 	return id, selfDelegation(id, false)
 }

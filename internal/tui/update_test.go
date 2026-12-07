@@ -133,7 +133,7 @@ func TestViewStatusRowsAndComposer(t *testing.T) {
 	if !strings.Contains(view, chipYolo) {
 		t.Fatalf("missing the permission chip:\n%s", view)
 	}
-	if !strings.Contains(view, "cursor │ Grok (medium) │ 0m") {
+	if !strings.Contains(view, "grok │ Grok (medium) │ 0m") {
 		t.Fatalf("row 1 should be provider, model (effort), elapsed:\n%s", view)
 	}
 	if !strings.Contains(view, modeChipAgent+statusDot+modeHint+statusDot+chipYolo) {
@@ -157,7 +157,7 @@ func TestStatusStartingBeforeStart(t *testing.T) {
 	if !strings.Contains(view, "starting…") {
 		t.Fatalf("missing starting:\n%s", view)
 	}
-	if strings.Contains(view, "cursor") {
+	if strings.Contains(view, "grok │") {
 		t.Fatalf("the session line fills in only after Start:\n%s", view)
 	}
 	if !strings.Contains(view, chipYolo) {
@@ -413,18 +413,18 @@ func TestEscCancelsWorkingTurn(t *testing.T) {
 	assertPrompts(t, stub, "wait")
 }
 
-// TestEscDuringTheCatalogWaitSettlesTheTurn is Esc while the first prompt is
-// still held back for the agent's command catalog. That prompt opened no turn,
-// so the session emits nothing at all for it and its error is the whole of the
-// ending — and what it has to leave on screen is what every other cancel
-// leaves: the draft where the user typed it, the note under it, no error.
+// TestEscDuringThePreOpenWaitSettlesTheTurn is Esc while the first prompt is
+// claimed but held before its turn opens (the Stub's ParkNext; live, the
+// pre-open wait is claude's fast-mode reset, awaitFastFix). That prompt opened
+// no turn, so the session emits nothing at all for it and its only ending is
+// agent.ErrPromptCancelled — and what it has to leave on screen is what every
+// other cancel leaves: the draft where the user typed it, the note under it,
+// no error.
 //
 // Both commands run for real — the one Enter returned, which parks, and the one
 // Esc returned, which frees it — so the ending the model settles on is the
-// session's own and not one written here. What this does not test is the race
-// that follows: the session-level TestCancelDuringTheWaitLeavesTheNextPromptAlone
-// owns what Cancel may still do once the freed prompt has returned.
-func TestEscDuringTheCatalogWaitSettlesTheTurn(t *testing.T) {
+// session's own and not one written here.
+func TestEscDuringThePreOpenWaitSettlesTheTurn(t *testing.T) {
 	isolateSkillsHome(t)
 	stub := NewStub()
 	m := New(Config{Session: stub, Workspace: t.TempDir(), Yolo: true})
@@ -2694,7 +2694,7 @@ func TestPlanOfferIgnoresEmptyAssistantChunks(t *testing.T) {
 // race it permuted (plan 021 C4). This is the same scenario driven for real: the
 // turn plans, raises a card, and ends; the card owns Enter while it is up, so
 // nothing is offered; answering it leaves the offer standing, because a live
-// plan-mode turn always produces a cursor/create_plan card before the ending that
+// plan-mode turn may produce a plan card before the ending that
 // arms the offer. The card-plus-offer flow is also driven against the wire by the
 // plan-mode frame goldens.
 func TestPlanOfferSurvivesAnAnsweredCard(t *testing.T) {
@@ -2711,8 +2711,8 @@ func TestPlanOfferSurvivesAnAnsweredCard(t *testing.T) {
 	m = pumpUntil(t, m, hasCard)
 
 	// The card is answered while its own turn is still running, which is the
-	// only order the wire produces — cursor blocks on the request and ends the
-	// turn once it has its answer — and, since plan 021 §4, the only order
+	// only order the wire produces — the agent blocks on the request and ends
+	// the turn once it has its answer — and, since plan 021 §4, the only order
 	// there is: a card whose turn ended is removed with the turn (the ask
 	// registry ends it), so a card cannot be left standing to be answered
 	// afterwards. The offer-hidden-behind-a-card case has its own test, where
@@ -2809,8 +2809,8 @@ func TestPlanOfferEscWhileWorkingRetiresIt(t *testing.T) {
 	}
 }
 
-// TestPlanOfferSurvivesACreatePlanCard is the live scenario, reduced. cursor
-// answers a plan-mode turn with a cursor/create_plan card *and* assistant text,
+// TestPlanOfferSurvivesACreatePlanCard is the live scenario, reduced. An agent
+// may answer a plan-mode turn with a plan card *and* assistant text,
 // in that order, so a card arrival that retired the offer meant the offer could
 // never appear in a real session — which is exactly what the live run at 120x40
 // found. The card suppresses while it is up; answering it leaves the offer.
@@ -2819,7 +2819,7 @@ func TestPlanOfferSurvivesACreatePlanCard(t *testing.T) {
 	m = intoPlanMode(t, m)
 	sc := scriptHeld()
 	m = startScripted(t, m, sess, "plan it", sc)
-	// The order cursor really sends: some text, the plan card, more text, done.
+	// The order a live agent sends: some text, the plan card, more text, done.
 	sess.Emit(agent.Event{Type: agent.EventText, Text: "I'll look at main.go first."})
 	sess.Emit(agent.Event{Type: agent.EventPlan, Plan: &agent.PlanEvent{
 		ID:       "plan-1",
@@ -2833,8 +2833,8 @@ func TestPlanOfferSurvivesACreatePlanCard(t *testing.T) {
 	if m.planOffering() {
 		t.Fatal("the card is still up and owns Enter")
 	}
-	// Answered while its own turn is still running, which is the order cursor
-	// sends and, since plan 021 §4, the only one there is: a card whose turn
+	// Answered while its own turn is still running, which is the order the wire
+	// produces and, since plan 021 §4, the only one there is: a card whose turn
 	// ended is removed with it.
 	m, _ = press(m, runeKey('a'))
 	if m.cardOpen() {

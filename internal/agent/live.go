@@ -130,14 +130,9 @@ type session struct {
 	stampedFeedback callFlags
 	// toolPub keeps an update's merge, stamp and publish together
 	// (publishToolDelta). Never taken with mu held.
-	toolPub sync.Mutex
-	// taskReceipts holds cursor/task receipts whose tool_call has not landed
-	// yet; it is bounded and cleared at turn end so an unmatched receipt can
-	// never leak or attach itself to a later tool with a reused id.
-	taskReceipts     map[string]TaskInfo
-	taskReceiptOrder []string
-	subagents        map[string]*subagentRec
-	subagentOrder    []string
+	toolPub       sync.Mutex
+	subagents     map[string]*subagentRec
+	subagentOrder []string
 	// subagentFinishSeq stamps records in the order they finished, which is
 	// not spawn order; the finished-record cap evicts by it.
 	subagentFinishSeq uint64
@@ -232,18 +227,12 @@ type session struct {
 	cancelsActive int
 	fastFix       chan struct{}
 	interjectSeq  int
-	// plugins are the on-disk plugin entries discovered once, in Start,
-	// before session/new; they never change again. commandsSeen records that
-	// the agent's first available_commands_update has been applied, which is
-	// what takes the resolved names out of their provisional all-qualified
-	// spelling. Both are read under s.mu, because a Prompt can run against
-	// them while an update is rewriting the resolution. commandsApplied is
+	// commandsSeen records that the agent's first available_commands_update
+	// has been applied; it is read under s.mu. commandsApplied is
 	// commandsSeen as something to block on: it closes in the same locked
-	// section that sets the flag, so a prompt that read the flag as false is
-	// guaranteed to see the close — and it closes at the END of that section,
-	// after the catalog's own delta is enqueued, so a waiter that flushes on
-	// waking covers that delta too.
-	plugins         []PluginEntry
+	// section that sets the flag — at the END of that section, after the
+	// catalog's own delta is enqueued, so a waiter that flushes on waking
+	// covers that delta too.
 	commandsSeen    bool
 	commandsApplied chan struct{}
 	// skills are the provider's disk skills as the last scan applied found
@@ -264,12 +253,8 @@ type session struct {
 	// promptImage is what initialize said of image blocks
 	// (acp.InitializeResult.PromptImage), kept for every prompt's choice
 	// between image blocks and path text (plan 033 §3.4). Written once by
-	// Start, beside plugins, and read under s.mu.
+	// Start, beside the skills, and read under s.mu.
 	promptImage bool
-	// catalogAbort is the abort channel of the one prompt parked in that wait,
-	// nil when none is. It lives on the session because the prompt holding it
-	// has opened no turn yet, so Cancel has nothing else to find it by.
-	catalogAbort chan struct{}
 	// titlePinned is /rename's pin: once set, an agent session_info_update no
 	// longer replaces the title. Options.TitlePinned seeds it on a load, so
 	// the pin survives any number of --continues, and on a new session
@@ -370,12 +355,8 @@ type session struct {
 
 // agentSections is one flag per snapshot section the agent's own updates can
 // write while the session/new install is still pending. Commands are not among
-// them: the install has always carried those over on its own (start), and the
-// resolved plugins are derived from them rather than written.
+// them: the install has always carried those over on its own (start).
 type agentSections struct{ mode, title, config, model bool }
-
-// taskReceiptCap bounds the parked receipts of a single turn.
-const taskReceiptCap = 32
 
 // wireOutcome is what became of one turn's session/prompt: still on its way
 // out, written, refused before the wire, or failed without reaching it.
@@ -468,7 +449,6 @@ func newSession(opts Options) *session {
 		tools:     make(map[string]ToolEvent),
 
 		commandsApplied: make(chan struct{}),
-		taskReceipts:    make(map[string]TaskInfo),
 		subagents:       make(map[string]*subagentRec),
 		gate:            claudeGate{first: make(chan struct{})},
 	}
@@ -484,7 +464,6 @@ func newSession(opts Options) *session {
 		p := *opts.Provider
 		s.opts.Provider = &p
 	}
-	s.opts.PluginDirs = append([]string(nil), opts.PluginDirs...)
 	// The log is built once the provider is settled, because a journal's
 	// header names it, with the binary as it was asked for: which file that
 	// name resolves to is Start's to settle (the session note).
@@ -552,7 +531,6 @@ func (s *session) AnnounceSeed() bool {
 	return true
 }
 
-// provider is the agent behind this session; nil Options.Provider is cursor.
 // binaryNotFound is acp's lookup failure with what to do about it (plan 037
 // LC-3), added here because only here are the provider and the config file
 // known: "…; install it, or set [agents].<id> in <config file>". acp's own
@@ -566,11 +544,13 @@ func binaryNotFound(err error, id string) error {
 	return fmt.Errorf("%w; install it, or set [agents].%s in %s", err, id, config)
 }
 
+// provider is the agent behind this session; nil Options.Provider is the
+// default provider, grok (DefaultProvider).
 func (s *session) provider() Provider {
 	if s.opts.Provider != nil {
 		return *s.opts.Provider
 	}
-	return CursorProvider()
+	return DefaultProvider()
 }
 
 // clientRef reads the spawned client under the lock; it is nil before Start
@@ -800,8 +780,6 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 	client.SetRefusedRequestHandler(s.onRefusedRequest)
 	client.SetAskHandler(s.onAskQuestion)
 	client.SetPlanHandler(s.onCreatePlan)
-	client.SetTodosHandler(s.onUpdateTodos)
-	client.SetTaskHandler(s.onTaskReceipt)
 	client.SetEarlyAnswerHandler(s.onEarlyAnswer)
 	client.SetInterjectionHandler(func(n acp.InterjectionNotification) {
 		s.onInterjection(interjectionText{Text: n.Text})
@@ -821,8 +799,8 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 	}
 	// The last check before a prompt's bytes go out (review C2b 2): held
 	// while claude's fast mode is being reset, refused once the session has
-	// stopped or while the overage guard's trip record holds. Cursor and grok
-	// never have any of these.
+	// stopped or while the overage guard's trip record holds. Grok never has
+	// any of these.
 	client.SetPromptGate(s.promptGate)
 	if p.isClaude() {
 		// A child whose agent is gone never reports again: its row ends
@@ -854,15 +832,12 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 		// browser login); say how to fix it instead of hanging later.
 		return true, fmt.Errorf("agent: no supported auth method (run `%s`)", s.provider().LoginHint())
 	}
-	// The disk scan runs before session/new so the first snapshot the session
-	// ever publishes already carries its plugins; a catalog update that beats
-	// session/new home then has entries to resolve against.
-	plugins := s.discoverPlugins(cwd)
-	// The disk skills, for the same reason and at the same point (plan 043
-	// P5's install trigger): the install's catalog already lists them, so a
+	// The disk skills run before session/new so the first snapshot the
+	// session ever publishes already carries them (plan 043 P5's install
+	// trigger): the install's catalog already lists them, so a
 	// client attaching once the session is up sees them in its first snapshot
 	// rather than in a delta a scan sends a moment later. On Start's goroutine
-	// and under no lock, as the plugin scan is; the scanner is not armed yet,
+	// and under no lock; the scanner is not armed yet,
 	// so no other scan can be running. Every later scan is the scanner's.
 	//
 	// The walk is bounded by Start's own context as well as the scanner's
@@ -875,7 +850,6 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 		return true, err
 	}
 	s.mu.Lock()
-	s.plugins = plugins
 	s.skills = skills
 	s.skillDir, s.skillHome = cwd, home
 	// An agent that did not say takes none: ACP's baseline is text.
@@ -1072,18 +1046,14 @@ func (s *session) start(ctx context.Context) (teardown bool, _ error) {
 	// — may have changed the option since (review branch item 5). A list that
 	// changed rides the install delta below.
 	s.configModelsLocked()
-	// Same locked section as the carry-over on purpose: the names resolve
-	// against whatever commands survived it, so an update that arrived early
-	// is honoured and one that arrives next redoes the work.
-	s.snap.Plugins = s.resolvePluginsLocked()
-	// And the catalog built from all of it — the modes session/new brought,
-	// the commands and plugin rows just settled, the skills Start scanned —
+	// The catalog built from all of it — the modes session/new brought,
+	// the commands just settled, the skills Start scanned —
 	// in the same section, so the install delta restates it (plan 043 P3).
 	s.snap.Slash = SlashCatalogFor(s.snap, s.skills).Items
 	// The install is a change like any other, and it is the first one a client
 	// folding the stream ever sees: without it, everything session/new brought
-	// — the mode, the model, the options, the catalog, the resolved plugins,
-	// and the --mode/--model tail written into `snap` above — would be in
+	// — the mode, the model, the options, the catalog, and the --mode/--model
+	// tail written into `snap` above — would be in
 	// Snapshot() and in no delta at all, and a folding client would be
 	// permanently behind (r23 finding 2). One delta, carrying every section the
 	// install wrote, in the section that wrote them; Event.Mode and Event.Text
@@ -1404,8 +1374,8 @@ func (s *session) noteDirectModelSetLocked(cfg []ConfigOption, before string) {
 
 // modelBeforeSetCap bounds modelBeforeSet. Eight distinct pre-set values is
 // far past anything a real session reaches before its agent advertises a model
-// option at all — cursor advertises one from session/new, and grok
-// advertises one as soon as they list anything — and the overflow answer
+// option at all — grok advertises one as soon as it lists any model, from
+// session/new on the unified build — and the overflow answer
 // suppresses rather than adopts, so the bound can be small.
 const modelBeforeSetCap = 8
 
@@ -1444,7 +1414,7 @@ func (s *session) stderrSink() io.Writer {
 
 // loadSession is Start's session/load path: the replay, bracketed.
 //
-// The bracket is a phase, not a wire tag — cursor replays with no _meta at all
+// The bracket is a phase, not a wire tag — a replay need carry no _meta at all
 // (plan 013 §2.1) — and it closes only once the restored snapshot is in place,
 // so EventReplay{end} means "the session is ready to read", not merely "the
 // wire went quiet". Everything the replay accumulated on the way through — tool
@@ -1535,7 +1505,6 @@ func (s *session) loadSession(ctx context.Context, client *acp.Client, initRes *
 	s.snap.CurrentMode = restored.CurrentMode
 	s.snap.SessionID = res.SessionID
 	s.snap.Provider = s.provider().Info()
-	s.snap.Plugins = s.resolvePluginsLocked()
 	// The catalog over the restored modes and whatever commands the replay
 	// left, with the skills Start scanned (plan 043 P3), restated below.
 	s.snap.Slash = SlashCatalogFor(s.snap, s.skills).Items
@@ -1622,55 +1591,6 @@ func (s *session) flushReplayUserCtx(ctx context.Context) {
 	s.emitCtx(ctx, Event{Type: EventUser, Text: text})
 }
 
-// discoverPlugins runs the provider's plugin scan for this workspace. It never
-// fails: a --plugin-dir that is not there, and one handed to a provider that
-// reads its plugins off the wire instead, are each one line on the session's
-// stderr. Plugins are an extra, and a session that refused to start over one
-// would be strictly worse than a session without them.
-func (s *session) discoverPlugins(workspace string) []PluginEntry {
-	scan := s.provider().PluginScan()
-	// Both of this closure's lines are craze's own — "plugin dirs ignored for
-	// …" below and "plugin dir skipped: …" from the package function — so
-	// both go to Diag, not the agent's own Stderr lane (§3.7.1).
-	diag := s.opts.Diag
-	if diag == nil {
-		diag = s.opts.Stderr
-	}
-	warn := func(msg string) {
-		if diag == nil {
-			return
-		}
-		fmt.Fprintln(diag, msg)
-	}
-	if !scan.Dirs && len(s.opts.PluginDirs) > 0 {
-		warn("plugin dirs ignored for " + s.provider().Name())
-	}
-	return discoverPlugins(scan, workspace, HomeDir(), s.opts.PluginDirs, warn)
-}
-
-// resolvePluginsLocked names the discovered entries against what the agent has
-// advertised so far. s.mu must be held: the snapshot's plugin list and the
-// commands it was resolved against have to change together, or a prompt reading
-// one and the menu drawing the other would disagree about what a name means.
-func (s *session) resolvePluginsLocked() []PluginCommand {
-	if len(s.plugins) == 0 {
-		return nil
-	}
-	taken := make([]string, 0, len(s.snap.Commands))
-	for _, c := range s.snap.Commands {
-		taken = append(taken, c.Name)
-	}
-	return ResolvePluginNames(s.plugins, taken, !s.commandsSeen)
-}
-
-// pluginLookupLocked is every spelling the resolved rows can be typed by. It is
-// derived rather than kept, so there is no third thing to rewrite in step with
-// the other two: the menu's rows and the wire's lookup are the same list read
-// twice under the same lock.
-func (s *session) pluginLookupLocked() map[string]pluginTarget {
-	return buildPluginLookup(s.plugins, s.snap.Plugins)
-}
-
 // authMethod is the provider's pick against what initialize advertised: the
 // first of its preferred methods, for an agent running in cwd, that is offered
 // and, when it needs an env key, backed by one. No advertised methods means no
@@ -1709,12 +1629,6 @@ func (s *session) unstart() {
 	s.mu.Unlock()
 }
 
-// catalogWait bounds the one wait of §3.3. Five seconds is longer than any
-// catalog observed live and short enough that a prompt which will never be
-// expanded is not held hostage to one. It is a var only so the tests can
-// shorten it; nothing in craze writes it.
-var catalogWait = 5 * time.Second
-
 // startSettingWait bounds each start setting's set (startSet; plan 032 X47).
 // The TUI's start and a detached host's both run Start under
 // context.Background(), so without it an agent that advertises effort or fast
@@ -1722,114 +1636,6 @@ var catalogWait = 5 * time.Second
 // admits, and the host's idle cleanup waits on its readiness. It is a var only
 // so the tests can shorten it; nothing in craze writes it.
 var startSettingWait = 15 * time.Second
-
-// awaitCatalog holds a prompt back, once and briefly, for the agent's first
-// available_commands_update. Until that update is applied every plugin row
-// shows its qualified spelling (§3.2), so a bare /probe-echo resolves to
-// nothing — and a one-shot `craze prompt` sends before the update lands, which
-// is how a live run put the draft on the wire verbatim and left the model to
-// guess what /probe-echo meant.
-//
-// It waits only where waiting can change the answer: the first update has not
-// been applied, the session has plugins at all, and the draft names something
-// the lookup cannot answer yet. So a qualified spelling never waits, a draft
-// with no slash in it never waits, grok — which has no plugins — never waits,
-// and nothing waits again once the catalog has landed. Falling through the
-// timeout is exactly the behaviour without this: resolve against whatever is
-// known and send, which is safe, because an unexpanded /name reaches the agent
-// as the text the user typed.
-//
-// The alternative — resolving bare names against the provisional catalog — is
-// precisely the wrong-meaning window §3.2 exists to close, and is not done.
-//
-// A waiting prompt is cancellable: it registers an abort channel that Cancel
-// closes, because the turn it would open does not exist yet and s.inPrompt —
-// the only thing Cancel used to look at — is still false. The channel it
-// registered comes back to Prompt, which clears it under the lock that opens
-// the turn; nil means nothing waited.
-//
-// A registered wait reserves the prompt slot: a second Prompt arriving while
-// one is parked is refused here with ErrPromptInFlight, the same answer
-// s.inPrompt would give it a step later. The registration is a prompt that has
-// not opened its turn yet, so without the reservation the second caller would
-// overwrite s.catalogAbort — leaving Cancel able to close only the later
-// channel while the first waiter woke on the timeout and went on to open a turn
-// and reach the wire, which is the prompt Esc was pressed to stop. A second
-// caller that would not have waited at all (a qualified name, plain text) is
-// refused for the same reason: starting its turn while a waiter is parked
-// leaves two prompts racing for one slot. Nothing has been spent at this point,
-// so the refusal costs the refused caller nothing to roll back. Begin's claim
-// now refuses such a caller a step earlier; this stays the wait's own guard.
-//
-// A prompt that has been cancelled since its claim does not park at all. The
-// Cancel that marked it looked for a wait to abort in the same locked section
-// and found none, so it is waiting on the wire instead, and a parked prompt
-// would hold it there for the whole window. Registering nothing sends the
-// prompt straight on to its opening, which withdraws it.
-func (s *session) awaitCatalog(ctx context.Context, text string) (chan struct{}, error) {
-	s.mu.Lock()
-	if s.catalogAbort != nil {
-		s.mu.Unlock()
-		return nil, acp.ErrPromptInFlight
-	}
-	applied := s.commandsApplied
-	var abort chan struct{}
-	if !s.cancelling && !s.commandsSeen && len(s.plugins) > 0 && hasUnresolvedSlash(text, s.pluginLookupLocked()) {
-		abort = make(chan struct{})
-		s.catalogAbort = abort
-	}
-	s.mu.Unlock()
-	if abort == nil {
-		return nil, nil
-	}
-	timer := time.NewTimer(catalogWait)
-	defer timer.Stop()
-	select {
-	case <-applied:
-	case <-timer.C:
-	case <-ctx.Done():
-	case <-s.done:
-	case <-abort:
-	}
-	return abort, nil
-}
-
-// clearCatalogWaitLocked takes the wait's registration back and reports whether
-// Cancel closed it. It runs in the same locked section that marks the turn
-// started, so an Esc can never land between the end of the wait and the
-// bookkeeping: a Cancel either finds the registration — and this returns true,
-// before the turn has been opened — or finds no wait and marks the prompt,
-// which the same section then withdraws, or finds the turn and cancels that.
-func (s *session) clearCatalogWaitLocked(abort chan struct{}) bool {
-	if abort == nil {
-		return false
-	}
-	if s.catalogAbort == abort {
-		s.catalogAbort = nil
-	}
-	select {
-	case <-abort:
-		return true
-	default:
-		return false
-	}
-}
-
-// abortCatalogWaitLocked ends a pending catalog wait, at most once, and reports
-// whether it ended one: the registration is dropped under the same lock that
-// closes it, so a second Cancel finds nothing to close and answers false. A
-// prompt already on the wire is not this — that turn is the agent's to cancel —
-// which is why a registration is only honoured while there is no turn in
-// flight. The caller holds s.mu: Cancel, which has to look for the wait and
-// mark the prompt cancelling in one locked section.
-func (s *session) abortCatalogWaitLocked() bool {
-	if s.inPrompt || s.catalogAbort == nil {
-		return false
-	}
-	close(s.catalogAbort)
-	s.catalogAbort = nil
-	return true
-}
 
 // Prompt is Begin and its continuation back to back, on the caller's own
 // goroutine. It claims nothing earlier than the prompt itself starts, so a
@@ -1845,9 +1651,8 @@ func (s *session) Prompt(ctx context.Context, text string) (Result, error) {
 // written here, after the claim and with s.mu released, and the continuation
 // that comes back writes the prompt_end its own (Result, error) says (plan 020
 // §3.5). Wrapping the continuation rather than the prompt's body is what makes
-// every ending a record: a claim that was refused, a prompt withdrawn before
-// the wire and one cancelled in the catalog wait all return from here, and
-// none of them reaches the body at all.
+// every ending a record: a claim that was refused and a prompt withdrawn
+// before the wire all return from here, and neither reaches the body at all.
 func (s *session) Begin(text string) func(context.Context) (Result, error) {
 	run := s.claim(text)
 	return s.log.wrapPrompt(journal.PromptKindPrompt, text, run)
@@ -1895,8 +1700,8 @@ func (s *session) claim(text string) func(context.Context) (Result, error) {
 	return func(ctx context.Context) (Result, error) { return s.prompt(ctx, text, wire) }
 }
 
-// prompt is the claim's continuation: the claimed prompt from its catalog wait to
-// the end of its turn.
+// prompt is the claim's continuation: the claimed prompt from its claim to the
+// end of its turn.
 func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Result, error) {
 	// One release for the whole claim, whichever way it ends. done is set once
 	// the turn has opened; until then there is no turn to close, only the claim
@@ -1932,7 +1737,6 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 			// The turn is no longer the one an ask can be parked against: a
 			// request that arrives now belongs to no turn of craze's own.
 			s.token = TurnToken{}
-			s.clearTaskReceiptsLocked()
 			close(done)
 		}
 		s.mu.Unlock()
@@ -1946,10 +1750,6 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 	// session it stopped refuses the prompt (review F1): no turn goes out
 	// while fast mode may be on.
 	if err := s.awaitFastFix(ctx); err != nil {
-		return Result{}, err
-	}
-	abort, err := s.awaitCatalog(ctx, text)
-	if err != nil {
 		return Result{}, err
 	}
 	// The registry's name for this turn, minted before the section that opens
@@ -1967,13 +1767,6 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 	token := s.asks.BeginTurn()
 	defer s.asks.EndTurn(token)
 	s.mu.Lock()
-	if s.clearCatalogWaitLocked(abort) {
-		// Cancelled while waiting. Nothing was opened, nothing was sent and
-		// nothing will be emitted, so saying so to the caller is the whole of
-		// it — the turn it drew is its own to settle.
-		s.mu.Unlock()
-		return Result{}, ErrPromptCancelled
-	}
 	if s.cancelling {
 		// Cancelled since the claim, and the turn is not open: withdraw. The
 		// Cancel that marked it is waiting on this wire, and withdrawn tells it
@@ -2007,42 +1800,17 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 	s.doneEmitted = false
 	done = make(chan struct{})
 	s.promptDone = done
-	// The references are read in the same locked section as everything else
-	// the turn depends on: an available_commands_update landing now either
-	// renamed the entries before this prompt resolved them or after, never
-	// halfway through.
-	refs := pluginRefs(text, s.pluginLookupLocked())
 	images := s.promptImage
 	s.mu.Unlock()
 	images = images || s.provider().imagesDespiteCapability
 
 	// The attachment envelope comes off here, and the images it names are read
 	// from the host's own directory (plan 033 §3.4, live_images.go); what the
-	// host refused is journaled, never shown. The references above were read
-	// from the same text: the envelope is invisible to them (SplitShellContext).
+	// host refused is journaled, never shown.
 	body, ims := s.readImages(text, images)
-	// Block 1 is the draft; what craze expanded follows it, then the images.
-	// The events go out from the hook, which runs only once the client has
-	// accepted the prompt: a refused one expanded nothing, because nothing was
-	// sent.
-	blocks, expanded := promptBlocks(body, refs, ims)
+	// Block 1 is the draft, then the images.
+	blocks := promptBlocks(body, ims)
 	ims.dropData()
-	var accepted func()
-	if len(expanded) > 0 {
-		accepted = func() {
-			for _, cmd := range expanded {
-				// Its own copy, not a pointer into the shared slice: the event
-				// outlives this loop. And emitted under the prompt's own
-				// context, because this hook runs before the request is
-				// written: a consumer that has stopped draining would
-				// otherwise hold the prompt back from the wire entirely,
-				// where every other event of a turn only holds back the turn.
-				if !s.emitCtx(ctx, Event{Type: EventCommand, Command: &cmd}) {
-					return
-				}
-			}
-		}
-	}
 	// sent reports the bytes leaving, and it reports them into this attempt's
 	// own wire, never s.wire: on grok it can run after PromptBlocks has
 	// returned, and by then s.wire may be the next turn's — or this turn's
@@ -2052,7 +1820,7 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 	if testBeforeWire != nil {
 		testBeforeWire(s)
 	}
-	res, err := client.PromptBlocks(ctx, blocks, accepted, sent)
+	res, err := client.PromptBlocks(ctx, blocks, nil, sent)
 	// The outcome is settled the moment the client returns — before the
 	// rollback below and before the deferred release — so a Cancel landing
 	// anywhere after this finds it decided. The first outcome wins: a prompt
@@ -2093,7 +1861,7 @@ func (s *session) prompt(ctx context.Context, text string, wire *turnWire) (Resu
 	// becomes the claim's, so a Cancel from here lands behind it.
 	if next := s.imageResendWire(err, ims, client); next != nil {
 		wire = next
-		again, _ := promptBlocks(body, refs, ims.asPathText())
+		again := promptBlocks(body, ims.asPathText())
 		res, err = s.resendAsPathText(ctx, client, wire, again, err, len(ims.atts))
 	}
 	// The turn is over the moment Prompt returns, whichever way it went.
@@ -2209,8 +1977,8 @@ func refusedBeforeWire(err error) bool {
 // closeInFlightTools settles every tool the turn left running. Grok answers
 // a cancel with the turn's end and nothing more: the interrupted tool never
 // gets a terminal tool_call_update, so without this its row spins forever and
-// the status row keeps counting it. Cursor closes its own tools, so this
-// finds nothing there.
+// the status row keeps counting it. On an agent that closes its own tools
+// this finds nothing.
 //
 // turn is the ending turn's number: on claude only the tools that turn opened
 // are closed (C8 K7), never one a turn of the agent's own opened after the
@@ -2297,14 +2065,13 @@ func (s *session) modelDeltaLocked() *StateDelta {
 
 // changeModel asks the agent to move to modelID, by one call when the catalog
 // allows it (plan 025 design 2, §1.2): set_config_option on the model's option,
-// which cursor answers with modelID's whole catalog and grok with the same
-// catalog and a push. With no model option advertised it is set_model, as it
-// always was, and it falls back to set_model too when the agent refuses the
-// config path itself — -32601, the method it lacks, or -32602 whose data says
-// the option is unknown (X1.3). Every other refusal is the change refused:
-// cursor's "Invalid model value" and grok's "unknown model id" (X2) are both
-// -32602, and both say the model, not the path, is wrong — nothing changed, and
-// the error is the caller's.
+// which grok answers with modelID's whole catalog and a push of it. With no
+// model option advertised it is set_model, as it always was, and it falls back
+// to set_model too when the agent refuses the config path itself — -32601, the
+// method it lacks, or -32602 whose data says the option is unknown (X1.3).
+// Every other refusal is the change refused: "Invalid model value" and grok's
+// bare "unknown model id" (X2) are both -32602, and both say the model, not the
+// path, is wrong — nothing changed, and the error is the caller's.
 //
 // Nothing is written here. What the answering reply says is installed by the
 // read loop before the call returns (onSettingsReply); the caller announces it.
@@ -2328,8 +2095,8 @@ func (s *session) changeModel(ctx context.Context, client *acp.Client, modelID s
 
 // startModelRefusal is a --model the agent would not move to at the session's
 // start. changeModel has already sent a refused path on to set_model, so a
-// -32602 it returns says the model is wrong (cursor's "Invalid model value",
-// grok's "unknown model id"): said so, naming the model craze asked for and the
+// -32602 it returns says the model is wrong ("Invalid model value", grok's
+// bare "unknown model id"): said so, naming the model craze asked for and the
 // reply's own Message, as RPCError.Error always has, and classified as what
 // another attempt would meet again. Never the reply's Data, which is the agent's
 // own diagnostic, free to quote a request or a credential, and which goes on from
@@ -2357,7 +2124,7 @@ func (e *modelRefusedError) ErrorInfo() errkind.Info {
 	return errkind.New(errkind.ModelNotFound)
 }
 
-// unknownConfigOption is how cursor's -32602 for an option id the current
+// unknownConfigOption is how an agent's -32602 for an option id the current
 // model does not have begins its data.message ("Unknown model config option:
 // model"); its other -32602, "Invalid model value: X", is a model refused.
 const unknownConfigOption = "Unknown model config option"
@@ -2684,9 +2451,9 @@ func (s *session) ForeignTurn() bool {
 // all, or with nothing of craze's own claimed or running (a foreign turn or
 // idle), Settled is true and Wrote is whether the write below succeeded — the
 // no-claim path and the wireSent/wireRefused path are the two writing paths,
-// and both set Wrote from client.Cancel's own return. A catalog-wait abort, or
-// a wire that settles wireWithdrawn, is a Withdrew with nothing written and
-// nothing left to wait for, so Settled is true too. Waiting on the wire's
+// and both set Wrote from client.Cancel's own return. A wire that settles
+// wireWithdrawn is a Withdrew with nothing written and nothing left to wait
+// for, so Settled is true too. Waiting on the wire's
 // outcome or the turn's own ending can be cut short by ctx or by the session
 // closing: Settled is then false, because this call does not know what
 // finished the wait — only what it already knew before giving up, which is
@@ -2711,38 +2478,7 @@ func (s *session) Cancel(ctx context.Context) (CancelOutcome, error) {
 	if client == nil {
 		return CancelOutcome{Settled: true}, nil
 	}
-	// A prompt still waiting for the catalog has opened no turn, so nothing
-	// below would reach it: without this, Esc would return having cancelled
-	// nothing and the wait would go on to send the very prompt it was pressed
-	// to stop.
-	//
-	// Aborting one is the whole of this cancel, and everything below is
-	// skipped. The abort happened under s.mu with !s.inPrompt, so there was no
-	// turn of craze's own to cancel; the rest of the path — marking the turn
-	// cancelling, answering blocked requests against s.turn, waiting for its
-	// prompt to be written, session/cancel, waiting on s.promptDone — is
-	// written for a turn that is on the wire, and from here it can only land
-	// on one that starts later. The aborted prompt returns ErrPromptCancelled,
-	// its consumer settles the turn and drains whatever it had queued, and the
-	// tail running on would cancel that next prompt instead: Esc for the one
-	// the user stopped would stop the one they did not.
-	//
-	// So an Esc that lands here does not answer a foreign turn's blocked
-	// request. Nothing is lost by that: no wait is registered any more, so a
-	// second Esc falls straight through to the normal path and answers it
-	// exactly as it always did.
-	//
-	// The abort and the mark below are one locked section. A claimed prompt
-	// decides whether to park by reading that mark in the section that
-	// registers its wait, so it either registered before this — and is
-	// aborted here — or finds the mark and does not park. Two sections would
-	// leave a prompt free to park between them, unaborted and unmarked, and
-	// this Cancel waiting on its wire for the whole window.
 	s.mu.Lock()
-	if s.abortCatalogWaitLocked() {
-		s.mu.Unlock()
-		return CancelOutcome{Withdrew: true, Settled: true}, nil
-	}
 	// From here until the turn ends an interjection would be stranded, which
 	// is what makes grok mint a turn of its own. The claim, the turn and the
 	// wire are read in the same section that marks it, so the wire is the
@@ -3534,51 +3270,6 @@ func (s *session) turnActiveLocked(turn int) bool {
 	return s.client.TurnActive(turn)
 }
 
-// onUpdateTodos merges the request into Snapshot.Todos and returns the merged
-// list, which the client echoes back to cursor.
-func (s *session) onUpdateTodos(req acp.UpdateTodosRequest) []acp.TodoItem {
-	s.mu.Lock()
-	s.snap.Todos = mergeTodos(s.snap.Todos, todosFromWire(req.Todos), req.Merge)
-	s.snap.TodosUpdatedAt = time.Now()
-	todos := append([]Todo(nil), s.snap.Todos...)
-	s.mu.Unlock()
-	s.emit(Event{Type: EventTodos, Todos: todos})
-	return todosToWire(todos)
-}
-
-// onTaskReceipt joins the sub-agent receipt onto its tool call, in either
-// arrival order: the receipt is parked when the tool_call has not landed yet.
-func (s *session) onTaskReceipt(req acp.TaskRequest) {
-	if req.ToolCallID == "" {
-		return
-	}
-	s.toolPub.Lock()
-	defer s.toolPub.Unlock()
-	info := TaskInfo{
-		Description:  sanitizeText(req.Description),
-		Prompt:       truncateUTF8(sanitizeText(req.Prompt), taskPromptCap),
-		Model:        sanitizeText(req.Model),
-		AgentID:      sanitizeText(req.AgentID),
-		SubagentType: subagentTypeName(req.SubagentType),
-		DurationMs:   req.DurationMs,
-		Receipt:      true,
-	}
-	s.mu.Lock()
-	tool, ok := s.tools[req.ToolCallID]
-	if !ok {
-		s.parkTaskReceiptLocked(req.ToolCallID, info)
-		s.mu.Unlock()
-		return
-	}
-	tool.Task = mergeTaskInfo(tool.Task, info)
-	s.tools[req.ToolCallID] = tool
-	extras := s.syncToolRowLocked(tool)
-	out := cloneTool(s.tools[req.ToolCallID])
-	s.mu.Unlock()
-	s.emit(Event{Type: EventTool, Tool: &out})
-	s.emitAll(extras)
-}
-
 type sessionUpdateWire struct {
 	SessionUpdate     string                 `json:"sessionUpdate"`
 	Content           json.RawMessage        `json:"content,omitempty"`
@@ -3654,23 +3345,19 @@ func (s *session) onUpdate(n acp.SessionNotification) {
 		s.mu.Lock()
 		before, beforePlugins := s.snap.Commands, s.snap.Plugins
 		s.snap.Commands = commands
-		// The first update of the session ends the provisional spelling, and
-		// every update re-resolves: a name the agent has taken over must stop
-		// being offered bare the moment it does.
 		first := !s.commandsSeen
 		s.commandsSeen = true
-		s.snap.Plugins = s.resolvePluginsLocked()
 		// ONE delta for whatever this update changed (plan 043 P3): the
-		// catalog and the on-disk entries resolved against it — both, when
-		// either moved, as they have always travelled — and the slash catalog
+		// agent's catalog (its Commands, with the always-empty Plugins section
+		// beside it, as they have always travelled) and the slash catalog
 		// built from them, with the skills the last scan found. A delta that
 		// carries the commands always restates the slash section too, as an
 		// install does, even when the catalog came out the same: an agent's
 		// own /help whose description changed moves the commands and not the
 		// catalog, which the builtin shadows, and a client must still read the
 		// two as one change (astra C1 H6). An update that changed nothing —
-		// cursor re-sends the catalog it already sent — says nothing at all
-		// (D3).
+		// an agent re-sending the catalog it already sent — says nothing at
+		// all (D3).
 		st := &StateDelta{Slash: s.slashChangedLocked()}
 		if !slices.Equal(before, s.snap.Commands) || !slices.Equal(beforePlugins, s.snap.Plugins) {
 			st.Commands = &CommandsState{Commands: append([]CommandInfo(nil), s.snap.Commands...)}
@@ -3683,11 +3370,9 @@ func (s *session) onUpdate(n acp.SessionNotification) {
 			s.enqueueDeltaLocked("", Event{}, st)
 		}
 		if first {
-			// Closed after the rows are resolved AND after the delta that says
-			// so is enqueued, and still before s.mu is released: a prompt
-			// waiting on it cannot wake into the old resolution — it has to
-			// take this very lock to read one — and anything else waiting on it
-			// may flush and be sure the catalog's delta is in the outbox.
+			// Closed after the delta that says so is enqueued, and still
+			// before s.mu is released: anything waiting on it may flush and
+			// be sure the catalog's delta is in the outbox.
 			// Enqueuing takes only the outbox's leaf mutex and cannot block, so
 			// there is nothing between the two lines for the close to be late
 			// for.
@@ -3809,9 +3494,9 @@ func (s *session) onUpdate(n acp.SessionNotification) {
 //     equal to it and so repairing nothing (r25 finding 3) —
 //   - or the previous option's value differs from this one. An update that
 //     merely RE-LISTS the value the option already had says nothing about the
-//     model: every one of cursor's carries every option, and a stale re-list
-//     must not write its value over a CurrentModel that session/set_model has
-//     since moved.
+//     model: an update carries every option, whichever one it is about, and
+//     a stale re-list must not write its value over a CurrentModel that
+//     session/set_model has since moved.
 //
 // A FIRST appearance has no previous value to be judged stale against, and that
 // is the hole r27 finding 2 names: session/set_model moves the model, the agent
@@ -4214,47 +3899,6 @@ func (s *session) promptInFlight() bool {
 	return s.inPrompt
 }
 
-// mergeTodos applies one cursor/update_todos request. merge=false replaces the
-// list in request order; merge=true upserts by id, keeping the existing order
-// and appending ids it has not seen. Duplicate ids inside one request: last
-// wins, at the position of the first occurrence.
-func mergeTodos(prev, in []Todo, merge bool) []Todo {
-	if !merge {
-		return dedupeTodos(in)
-	}
-	out := append([]Todo(nil), prev...)
-	index := make(map[string]int, len(out))
-	for i, t := range out {
-		index[t.ID] = i
-	}
-	for _, t := range in {
-		if i, ok := index[t.ID]; ok {
-			out[i] = t
-			continue
-		}
-		index[t.ID] = len(out)
-		out = append(out, t)
-	}
-	return out
-}
-
-func dedupeTodos(in []Todo) []Todo {
-	out := make([]Todo, 0, len(in))
-	index := make(map[string]int, len(in))
-	for _, t := range in {
-		if i, ok := index[t.ID]; ok {
-			out[i] = t
-			continue
-		}
-		index[t.ID] = len(out)
-		out = append(out, t)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 func todosFromWire(in []acp.TodoItem) []Todo {
 	if len(in) == 0 {
 		return nil
@@ -4270,15 +3914,7 @@ func todosFromWire(in []acp.TodoItem) []Todo {
 	return out
 }
 
-func todosToWire(in []Todo) []acp.TodoItem {
-	out := make([]acp.TodoItem, 0, len(in))
-	for _, t := range in {
-		out = append(out, acp.TodoItem{ID: t.ID, Content: t.Content, Status: t.Status})
-	}
-	return out
-}
-
-// normalizeTodoStatus accepts the documented lowercase values, cursor's
+// normalizeTodoStatus accepts the documented lowercase values, the
 // TODO_STATUS_* enum names and the camelCase inProgress spelling.
 func normalizeTodoStatus(s string) string {
 	v := strings.ToLower(strings.TrimSpace(sanitizeText(s)))
@@ -4294,36 +3930,4 @@ func normalizeTodoStatus(s string) string {
 	default:
 		return "pending"
 	}
-}
-
-// parkTaskReceiptLocked stores a receipt whose tool_call has not arrived,
-// dropping the oldest once the turn's cap is reached.
-func (s *session) parkTaskReceiptLocked(id string, info TaskInfo) {
-	if _, dup := s.taskReceipts[id]; !dup {
-		s.taskReceiptOrder = append(s.taskReceiptOrder, id)
-	}
-	s.taskReceipts[id] = info
-	for len(s.taskReceiptOrder) > taskReceiptCap {
-		oldest := s.taskReceiptOrder[0]
-		s.taskReceiptOrder = s.taskReceiptOrder[1:]
-		delete(s.taskReceipts, oldest)
-	}
-}
-
-func (s *session) dropTaskReceiptLocked(id string) {
-	delete(s.taskReceipts, id)
-	for i, x := range s.taskReceiptOrder {
-		if x == id {
-			s.taskReceiptOrder = append(s.taskReceiptOrder[:i], s.taskReceiptOrder[i+1:]...)
-			return
-		}
-	}
-}
-
-func (s *session) clearTaskReceiptsLocked() {
-	if len(s.taskReceiptOrder) == 0 {
-		return
-	}
-	s.taskReceipts = make(map[string]TaskInfo)
-	s.taskReceiptOrder = nil
 }

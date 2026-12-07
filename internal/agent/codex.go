@@ -198,7 +198,6 @@ func newCodexSession(opts Options) *codexSession {
 		p = *opts.Provider
 	}
 	opts.Provider = &p
-	opts.PluginDirs = append([]string(nil), opts.PluginDirs...)
 
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	s := &codexSession{
@@ -431,10 +430,6 @@ func (s *codexSession) start(ctx context.Context) (teardown bool, err error) {
 	if err != nil {
 		unstart()
 		return false, err
-	}
-
-	if len(s.opts.PluginDirs) > 0 {
-		s.diagLine("plugin dirs ignored for " + codexName)
 	}
 
 	cwd, err := absWorkspace(s.opts.Workspace)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -21,7 +22,7 @@ type rawPipe struct {
 }
 
 // newRawPipe is newRawPipeDialect on grok's dialect, for a test that is
-// about no dialect's own (it took cursor's before plan 060 C2).
+// about no dialect's own.
 func newRawPipe(t *testing.T) *rawPipe {
 	t.Helper()
 	return newRawPipeDialect(t, DialectGrok)
@@ -122,125 +123,6 @@ func (p *rawPipe) noReply(t *testing.T) {
 	}
 }
 
-const todosParams = `{"toolCallId":"call-a-0\ntc","todos":[{"id":"1","content":"Read main.go","status":"in_progress"}],"merge":false}`
-
-func TestUpdateTodosRequestReplyBytes(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	var got UpdateTodosRequest
-	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
-		got = req
-		return req.Todos
-	})
-	p.send(t, 7, MethodCursorUpdateTodos, todosParams)
-	msg := p.read(t)
-	if msg.Error != nil {
-		t.Fatalf("error reply %+v", msg.Error)
-	}
-	want := `{"outcome":{"outcome":"accepted","todos":[{"id":"1","content":"Read main.go","status":"in_progress"}]}}`
-	if string(msg.Result) != want {
-		t.Fatalf("reply\n got %s\nwant %s", msg.Result, want)
-	}
-	if got.ToolCallID != "call-a-0\ntc" || got.Merge {
-		t.Fatalf("handler saw %+v", got)
-	}
-}
-
-func TestUpdateTodosNotificationRoutesWithoutReply(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	seen := make(chan UpdateTodosRequest, 1)
-	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
-		seen <- req
-		return req.Todos
-	})
-	p.send(t, nil, MethodCursorUpdateTodos, todosParams)
-	select {
-	case req := <-seen:
-		if len(req.Todos) != 1 || req.Todos[0].ID != "1" {
-			t.Fatalf("req %+v", req)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("notification never reached the handler")
-	}
-	p.noReply(t)
-}
-
-const taskParams = `{"toolCallId":"call-t-0\ntc","description":"Count lines","prompt":"go","model":"m1","agentId":"a1","durationMs":8010}`
-
-func TestTaskRequestReplyBytes(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	var got TaskRequest
-	p.client.SetTaskHandler(func(req TaskRequest) { got = req })
-	p.send(t, 3, MethodCursorTask, taskParams)
-	msg := p.read(t)
-	if msg.Error != nil {
-		t.Fatalf("error reply %+v", msg.Error)
-	}
-	want := `{"outcome":{"outcome":"completed","agentId":"a1","durationMs":8010}}`
-	if string(msg.Result) != want {
-		t.Fatalf("reply\n got %s\nwant %s", msg.Result, want)
-	}
-	if got.Model != "m1" || got.DurationMs != 8010 {
-		t.Fatalf("handler saw %+v", got)
-	}
-}
-
-func TestTaskReplyEchoesEmptyReceiptFields(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	p.send(t, 4, MethodCursorTask, `{"toolCallId":"x"}`)
-	msg := p.read(t)
-	want := `{"outcome":{"outcome":"completed","agentId":"","durationMs":0}}`
-	if string(msg.Result) != want {
-		t.Fatalf("reply\n got %s\nwant %s", msg.Result, want)
-	}
-}
-
-func TestTaskNotificationRoutesWithoutReply(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	seen := make(chan TaskRequest, 1)
-	p.client.SetTaskHandler(func(req TaskRequest) { seen <- req })
-	p.send(t, nil, MethodCursorTask, taskParams)
-	select {
-	case req := <-seen:
-		if req.AgentID != "a1" {
-			t.Fatalf("req %+v", req)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("notification never reached the handler")
-	}
-	p.noReply(t)
-}
-
-func TestExtensionMalformedRequestIsInvalidParams(t *testing.T) {
-	cases := []struct {
-		name   string
-		method string
-		params string
-	}{
-		{"todos", MethodCursorUpdateTodos, `{"todos":"not-a-list"}`},
-		{"todos not an object", MethodCursorUpdateTodos, `[1,2,3]`},
-		{"task", MethodCursorTask, `{"durationMs":"soon"}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			p := newRawPipeDialect(t, DialectCursor)
-			called := false
-			p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem {
-				called = true
-				return nil
-			})
-			p.client.SetTaskHandler(func(TaskRequest) { called = true })
-			p.send(t, 11, tc.method, tc.params)
-			msg := p.read(t)
-			if msg.Error == nil || msg.Error.Code != CodeInvalidParams {
-				t.Fatalf("want InvalidParams, got %+v (result %s)", msg.Error, msg.Result)
-			}
-			if called {
-				t.Fatal("handler ran on malformed params; state must be untouched")
-			}
-		})
-	}
-}
-
 func TestExtensionMalformedNotificationIgnored(t *testing.T) {
 	// grok's sub-agent lifecycle (_x.ai/session_notification), so the
 	// notification reaches its decoder on this dialect: every field the
@@ -277,19 +159,18 @@ func TestUnknownExtensionRequestStillMethodNotFound(t *testing.T) {
 
 // TestCancelAnswersEveryBlockingKindOnce blocks a permission, a question and a
 // plan request at once, then cancels: each must get exactly one cancelled
-// reply, and the handlers returning afterwards must not produce a second.
+// reply, in its own kind's shape, and the handlers returning afterwards must
+// not produce a second. On grok's dialect, whose ask and plan answers are flat
+// while the permission's is ACP's nested one; the plan arrives wrapped.
 func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
+	p := newRawPipeDialect(t, DialectGrok)
 	release := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(3)
-	var enteredMu sync.Mutex
-	entered := 0
+	var entered atomic.Int32
 	block := func() {
 		defer wg.Done()
-		enteredMu.Lock()
-		entered++
-		enteredMu.Unlock()
+		entered.Add(1)
 		<-release
 	}
 	p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
@@ -298,7 +179,7 @@ func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
 	})
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
 		block()
-		return AskDecision{Answers: map[string][]string{"q1": {"opt-a"}}}
+		return AskDecision{Answers: map[string][]string{"Pick one": {"A"}}}
 	})
 	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision {
 		block()
@@ -306,8 +187,8 @@ func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
 	})
 
 	p.send(t, 1, MethodRequestPermission, `{"sessionId":"s1","toolCall":{"toolCallId":"t1"},"options":[{"optionId":"yes","name":"Yes","kind":"allow_once"}]}`)
-	p.send(t, 2, MethodCursorAskQuestion, `{"toolCallId":"t2","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`)
-	p.send(t, 3, MethodCursorCreatePlan, `{"name":"P","plan":"do it"}`)
+	p.send(t, 2, MethodGrokAskUserQuestion, grokAskParams)
+	p.send(t, 3, MethodGrokExitPlanModeWrapped, grokPlanWrappedParams)
 
 	waitUntil(t, func() bool {
 		p.client.incomingMu.Lock()
@@ -319,29 +200,31 @@ func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
 	// deliberately skips a handler whose request a cancel already answered.
 	// Cancelling as soon as all three are registered therefore races the
 	// scheduler -- a handler that had not started yet never runs, never
-	// reaches its deferred wg.Done, and wg.Wait below blocks until the test
-	// binary's own timeout kills the package. Wait for all three to be parked
-	// inside their handler, which is the premise this test is about anyway.
-	waitUntil(t, func() bool {
-		enteredMu.Lock()
-		defer enteredMu.Unlock()
-		return entered == 3
-	})
+	// reaches its deferred wg.Done, and waitDone below fails. Wait for all
+	// three to be parked inside their handler, which is the premise this test
+	// is about anyway.
+	waitUntil(t, func() bool { return entered.Load() == 3 })
 
 	// Cancel writes its replies inline and the pipe is unbuffered, so the
 	// reader below has to be running while it does.
 	cancelDone := make(chan error, 1)
 	go func() { cancelDone <- p.client.Cancel(t.Context()) }()
+	want := map[string]string{
+		"1": `{"outcome":{"outcome":"cancelled"}}`,
+		"2": `{"outcome":"cancelled"}`,
+		"3": `{"outcome":"cancelled"}`,
+	}
 	seen := map[string]int{}
 	for i := 0; i < 3; i++ {
-		msg := p.read(t)
+		msg := p.readWithin(t, 3*time.Second, "a cancelled reply")
 		if !msg.IsResponse() {
 			t.Fatalf("want a response, got %+v", msg)
 		}
-		if string(msg.Result) != `{"outcome":{"outcome":"cancelled"}}` {
-			t.Fatalf("reply for id %s = %s", msg.ID, msg.Result)
+		id := string(msg.ID)
+		if string(msg.Result) != want[id] {
+			t.Fatalf("reply for id %s = %s, want %s", id, msg.Result, want[id])
 		}
-		seen[string(msg.ID)]++
+		seen[id]++
 	}
 	if err := <-cancelDone; err != nil {
 		t.Fatal(err)
@@ -352,61 +235,6 @@ func TestCancelAnswersEveryBlockingKindOnce(t *testing.T) {
 	close(release)
 	waitDone(t, &wg)
 	p.noReply(t)
-}
-
-func TestTwoQueuedQuestionsAnsweredIndependently(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	gate := make(chan struct{})
-	p.client.SetAskHandler(func(_ Arrival, req AskQuestionRequest) AskDecision {
-		<-gate
-		return AskDecision{Answers: map[string][]string{req.Questions[0].ID: {req.Questions[0].Options[0].ID}}}
-	})
-	p.send(t, 1, MethodCursorAskQuestion, `{"toolCallId":"t1","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`)
-	p.send(t, 2, MethodCursorAskQuestion, `{"toolCallId":"t2","questions":[{"id":"q2","prompt":"?","options":[{"id":"opt-b","label":"B"}]}]}`)
-	waitUntil(t, func() bool {
-		p.client.incomingMu.Lock()
-		defer p.client.incomingMu.Unlock()
-		return len(p.client.incoming) == 2
-	})
-	close(gate)
-	got := map[string]string{}
-	for i := 0; i < 2; i++ {
-		msg := p.read(t)
-		got[string(msg.ID)] = string(msg.Result)
-	}
-	if got["1"] != `{"outcome":{"outcome":"answered","answers":[{"questionId":"q1","selectedOptionIds":["opt-a"]}]}}` {
-		t.Fatalf("q1 reply %s", got["1"])
-	}
-	if got["2"] != `{"outcome":{"outcome":"answered","answers":[{"questionId":"q2","selectedOptionIds":["opt-b"]}]}}` {
-		t.Fatalf("q2 reply %s", got["2"])
-	}
-}
-
-func TestAskOutcomeDropsOptionIDsNotOffered(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
-		return AskDecision{Answers: map[string][]string{"q1": {"invented"}}}
-	})
-	p.send(t, 1, MethodCursorAskQuestion, `{"toolCallId":"t1","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`)
-	msg := p.read(t)
-	want := `{"outcome":{"outcome":"answered","answers":[{"questionId":"q1","selectedOptionIds":[]}]}}`
-	if string(msg.Result) != want {
-		t.Fatalf("reply %s", msg.Result)
-	}
-}
-
-func TestAskSkipAndPlanRejectOutcomes(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
-	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { return PlanDecision{} })
-	p.send(t, 1, MethodCursorAskQuestion, `{"toolCallId":"t1","questions":[{"id":"q1","prompt":"?","options":[]}]}`)
-	if got := string(p.read(t).Result); got != `{"outcome":{"outcome":"skipped"}}` {
-		t.Fatalf("skip reply %s", got)
-	}
-	p.send(t, 2, MethodCursorCreatePlan, `{"name":"P","plan":"x"}`)
-	if got := string(p.read(t).Result); got != `{"outcome":{"outcome":"rejected"}}` {
-		t.Fatalf("reject reply %s", got)
-	}
 }
 
 func TestCreatePlanLenientParsing(t *testing.T) {
@@ -435,7 +263,7 @@ func TestCreatePlanLenientParsing(t *testing.T) {
 // the request: onRequest registers it on the read loop, so there is no window
 // in which the request exists on the wire but not in the incoming map.
 func TestCancelAnswersRequestsWhoseHandlerHasNotRunYet(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
+	p := newRawPipeDialect(t, DialectGrok)
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
@@ -444,20 +272,19 @@ func TestCancelAnswersRequestsWhoseHandlerHasNotRunYet(t *testing.T) {
 	})
 
 	const n = 64
-	params := json.RawMessage(`{"toolCallId":"t","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`)
 	for i := 1; i <= n; i++ {
 		id, err := json.Marshal(i)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.client.onRequest(&Message{JSONRPC: jsonrpcVersion, ID: id, Method: MethodCursorAskQuestion, Params: params})
+		p.client.onRequest(&Message{JSONRPC: jsonrpcVersion, ID: id, Method: MethodGrokAskUserQuestion, Params: json.RawMessage(grokAskParams)})
 	}
 	go func() { _ = p.client.Cancel(t.Context()) }()
 
 	seen := map[string]bool{}
 	for i := 0; i < n; i++ {
 		msg := p.readWithin(t, 3*time.Second, "cancelled reply")
-		if string(msg.Result) != `{"outcome":{"outcome":"cancelled"}}` {
+		if string(msg.Result) != `{"outcome":"cancelled"}` {
 			t.Fatalf("reply for id %s = %s", msg.ID, msg.Result)
 		}
 		seen[string(msg.ID)] = true
@@ -469,12 +296,12 @@ func TestCancelAnswersRequestsWhoseHandlerHasNotRunYet(t *testing.T) {
 
 // A cancel is a cancel of what was held when it was made. A caller that bounds
 // its cancel makes it on another goroutine and can give it up; the turn can then
-// end, another begin, and that turn ask for a permission, all before the
-// abandoned cancel has run. It must answer only the requests it was made for:
-// Held is taken when the cancel is made, and CancelHeld, however late, leaves a
-// request registered afterwards alone.
+// end, another begin, and that turn ask a question, all before the abandoned
+// cancel has run. It must answer only the requests it was made for: Held is
+// taken when the cancel is made, and CancelHeld, however late, leaves a request
+// registered afterwards alone.
 func TestALateCancelLeavesALaterTurnsRequestAlone(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
+	p := newRawPipeDialect(t, DialectGrok)
 	p.setSession("sess-1")
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
@@ -482,13 +309,12 @@ func TestALateCancelLeavesALaterTurnsRequestAlone(t *testing.T) {
 		<-gate
 		return AskDecision{Skip: true}
 	})
-	params := json.RawMessage(`{"toolCallId":"t","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`)
 	ask := func(id int) {
 		raw, err := json.Marshal(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.client.onRequest(&Message{JSONRPC: jsonrpcVersion, ID: raw, Method: MethodCursorAskQuestion, Params: params})
+		p.client.onRequest(&Message{JSONRPC: jsonrpcVersion, ID: raw, Method: MethodGrokAskUserQuestion, Params: json.RawMessage(grokAskParams)})
 	}
 
 	ask(1)
@@ -499,7 +325,7 @@ func TestALateCancelLeavesALaterTurnsRequestAlone(t *testing.T) {
 	go func() { _ = p.client.CancelHeld(t.Context(), held) }()
 
 	reply := p.readWithin(t, 3*time.Second, "the held request's cancelled reply")
-	if string(reply.ID) != "1" || string(reply.Result) != `{"outcome":{"outcome":"cancelled"}}` {
+	if string(reply.ID) != "1" || string(reply.Result) != `{"outcome":"cancelled"}` {
 		t.Fatalf("reply %s = %s, want request 1 cancelled", reply.ID, reply.Result)
 	}
 	// The next frame is the cancel notification itself: nothing was written for
@@ -528,21 +354,21 @@ func TestALateCancelLeavesALaterTurnsRequestAlone(t *testing.T) {
 // no-op for one a cancel already answered. runIncoming is called by hand here
 // because that is precisely what a delayed goroutine does: run the body late.
 func TestDelayedHandlerDoesNotRunForARequestThatIsOver(t *testing.T) {
-	planParams := json.RawMessage(`{"name":"P","plan":"do it"}`)
+	planParams := json.RawMessage(grokPlanParams)
 
 	t.Run("already answered", func(t *testing.T) {
 		p := newRawPipe(t)
 		in := p.client.register(&Message{
 			JSONRPC: jsonrpcVersion,
 			ID:      json.RawMessage(`7`),
-			Method:  MethodCursorCreatePlan,
+			Method:  MethodGrokExitPlanMode,
 			Params:  planParams,
 		}, RequestParams{})
 		// The cancel's own reply goes out on the unbuffered pipe, so it has to
 		// be read while the cancel is writing it.
 		go p.client.completeIncomingCancelled()
 		msg := p.readWithin(t, 3*time.Second, "the cancel's reply")
-		if string(msg.Result) != `{"outcome":{"outcome":"cancelled"}}` {
+		if string(msg.Result) != `{"outcome":"cancelled"}` {
 			t.Fatalf("cancel replied %s", msg.Result)
 		}
 
@@ -559,7 +385,7 @@ func TestDelayedHandlerDoesNotRunForARequestThatIsOver(t *testing.T) {
 		in := p.client.register(&Message{
 			JSONRPC: jsonrpcVersion,
 			ID:      json.RawMessage(`8`),
-			Method:  MethodCursorCreatePlan,
+			Method:  MethodGrokExitPlanMode,
 			Params:  planParams,
 		}, RequestParams{})
 		if !p.client.TurnLive(in.turn) {
@@ -578,7 +404,7 @@ func TestDelayedHandlerDoesNotRunForARequestThatIsOver(t *testing.T) {
 			p.client.runIncoming(in, func(*pendingReq) { close(ran) })
 		}()
 		msg := p.readWithin(t, 3*time.Second, "the stale request's reply")
-		if string(msg.Result) != `{"outcome":{"outcome":"cancelled"}}` {
+		if string(msg.Result) != `{"outcome":"cancelled"}` {
 			t.Fatalf("stale request replied %s", msg.Result)
 		}
 		select {
@@ -596,16 +422,16 @@ func TestHandlerRunsForTheRunningTurn(t *testing.T) {
 	in := p.client.register(&Message{
 		JSONRPC: jsonrpcVersion,
 		ID:      json.RawMessage(`9`),
-		Method:  MethodCursorCreatePlan,
-		Params:  json.RawMessage(`{"name":"P","plan":"do it"}`),
+		Method:  MethodGrokExitPlanMode,
+		Params:  json.RawMessage(grokPlanParams),
 	}, RequestParams{})
 	ran := make(chan struct{})
 	go p.client.runIncoming(in, func(*pendingReq) {
 		close(ran)
-		p.client.replyIncoming(in, planOutcome(DialectCursor, PlanDecision{Accept: true}))
+		p.client.replyIncoming(in, replyOf(planOutcome(DialectGrok, PlanDecision{Accept: true})))
 	})
 	msg := p.readWithin(t, 3*time.Second, "the handler's reply")
-	if string(msg.Result) != `{"outcome":{"outcome":"accepted"}}` {
+	if string(msg.Result) != `{"outcome":"approved"}` {
 		t.Fatalf("handler replied %s", msg.Result)
 	}
 	select {
@@ -615,40 +441,42 @@ func TestHandlerRunsForTheRunningTurn(t *testing.T) {
 	}
 }
 
+// TestNullParamsRejected: a blocking request whose params are null is answered
+// InvalidParams and reaches no handler — the plan's wrapped spelling included,
+// whose envelope is peeled before the object check.
 func TestNullParamsRejected(t *testing.T) {
 	cases := []struct {
 		name   string
 		method string
-		params string
 	}{
-		{"todos null params", MethodCursorUpdateTodos, `null`},
-		{"todos null list", MethodCursorUpdateTodos, `{"toolCallId":"t","todos":null}`},
-		{"todos missing list", MethodCursorUpdateTodos, `{"toolCallId":"t"}`},
-		{"task null params", MethodCursorTask, `null`},
-		{"task no toolCallId", MethodCursorTask, `{"description":"x"}`},
-		{"permission null params", MethodRequestPermission, `null`},
-		{"ask null params", MethodCursorAskQuestion, `null`},
-		{"plan null params", MethodCursorCreatePlan, `null`},
+		{"permission", MethodRequestPermission},
+		{"ask", MethodGrokAskUserQuestion},
+		{"plan wrapped", MethodGrokExitPlanModeWrapped},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newRawPipeDialect(t, DialectCursor)
-			called := false
-			p.client.SetTodosHandler(func(UpdateTodosRequest) []TodoItem { called = true; return nil })
-			p.client.SetTaskHandler(func(TaskRequest) { called = true })
+			p := newRawPipeDialect(t, DialectGrok)
+			var called atomic.Bool
 			p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
-				called = true
+				called.Store(true)
 				return PermissionDecision{Cancelled: true}
 			})
-			p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { called = true; return AskDecision{} })
-			p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { called = true; return PlanDecision{} })
+			p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision {
+				called.Store(true)
+				return AskDecision{Skip: true}
+			})
+			p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision {
+				called.Store(true)
+				return PlanDecision{}
+			})
 
-			p.send(t, 9, tc.method, tc.params)
+			p.send(t, 9, tc.method, `null`)
 			msg := p.readWithin(t, 3*time.Second, "InvalidParams reply")
 			if msg.Error == nil || msg.Error.Code != CodeInvalidParams {
 				t.Fatalf("want InvalidParams, got error %+v result %s", msg.Error, msg.Result)
 			}
-			if called {
+			p.noReply(t)
+			if called.Load() {
 				t.Fatal("handler ran; state must be untouched")
 			}
 		})
@@ -669,24 +497,6 @@ func TestNullParamsNotificationIgnored(t *testing.T) {
 			t.Fatalf("params %s reached the handler: %+v", params, n)
 		default:
 		}
-	}
-}
-
-// An explicitly empty list is a real instruction and must still be applied.
-func TestEmptyTodosListAccepted(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	got := make(chan UpdateTodosRequest, 1)
-	p.client.SetTodosHandler(func(req UpdateTodosRequest) []TodoItem {
-		got <- req
-		return req.Todos
-	})
-	p.send(t, 1, MethodCursorUpdateTodos, `{"toolCallId":"t","todos":[]}`)
-	msg := p.readWithin(t, 3*time.Second, "accepted reply")
-	if string(msg.Result) != `{"outcome":{"outcome":"accepted","todos":[]}}` {
-		t.Fatalf("reply %s", msg.Result)
-	}
-	if req := <-got; req.Todos == nil || len(req.Todos) != 0 {
-		t.Fatalf("handler saw %+v", req.Todos)
 	}
 }
 

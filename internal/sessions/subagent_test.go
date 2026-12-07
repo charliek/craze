@@ -45,26 +45,26 @@ func TestLatestSkipsMarkedRows(t *testing.T) {
 	path := setIndex(t)
 	var s Store
 	writeLines(t, path,
-		markedLine("person", "cursor", "/ws", t0, false),
-		markedLine("sub1", "cursor", "/ws", t0.Add(time.Minute), true),
+		markedLine("person", "claude", "/ws", t0, false),
+		markedLine("sub1", "claude", "/ws", t0.Add(time.Minute), true),
 	)
 	if id, ok := latestID(t, &s, "/ws", ""); !ok || id != "person" {
 		t.Fatalf("one newer marked row: Latest = %q, %v; want person", id, ok)
 	}
 	writeLines(t, path,
-		markedLine("person", "cursor", "/ws", t0, false),
-		markedLine("sub1", "cursor", "/ws", t0.Add(time.Minute), true),
-		markedLine("sub2", "cursor", "/ws", t0.Add(2*time.Minute), true),
-		markedLine("sub3", "cursor", "/ws", t0.Add(3*time.Minute), true),
+		markedLine("person", "claude", "/ws", t0, false),
+		markedLine("sub1", "claude", "/ws", t0.Add(time.Minute), true),
+		markedLine("sub2", "claude", "/ws", t0.Add(2*time.Minute), true),
+		markedLine("sub3", "claude", "/ws", t0.Add(3*time.Minute), true),
 	)
 	if id, ok := latestID(t, &s, "/ws", ""); !ok || id != "person" {
 		t.Fatalf("several newer marked rows: Latest = %q, %v; want person", id, ok)
 	}
 	// The newest unmarked row wins when there are several.
 	writeLines(t, path,
-		markedLine("old", "cursor", "/ws", t0, false),
-		markedLine("person", "cursor", "/ws", t0.Add(time.Minute), false),
-		markedLine("sub1", "cursor", "/ws", t0.Add(2*time.Minute), true),
+		markedLine("old", "claude", "/ws", t0, false),
+		markedLine("person", "claude", "/ws", t0.Add(time.Minute), false),
+		markedLine("sub1", "claude", "/ws", t0.Add(2*time.Minute), true),
 	)
 	if id, _ := latestID(t, &s, "/ws", ""); id != "person" {
 		t.Fatalf("Latest = %q, want the newest unmarked row", id)
@@ -77,9 +77,9 @@ func TestLatestAllMarkedIsNone(t *testing.T) {
 	path := setIndex(t)
 	var s Store
 	writeLines(t, path,
-		markedLine("sub1", "cursor", "/ws", t0, true),
+		markedLine("sub1", "claude", "/ws", t0, true),
 		markedLine("sub2", "grok", "/ws", t0.Add(time.Minute), true),
-		markedLine("elsewhere", "cursor", "/other", t0, false),
+		markedLine("elsewhere", "claude", "/other", t0, false),
 	)
 	if id, ok := latestID(t, &s, "/ws", ""); ok {
 		t.Fatalf("Latest = %q, want none", id)
@@ -106,14 +106,14 @@ func TestLatestWithProviderSkipsMarkedRows(t *testing.T) {
 	var s Store
 	writeLines(t, path,
 		markedLine("grok-person", "grok", "/ws", t0, false),
-		markedLine("cursor-person", "cursor", "/ws", t0.Add(time.Minute), false),
+		markedLine("claude-person", "claude", "/ws", t0.Add(time.Minute), false),
 		markedLine("grok-sub", "grok", "/ws", t0.Add(2*time.Minute), true),
 	)
 	if id, _ := latestID(t, &s, "/ws", "grok"); id != "grok-person" {
 		t.Fatalf("Latest(grok) = %q, want grok-person", id)
 	}
-	if id, _ := latestID(t, &s, "/ws", ""); id != "cursor-person" {
-		t.Fatalf("Latest(any) = %q, want cursor-person", id)
+	if id, _ := latestID(t, &s, "/ws", ""); id != "claude-person" {
+		t.Fatalf("Latest(any) = %q, want claude-person", id)
 	}
 }
 
@@ -123,9 +123,9 @@ func TestLatestTiesOrderAsRecentDoes(t *testing.T) {
 	path := setIndex(t)
 	var s Store
 	writeLines(t, path,
-		markedLine("a", "cursor", "/ws", t0, false),
-		markedLine("b", "cursor", "/ws", t0, false),
-		markedLine("sub", "cursor", "/ws", t0, true),
+		markedLine("a", "claude", "/ws", t0, false),
+		markedLine("b", "claude", "/ws", t0, false),
+		markedLine("sub", "claude", "/ws", t0, true),
 	)
 	if id, _ := latestID(t, &s, "/ws", ""); id != "b" {
 		t.Fatalf("Latest = %q, want b (the later unmarked row of the tie)", id)
@@ -143,27 +143,27 @@ func TestEvictionDropsMarkedRowsFirst(t *testing.T) {
 		// s0 is the oldest of all and unmarked; s10 and s11 are marked and
 		// newer than it.
 		marked := i == 10 || i == 11
-		lines = append(lines, markedLine("s"+strconv.Itoa(i), "cursor", "/ws", t0.Add(time.Duration(i)*time.Second), marked))
+		lines = append(lines, markedLine("s"+strconv.Itoa(i), "claude", "/ws", t0.Add(time.Duration(i)*time.Second), marked))
 	}
 	writeLines(t, path, lines...)
 
-	mustUpsert(t, &s, Row{SessionID: "new1", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
-	if _, ok, _ := s.Find("cursor", "s10"); ok {
+	mustUpsert(t, &s, Row{SessionID: "new1", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	if _, ok, _ := s.Find("claude", "s10"); ok {
 		t.Fatal("the oldest marked row survived the overflow")
 	}
-	if _, ok, _ := s.Find("cursor", "s0"); !ok {
+	if _, ok, _ := s.Find("claude", "s0"); !ok {
 		t.Fatal("the oldest unmarked row was evicted while marked rows remained")
 	}
-	if _, ok, _ := s.Find("cursor", "s11"); !ok {
+	if _, ok, _ := s.Find("claude", "s11"); !ok {
 		t.Fatal("one overflow dropped more than one row")
 	}
 
-	mustUpsert(t, &s, Row{SessionID: "new2", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
-	if _, ok, _ := s.Find("cursor", "s11"); ok {
+	mustUpsert(t, &s, Row{SessionID: "new2", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	if _, ok, _ := s.Find("claude", "s11"); ok {
 		t.Fatal("the second marked row survived")
 	}
-	mustUpsert(t, &s, Row{SessionID: "new3", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
-	if _, ok, _ := s.Find("cursor", "s0"); ok {
+	mustUpsert(t, &s, Row{SessionID: "new3", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	if _, ok, _ := s.Find("claude", "s0"); ok {
 		t.Fatal("with no marked row left, the oldest unmarked row should go")
 	}
 }
@@ -174,11 +174,11 @@ func TestPickerFillsFromUnmarkedRowsFirst(t *testing.T) {
 	path := setIndex(t)
 	var s Store
 	writeLines(t, path,
-		markedLine("p1", "cursor", "/ws", t0, false),
-		markedLine("sub1", "cursor", "/ws", t0.Add(1*time.Minute), true),
-		markedLine("p2", "cursor", "/ws", t0.Add(2*time.Minute), false),
-		markedLine("sub2", "cursor", "/ws", t0.Add(3*time.Minute), true),
-		markedLine("sub3", "cursor", "/ws", t0.Add(4*time.Minute), true),
+		markedLine("p1", "claude", "/ws", t0, false),
+		markedLine("sub1", "claude", "/ws", t0.Add(1*time.Minute), true),
+		markedLine("p2", "claude", "/ws", t0.Add(2*time.Minute), false),
+		markedLine("sub2", "claude", "/ws", t0.Add(3*time.Minute), true),
+		markedLine("sub3", "claude", "/ws", t0.Add(4*time.Minute), true),
 	)
 	ids := func(n int) string {
 		rows, err := s.Picker("/ws", "", n)

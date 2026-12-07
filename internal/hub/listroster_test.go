@@ -76,7 +76,7 @@ func (x *listIndex) set(rows ...sessions.Row) {
 
 // savedRow is an index row of craze session n, titled title, at hour h.
 func savedRow(n int, title string, h int) sessions.Row {
-	return sessions.Row{SessionID: fmt.Sprintf("p-%d", n), Provider: "cursor", CWD: "/w", Title: title,
+	return sessions.Row{SessionID: fmt.Sprintf("p-%d", n), Provider: "grok", CWD: "/w", Title: title,
 		CrazeID: sessionOf(n), UpdatedAt: time.Date(2026, 9, 30, h, 0, 0, 0, time.UTC)}
 }
 
@@ -513,7 +513,7 @@ func (s *scriptSub) closedByClient(what string) {
 // rosterRowOf is host n's roster row, reachable, its session titled title.
 func rosterRowOf(n int, title string) protocol.RosterRow {
 	return protocol.RosterRow{HostID: hostOf(n), SessionID: sessionOf(n), Status: protocol.RosterReachable,
-		Host: protocol.RosterHost{PID: 1000 + n, CrazeVersion: "0.0.0-script", Protocol: 1, Provider: "cursor",
+		Host: protocol.RosterHost{PID: 1000 + n, CrazeVersion: "0.0.0-script", Protocol: 1, Provider: "grok",
 			Workspace: "/work/" + hostOf(n), StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), Ready: true},
 		Row: json.RawMessage(memRow(n, title))}
 }

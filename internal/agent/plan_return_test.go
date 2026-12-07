@@ -20,7 +20,7 @@ const returnPlanParams = `{"sessionId":"s1","toolCallId":"call-plan","planConten
 // returnRig is a grok-dialect session the test is the agent of, its policy
 // an unattended host's on an ACP provider: permissions parked, plans
 // returned. Its handlers are the ones Start installs. (Its plan is grok's
-// x.ai/exit_plan_mode; plan 060 C2 moved it off cursor's create_plan.)
+// x.ai/exit_plan_mode.)
 func returnRig(t *testing.T) (*inProcess, *eventLog) {
 	t.Helper()
 	p := newInProcess(t, acp.DialectGrok, nil)

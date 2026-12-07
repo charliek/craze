@@ -13,8 +13,8 @@ import (
 )
 
 // TestEnginePublishesTheSlashCatalogOverTheFakeAgent (plan 043 P2, D4):
-// through the engine, a real live session over cmd/craze-fake-agent — cursor's
-// dialect and grok's — says it publishes the slash catalog (the session
+// through the engine, a real live session over cmd/craze-fake-agent — grok's
+// dialect — says it publishes the slash catalog (the session
 // capability slashCatalog, control.Info's source) and does: the catalog its
 // install built is in the engine's own fold, so an attach's snapshot carries
 // it, equal to the session's once the agent's own commands have landed in
@@ -59,7 +59,7 @@ func TestEnginePublishesTheSlashCatalogOverTheFakeAgent(t *testing.T) {
 	for _, tc := range []struct {
 		p      agent.Provider
 		script string
-	}{{agent.CursorProvider(), "echo"}, {agent.GrokProvider(), "grok-btw"}} {
+	}{{agent.GrokProvider(), "grok-btw"}} {
 		p := tc.p
 		e := start(agent.New(agent.Options{
 			Binary: fakeAgentBin(t), ExtraArgs: []string{"-script=" + tc.script},

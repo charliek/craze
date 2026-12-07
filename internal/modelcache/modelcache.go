@@ -8,7 +8,7 @@
 //
 // A file is one object, at most MaxBytes:
 //
-//	{"version":1,"observedAt":"2026-09-30T12:00:00Z","provider":"cursor",
+//	{"version":1,"observedAt":"2026-09-30T12:00:00Z","provider":"grok",
 //	 "models":[{"id":"grok-4.6","name":"Grok 4.6"}, …]}
 //
 // Two hosts of one provider can install catalogs at the same moment, and an

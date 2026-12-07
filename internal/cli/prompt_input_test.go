@@ -64,7 +64,7 @@ func TestThePromptIsReadUnderTheCommandsDeadlineAndSignals(t *testing.T) {
 	prev := promptReading
 	promptReading = func() { reading <- struct{}{} }
 	t.Cleanup(func() { promptReading = prev })
-	run := goCraze("new", "--wait", "--provider", "cursor", "-C", t.TempDir(), "--prompt-file", fifo)
+	run := goCraze("new", "--wait", "--provider", "grok", "-C", t.TempDir(), "--prompt-file", fifo)
 	select {
 	case <-reading:
 	case <-time.After(stubWatchdog):

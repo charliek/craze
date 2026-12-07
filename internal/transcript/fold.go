@@ -185,14 +185,11 @@ func childTool(t *Transcript, ev agent.Event) {
 	}
 	if t.agent != "" && ev.Tool.Title != "" {
 		// A child's activity is the title of its most recent tool call, which
-		// the live session sets on each of the child's tool calls — a todo
-		// tool's too — without a roster event (SF-54; agent's tools.go, the
-		// owning child's Activity): the same rule, and the same cap, here. A
-		// roster event replaces the row whole, its Activity with it.
+		// the live session sets on each of the child's tool calls without a
+		// roster event (SF-54; agent's tools.go, the owning child's Activity):
+		// the same rule, and the same cap, here. A roster event replaces the
+		// row whole, its Activity with it.
 		t.model.setActivity(t.agent, agent.SubagentActivity(ev.Tool.Title))
-	}
-	if ev.Tool.IsTodoTool() {
-		return
 	}
 	t.upsertTool(ev.Tool, ev.At)
 	t.model.fc.state = true

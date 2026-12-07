@@ -40,9 +40,10 @@ type failingStart struct {
 
 func (s *failingStart) Start(context.Context) error { return s.err }
 
-// errAuthFailed is the start failure here, as the fake agent's authfail
-// script has cursor-agent say it.
-var errAuthFailed = errors.New("json-rpc error -32000: authentication failed (run `agent login`)")
+// errAuthFailed is the start failure here: the fake agent's authfail error as
+// craze reports it for the default provider (grok), the agent's -32000 with
+// craze's login hint appended.
+var errAuthFailed = errors.New("json-rpc error -32000: authentication failed (run `grok login`)")
 
 // startFailedOverTheSocket is a rig over a TUI attached "now" to a host whose
 // start then failed, with the start's answer and the attach's restore both

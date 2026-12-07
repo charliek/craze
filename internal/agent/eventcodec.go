@@ -843,7 +843,7 @@ type wireSendNow struct {
 // is, so a jq filter over a journal reads .state.usage.session.costPicoUsd
 // without a default — a 0 and a false are values here, not absences. The
 // section itself is absent when nil (wireState's omitempty), never null or
-// {}: no cursor or grok session's delta ever carries one.
+// {}: no grok session's delta ever carries one.
 //
 // The plan's limit and the model in use (plan 052 § D2) are claude's alone,
 // additive and optional: plan, window, resetsAt and model absent when empty,

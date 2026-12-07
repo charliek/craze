@@ -359,7 +359,7 @@ func (s *server) grokSetConfig(msg *acp.Message) {
 	changed := st.modelChanged()
 	s.mu.Unlock()
 	if !ok {
-		_ = s.conn.ReplyErr(msg.ID, pmInvalidParams(why))
+		_ = s.conn.ReplyErr(msg.ID, invalidParams(why))
 		return
 	}
 	if before != nil {
@@ -384,8 +384,8 @@ func (s *server) grokSetConfig(msg *acp.Message) {
 }
 
 // The push schedules CRAZE_FAKE_GROK_PUSH forces on a model set (craze plan
-// 060 C2, the grok half of the permodel-push* scripts), each one fixed by the
-// order the fake writes in, so no clock is involved:
+// 060 C2), each one fixed by the order the fake writes in, so no clock is
+// involved:
 //
 //	before       the model's list with its last knob moved, pushed just
 //	             BEFORE the reply; the session stays on the reply's list
@@ -454,7 +454,7 @@ func (st *grokState) moveToNextModel() {
 // grokSetModel is session/set_model on a unified grok script, which a client
 // reaches only without the model option — after grok-load, whose result
 // carries none. No probe sent it to the unified build, so the fake answers as
-// grok 1.0.x and cursor did: the request's session moves, the answer is {},
+// grok 1.0.x did: the request's session moves, the answer is {},
 // and nothing is pushed.
 func (s *server) grokSetModel(msg *acp.Message) {
 	var p acp.SetModelParams
@@ -463,7 +463,7 @@ func (s *server) grokSetModel(msg *acp.Message) {
 	why, ok := s.grokSession(p.SessionID, false).set(grokModelOpt, p.ModelID)
 	s.mu.Unlock()
 	if !ok {
-		_ = s.conn.ReplyErr(msg.ID, pmInvalidParams(why))
+		_ = s.conn.ReplyErr(msg.ID, invalidParams(why))
 		return
 	}
 	s.reply(msg.ID, map[string]any{})

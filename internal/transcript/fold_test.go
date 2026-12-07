@@ -115,22 +115,6 @@ func TestTextAndThoughtStreamPerTranscript(t *testing.T) {
 	}
 }
 
-func TestAToolRowDropsTheTodoWriterBeforeItClosesTheRun(t *testing.T) {
-	m := New(Options{})
-	foldAll(t, m, true,
-		agent.Event{Type: agent.EventThought, Text: "planning", At: at(1)},
-		agent.Event{Type: agent.EventTool, Tool: &agent.ToolEvent{ID: "todo", ToolName: "updateTodos", At: at(2)}},
-		agent.Event{Type: agent.EventTool, Tool: &agent.ToolEvent{ID: "todo2", Title: "Update TODOs: x", At: at(2)}},
-		agent.Event{Type: agent.EventThought, Text: " more", At: at(3)},
-	)
-	if got := facts(m.Main); len(got) != 1 || got[0].Text != "planning more" || !got[0].Open {
-		t.Fatalf("cursor's todo writer fired mid-thought and must not end the run: %v", got)
-	}
-	if s := m.State(); s.Tools != nil {
-		t.Fatalf("the todo writer is not a tool of the model's: %v", s.Tools)
-	}
-}
-
 func TestToolsUpsertByIDAndAnIDlessToolAppends(t *testing.T) {
 	m := New(Options{})
 	first := &agent.ToolEvent{ID: "t1", Status: "pending", At: at(1)}
@@ -892,11 +876,11 @@ func TestAFiredSendNowIsNotArmedInTheFold(t *testing.T) {
 
 // TestAChildsActivityIsFolded (SF-54): the live session sets a child's
 // Activity to the title of its most recent tool call, capped as the live
-// session caps it, with no roster event (agent's tools.go) — a todo tool's
-// title too — so the fold does the same on the child's tool events; a roster
-// event replaces the row whole, its Activity with it. A main-session tool, an
-// untitled tool, and a tool of a child the roster has no row for set nothing.
-// A snapshot cut mid-child restores the activity.
+// session caps it, with no roster event (agent's tools.go), so the fold does
+// the same on the child's tool events; a roster event replaces the row whole,
+// its Activity with it. A main-session tool, an untitled tool, and a tool of
+// a child the roster has no row for set nothing. A snapshot cut mid-child
+// restores the activity.
 func TestAChildsActivityIsFolded(t *testing.T) {
 	activity := func(m *Model, id string) string {
 		t.Helper()
@@ -931,15 +915,6 @@ func TestAChildsActivityIsFolded(t *testing.T) {
 	foldAll(t, m, true, agent.Event{Type: agent.EventTool, Agent: "c1", Tool: &agent.ToolEvent{ID: "t1", Status: "completed"}, At: at(4)})
 	if got := activity(m, "c1"); got != "read_file" {
 		t.Fatalf("an untitled update moved the activity to %q", got)
-	}
-	// A todo tool's title is the live session's word too.
-	todo := agent.ToolEvent{ID: "t2", Title: "Update TODOs", ToolName: "updateTodos", Status: "in_progress"}
-	if !todo.IsTodoTool() {
-		t.Fatal("fixture: not a todo tool")
-	}
-	foldAll(t, m, true, agent.Event{Type: agent.EventTool, Agent: "c1", Tool: &todo, At: at(5)})
-	if got := activity(m, "c1"); got != "Update TODOs" {
-		t.Fatalf("a todo tool left the activity at %q", got)
 	}
 	// The live cap: agent.SubagentActivity's.
 	long := strings.Repeat("é", 200)
@@ -1105,8 +1080,8 @@ func TestRangeIsWhatAFoldAppended(t *testing.T) {
 // cancelled note. The fact rides on the event, so a client restored from a
 // snapshot taken between the rejection and the ending folds the same suffix
 // the same way. A cancelled ending that does not carry it — a cancel the user
-// asked for after the rejection, which clears it, and every cursor or grok
-// turn, which never set it — draws its note as ever.
+// asked for after the rejection, which clears it, and every other provider's
+// turn, which never sets it — draws its note as ever.
 func TestARejectedPlansCancelLeavesNoCancelledNote(t *testing.T) {
 	plan := &agent.PlanEvent{ID: "plan-1", Name: "the plan", Plan: "## Steps"}
 	rejected := agent.Event{Type: agent.EventAsk, Ask: &agent.AskUpdate{ID: "plan-1", Kind: agent.AskPlan, Outcome: agent.AskAnswered, By: agent.AskByClient}}
@@ -1130,7 +1105,7 @@ func TestARejectedPlansCancelLeavesNoCancelledNote(t *testing.T) {
 		note bool
 	}{
 		{"kept planning (claude)", agent.Event{Type: agent.EventDone, StopReason: "cancelled", KeptPlanning: true}, false},
-		{"cancelled after the rejection, or any cursor/grok turn", agent.Event{Type: agent.EventDone, StopReason: "cancelled"}, true},
+		{"cancelled after the rejection, or any other provider's turn", agent.Event{Type: agent.EventDone, StopReason: "cancelled"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := New(Options{})

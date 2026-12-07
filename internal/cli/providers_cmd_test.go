@@ -24,12 +24,12 @@ import (
 
 // craze providers (plan 036 §3.2, A2). Every case runs over a scratch PATH,
 // HOME and CRAZE_HOME (t.Setenv, so none is parallel), with no
-// CRAZE_PROVIDER or CRAZE_AGENT_BIN, and TestMain's login session (the
-// GUI's): what the command says is the scratch machine's, never the owner's.
+// CRAZE_PROVIDER or CRAZE_AGENT_BIN: what the command says is the scratch
+// machine's, never the owner's.
 
 // providersMachine is the scratch machine the cases run on: grok on PATH and
 // nothing else, an empty craze directory (no native key), and its
-// config.toml's path, which cursor's and claude's fixes name.
+// config.toml's path, which claude's, agy's and codex's fixes name.
 func providersMachine(t *testing.T) (config string) {
 	t.Helper()
 	availPath(t, "grok")
@@ -60,15 +60,9 @@ func codexMissingFix(config string) string {
 	return engine.RowLine("install codex, or set [agents].codex in " + config)
 }
 
-// cursorMissingFix is craze providers' fix for cursor-agent missing, cut as
-// claudeAdapterFix's is.
-func cursorMissingFix(config string) string {
-	return engine.RowLine("install cursor-agent, or set [agents].cursor in " + config)
-}
-
 // TestProvidersTable (A2): the human table — a header, then one row per
 // listed provider in the registry's order, its id, its state in words, and
-// its reason and fix, "-" for a ready one's — and exit 0 although cursor is
+// its reason and fix, "-" for a ready one's — and exit 0 although claude is
 // unavailable. nothing goes to stderr.
 func TestProvidersTable(t *testing.T) {
 	config := providersMachine(t)
@@ -80,7 +74,6 @@ func TestProvidersTable(t *testing.T) {
 		return fmt.Sprintf("%-13s%-13s%-36s%s\n", cells[0], cells[1], cells[2], cells[3])
 	}
 	want := row("PROVIDER", "STATE", "REASON", "FIX") +
-		row("cursor", "unavailable", "cursor-agent not found on PATH", cursorMissingFix(config)) +
 		row("grok", "ready", "-", "-") +
 		row("claude", "unavailable", "claude-agent-acp not found on PATH", claudeAdapterFix(config)) +
 		row("antigravity", "unavailable", "agy not found on PATH", agyMissingFix(config)) +
@@ -111,8 +104,6 @@ func TestProvidersJSON(t *testing.T) {
 		return string(b)
 	}
 	want := `{"providers":[` +
-		`{"id":"cursor","label":"cursor","state":"unavailable","reason":"cursor-agent not found on PATH","fix":` +
-		q(cursorMissingFix(config)) + `},` +
 		`{"id":"grok","label":"grok","state":"ready"},` +
 		`{"id":"claude","label":"claude","state":"unavailable","reason":"claude-agent-acp not found on PATH","fix":` +
 		q(claudeAdapterFix(config)) + `},` +
@@ -177,7 +168,7 @@ func TestProvidersJSONIsTheWiresProviderOption(t *testing.T) {
 	var doc struct {
 		Providers []json.RawMessage `json:"providers"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil || len(doc.Providers) != 6 {
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil || len(doc.Providers) != 5 {
 		t.Fatalf("craze providers --json printed %q (%v)", stdout, err)
 	}
 	for _, p := range doc.Providers {
@@ -266,7 +257,7 @@ func inProcessHub(t *testing.T, env rundir.Env, creates *hub.Creates) string {
 // TestProvidersHub (A2, C2): --hub prints the running hub's answer — its
 // providers as the table, its default and its recent directories, one line
 // each — and --hub --json the result as the hub wrote it, which is
-// sessions.createOptions' result; exit 0 although cursor is unavailable.
+// sessions.createOptions' result; exit 0 although claude is unavailable.
 func TestProvidersHub(t *testing.T) {
 	config, env := providersHubMachine(t)
 	work, other := t.TempDir(), t.TempDir()
@@ -282,7 +273,6 @@ func TestProvidersHub(t *testing.T) {
 		return fmt.Sprintf("%-13s%-13s%-36s%s\n", cells[0], cells[1], cells[2], cells[3])
 	}
 	want := row("PROVIDER", "STATE", "REASON", "FIX") +
-		row("cursor", "unavailable", "cursor-agent not found on PATH", cursorMissingFix(config)) +
 		row("grok", "ready", "-", "-") +
 		row("claude", "unavailable", "claude-agent-acp not found on PATH", claudeAdapterFix(config)) +
 		row("antigravity", "unavailable", "agy not found on PATH", agyMissingFix(config)) +
@@ -303,7 +293,7 @@ func TestProvidersHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	var res protocol.CreateOptionsResult
-	if err := json.Unmarshal([]byte(stdout), &res); err != nil || res.DefaultProvider != "grok" || len(res.Providers) != 6 ||
+	if err := json.Unmarshal([]byte(stdout), &res); err != nil || res.DefaultProvider != "grok" || len(res.Providers) != 5 ||
 		len(res.RecentDirs) != 2 || res.RecentDirs[0].Dir != work {
 		t.Fatalf("craze providers --hub --json printed %q (%v)", stdout, err)
 	}
@@ -357,7 +347,7 @@ func TestProvidersHubOfAnOlderHub(t *testing.T) {
 // a usage error, exit 2, and prints nothing.
 func TestProvidersUsageErrors(t *testing.T) {
 	providersMachine(t)
-	for _, argv := range [][]string{{"providers", "cursor"}, {"providers", "--hub-of-nothing"}} {
+	for _, argv := range [][]string{{"providers", "grok"}, {"providers", "--hub-of-nothing"}} {
 		stdout, stderr, code := executeErr(argv)
 		if code != 2 {
 			t.Fatalf("craze %q: exit %d %q, want 2", argv, code, stderr)

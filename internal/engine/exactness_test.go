@@ -156,7 +156,7 @@ func startedTurn(id string) func(agent.Event) bool {
 // capTool is a tool report at internal/agent/tools.go's per-field caps: three
 // 8 KiB output tails, two 512 B heads, 512 B of raw input, 2 KiB of content,
 // eight locations and, with diffs, eight diffs of 64 KiB a side — the ~1 MiB
-// a cursor edit can retain (§2.6).
+// an agent's edit can retain (§2.6).
 func capTool(id, status string, diffs bool) *agent.ToolEvent {
 	code := 1
 	tool := &agent.ToolEvent{

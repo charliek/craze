@@ -78,16 +78,26 @@ func (e *buildError) Error() string {
 
 func (e *buildError) Unwrap() error { return e.err }
 
+// scriptDialect is the dialect a fake script speaks: claude's and agy's own,
+// and grok's for every other (an unprefixed script is grok-<script>).
+func scriptDialect(script string) DialectID {
+	switch {
+	case strings.HasPrefix(script, "claude-"):
+		return DialectClaude
+	case strings.HasPrefix(script, "antigravity-"):
+		return DialectAntigravity
+	}
+	return DialectGrok
+}
+
 func spawnScript(t *testing.T, script string) *Client {
 	t.Helper()
 	opts := SpawnOptions{
 		Binary: fakeAgentPath(t),
-		Args:   []string{"-script=" + script, "--force", "acp"},
+		Args:   []string{"-script=" + script},
 		Stderr: io.Discard,
 	}
-	if strings.HasPrefix(script, "grok-") {
-		opts.Dialect = DialectGrok
-	}
+	opts.Dialect = scriptDialect(script)
 	c, err := Spawn(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -114,12 +124,12 @@ func handshake(t *testing.T, c *Client) {
 
 // advertisedAuth is the first sign-in method initialize advertised — what a
 // fake script authenticates with, since the unified grok scripts refuse a
-// method they did not advertise — and cursor_login when none was.
+// method they did not advertise — and grok's cached_token when none was.
 func advertisedAuth(init *InitializeResult) string {
 	if init != nil && len(init.AuthMethods) > 0 {
 		return init.AuthMethods[0].ID
 	}
-	return AuthCursorLogin
+	return AuthCachedToken
 }
 
 type updateLog struct {
@@ -411,9 +421,10 @@ func TestClientCloseReportsWhetherTheAgentExitedFirst(t *testing.T) {
 		// The unknown-script exit (main.go): the fake never reaches the ACP
 		// loop at all.
 		c, err := Spawn(SpawnOptions{
-			Binary: bin,
-			Args:   []string{"-script=nope", "--force", "acp"},
-			Stderr: io.Discard,
+			Binary:  bin,
+			Args:    []string{"-script=nope"},
+			Stderr:  io.Discard,
+			Dialect: DialectGrok,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -431,9 +442,10 @@ func TestClientCloseReportsWhetherTheAgentExitedFirst(t *testing.T) {
 		// -h prints usage and exits 0 — the case Conn.Err() alone cannot tell
 		// apart from craze's own close, since both read ErrClosed.
 		c, err := Spawn(SpawnOptions{
-			Binary: bin,
-			Args:   []string{"-h"},
-			Stderr: io.Discard,
+			Binary:  bin,
+			Args:    []string{"-h"},
+			Stderr:  io.Discard,
+			Dialect: DialectGrok,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -592,7 +604,7 @@ func TestPermissionRepliesUseRequestOptionID(t *testing.T) {
 	if _, err := client.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Authenticate(ctx, AuthCursorLogin, nil); err != nil {
+	if err := client.Authenticate(ctx, AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.NewSession(ctx, t.TempDir(), SessionParams{}); err != nil {
@@ -658,15 +670,6 @@ func TestNumericJSONRPCIds(t *testing.T) {
 	}
 }
 
-func TestOffersCursorLogin(t *testing.T) {
-	if (InitializeResult{}).OffersCursorLogin() {
-		t.Fatal("empty authMethods should skip login")
-	}
-	if !(InitializeResult{AuthMethods: []AuthMethod{{ID: AuthCursorLogin}}}).OffersCursorLogin() {
-		t.Fatal("cursor_login should be detected")
-	}
-}
-
 func TestSetConfigJSONShape(t *testing.T) {
 	b, err := json.Marshal(SetConfigParams{
 		SessionID: "s1",
@@ -724,7 +727,7 @@ func TestSetConfigJSONShape(t *testing.T) {
 	if _, err := client.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Authenticate(ctx, AuthCursorLogin, nil); err != nil {
+	if err := client.Authenticate(ctx, AuthCachedToken, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.NewSession(ctx, t.TempDir(), SessionParams{}); err != nil {
@@ -1007,10 +1010,10 @@ func (s *stampWriter) Write(b []byte) (int, error) {
 // caller writes after it lands behind the prompt. The pipe is unbuffered, so
 // while nothing reads the request its Write physically cannot return — and sent
 // must not have run by then. Once the request is read, sent runs, and its stamp
-// comes after the write's. Both dialects: cursor writes inline, grok on a
+// comes after the write's. Both writers: antigravity writes inline, grok on a
 // goroutine of its own, and sent runs on whichever one wrote.
 func TestPromptBlocksSentRunsAfterTheWrite(t *testing.T) {
-	for _, d := range []DialectID{DialectCursor, DialectGrok} {
+	for _, d := range []DialectID{DialectAntigravity, DialectGrok} {
 		t.Run(string(d), func(t *testing.T) {
 			w := &stampWriter{entered: make(chan struct{}, 1)}
 			p := newRawPipeWriter(t, d, func(out io.Writer) io.Writer {
@@ -1067,7 +1070,7 @@ func TestPromptBlocksSentRunsAfterTheWrite(t *testing.T) {
 // open and this is the write failing, not the closed-connection check that
 // comes before it.
 func TestPromptBlocksSentSkippedOnAFailedWrite(t *testing.T) {
-	for _, d := range []DialectID{DialectCursor, DialectGrok} {
+	for _, d := range []DialectID{DialectAntigravity, DialectGrok} {
 		t.Run(string(d), func(t *testing.T) {
 			p := newRawPipeDialect(t, d)
 			p.setSession("s1")
@@ -1354,59 +1357,6 @@ func TestLoadSessionTimeoutHookRestores(t *testing.T) {
 	}
 }
 
-func TestLoadSessionCursorScript(t *testing.T) {
-	c := spawnScript(t, "load")
-	up := attachUpdates(c)
-	init, err := c.Initialize(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !init.LoadSession() {
-		t.Fatal("the load script must advertise loadSession")
-	}
-	if err := c.Authenticate(t.Context(), AuthCursorLogin, nil); err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.LoadSession(t.Context(), "s-restored", t.TempDir(), SessionParams{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Modes) == 0 || len(res.Models) == 0 {
-		t.Fatalf("cursor's load result is {modes, models}, got %+v", res)
-	}
-	if len(res.ConfigOptions) != 0 {
-		t.Fatalf("cursor's load result carries no configOptions, got %s", res.ConfigOptions)
-	}
-
-	var kinds []string
-	var toolIDs []string
-	for _, u := range up.snapshot() {
-		kinds = append(kinds, u.SessionUpdate)
-		if u.ToolCallID != "" {
-			toolIDs = append(toolIDs, u.ToolCallID+":"+u.Status)
-		}
-	}
-	want := []string{
-		"user_message_chunk", "user_message_chunk", UpdateAgentThought,
-		UpdateToolCall, UpdateToolCallUpd, UpdateAgentMessage,
-	}
-	if strings.Join(kinds, ",") != strings.Join(want, ",") {
-		t.Fatalf("replay kinds %v, want %v", kinds, want)
-	}
-	// Cursor's synthetic replay ids are ordinary tool ids on this path.
-	if strings.Join(toolIDs, ",") != "replay-0-1:pending,replay-0-1:completed" {
-		t.Fatalf("replay tool ids %v", toolIDs)
-	}
-
-	// A prompt after the load is answered on the loaded session.
-	if _, err := c.Prompt(t.Context(), "again"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(textFrom(up.snapshot()), "echo: again") {
-		t.Fatalf("prompt after a load: %q", textFrom(up.snapshot()))
-	}
-}
-
 func TestLoadSessionGrokScript(t *testing.T) {
 	c := spawnScript(t, "grok-load")
 	up := attachUpdates(c)
@@ -1480,17 +1430,13 @@ func TestLoadSessionLongReplay(t *testing.T) {
 // TestLoadScriptsRefuseSessionNew: every load script errors on session/new, so
 // a later test can prove no client fell back to it.
 func TestLoadScriptsRefuseSessionNew(t *testing.T) {
-	for _, script := range []string{"load", "grok-load", "grok-load-missing", "grok-load-hang", "grok-load-long", "grok-load-settings"} {
+	for _, script := range []string{"load", "grok-load", "load-missing", "grok-load-missing", "grok-load-hang", "grok-load-long", "grok-load-settings"} {
 		t.Run(script, func(t *testing.T) {
 			c := spawnScript(t, script)
 			if _, err := c.Initialize(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			method := AuthCursorLogin
-			if strings.HasPrefix(script, "grok-") {
-				method = AuthCachedToken
-			}
-			if err := c.Authenticate(t.Context(), method, nil); err != nil {
+			if err := c.Authenticate(t.Context(), AuthCachedToken, nil); err != nil {
 				t.Fatal(err)
 			}
 			_, err := c.NewSession(t.Context(), t.TempDir(), SessionParams{})
@@ -1527,7 +1473,7 @@ func TestSessionLoadRefusedWithoutCapability(t *testing.T) {
 	if res.LoadSession() {
 		t.Fatal("echo must keep loadSession false")
 	}
-	if err := c.Authenticate(t.Context(), AuthCursorLogin, nil); err != nil {
+	if err := c.Authenticate(t.Context(), advertisedAuth(res), nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = c.LoadSession(t.Context(), "s-load", t.TempDir(), SessionParams{})
@@ -2017,7 +1963,7 @@ func TestASettingsReplyCarriesItsCallsWord(t *testing.T) {
 }
 
 // TestRPCErrorDataMessage reads both shapes the agents put a refusal's detail
-// in: cursor's {message} (X1.3) and grok's bare string (X2).
+// in: an object's {message} (X1.3) and grok's bare string (X2).
 func TestRPCErrorDataMessage(t *testing.T) {
 	for _, tc := range []struct {
 		data, want string

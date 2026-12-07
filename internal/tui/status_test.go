@@ -39,7 +39,7 @@ func statusFixture(t *testing.T) Model {
 	m.cwd = "/home/dev/craze"
 	m.branch = "feature/status-rows"
 	m.sessStart = now.Add(-12 * time.Minute)
-	m.snap.Models = []agent.ModelInfo{{ID: "grok-4.6", Name: "Cursor Grok 4.6"}}
+	m.snap.Models = []agent.ModelInfo{{ID: "grok-4.6", Name: "Grok 4.6 Expert"}}
 	m.snap.CurrentModel = "grok-4.6"
 	m.snap.CurrentMode = "agent"
 	for i := range m.snap.Config {
@@ -56,13 +56,13 @@ func TestStatusRow1DropsFromTheRight(t *testing.T) {
 		cols int
 		want string
 	}{
-		{120, "craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high) │ 12m"},
-		{80, "craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high) │ 12m"},
-		// 65 drops the elapsed first, 60 the branch after it.
-		{65, "craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high)"},
-		{60, "craze │ cursor │ Cursor Grok 4.6 (high)"},
+		{120, "craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high) │ 12m"},
+		{80, "craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high) │ 12m"},
+		// 64 drops the elapsed first, 58 the branch after it.
+		{64, "craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high)"},
+		{58, "craze │ grok │ Grok 4.6 Expert (high)"},
 		// then the provider, and the model goes last.
-		{30, "craze │ Cursor Grok 4.6 (high)"},
+		{30, "craze │ Grok 4.6 Expert (high)"},
 		{20, "craze"},
 	} {
 		m.width = tc.cols
@@ -261,16 +261,16 @@ func TestStatusSpansMatchTheRenderedRow(t *testing.T) {
 	m.width = 120
 	row1, spans1 := m.statusRow1()
 	wide := spanRange(t, spans1, spanModel)
-	if got := cells(plain(row1), wide); got != "Cursor Grok 4.6 (high)" {
+	if got := cells(plain(row1), wide); got != "Grok 4.6 Expert (high)" {
 		t.Fatalf("the model span covers %q", got)
 	}
-	m.width = 60
+	m.width = 58
 	row1, spans1 = m.statusRow1()
 	narrow := spanRange(t, spans1, spanModel)
 	if narrow.x0 >= wide.x0 {
 		t.Fatalf("dropping the branch should move the model left: %d then %d", wide.x0, narrow.x0)
 	}
-	if got := cells(plain(row1), narrow); got != "Cursor Grok 4.6 (high)" {
+	if got := cells(plain(row1), narrow); got != "Grok 4.6 Expert (high)" {
 		t.Fatalf("the moved model span covers %q", got)
 	}
 	m.width = 20

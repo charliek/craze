@@ -15,26 +15,21 @@ import (
 // scripts that show what craze sent.
 //
 // Every script advertises agentCapabilities.promptCapabilities in the shape its
-// dialect's live agent does — cursor's and the unified grok build's
-// image:true, grok 1.0.30's image:false (the grok-legacy variants) — so
-// craze's choice between image blocks and path text runs against both.
-// prompt-dump (cursor) and grok-prompt-dump (grok) echo each block they
-// received; reject-image refuses any prompt carrying an image block with
-// -32602, the fallback's trigger, and echoes the resend. CRAZE_FAKE_DUMP_PROMPTS
+// dialect's live agent does — the unified grok build's image:true, grok
+// 1.0.30's image:false (the grok-legacy variants) — so craze's choice between
+// image blocks and path text runs against both. grok-prompt-dump echoes each
+// block it received; grok-reject-image refuses any prompt carrying an image
+// block with -32602, the fallback's trigger, and echoes the resend. CRAZE_FAKE_DUMP_PROMPTS
 // records every prompt and interjection any script receives, for a test that
 // drives a script whose reply does not show its blocks.
 
 // promptCapabilities is initialize's agentCapabilities.promptCapabilities for
 // the server's script, as the live agents answer it (craze plan 033 discovery:
-// cursor 010/013 probes, grok 013 grok-load.log; the unified grok build, plan
-// 060 probes).
+// grok 013 grok-load.log; the unified grok build, plan 060 probes). The
+// unified build takes images; grok 1.0.x (a grok-legacy variant) said it did
+// not.
 func (s *server) promptCapabilities() map[string]any {
-	if grokScript(s.script) {
-		// The unified build takes images; grok 1.0.x (a grok-legacy
-		// variant) said it did not.
-		return map[string]any{"image": s.grokUnified, "audio": false, "embeddedContext": true}
-	}
-	return map[string]any{"audio": false, "embeddedContext": false, "image": true}
+	return map[string]any{"image": s.grokUnified, "audio": false, "embeddedContext": true}
 }
 
 // blockDump is one received prompt block as the dumps show it: the type, the
@@ -118,33 +113,14 @@ func (s *server) promptDump(id json.RawMessage, params json.RawMessage, n int) {
 // craze must not resend.
 const sayFirstMarker = "SAY-FIRST"
 
-// rejectImage is reject-image's turn: a prompt carrying an image block is
-// refused -32602, as an agent that takes no images would; any other prompt —
-// the resend, its images as path text — is answered as prompt-dump answers.
-func (s *server) rejectImage(id json.RawMessage, params json.RawMessage, n int) {
-	blocks := dumpBlocks(params)
-	if !hasImage(blocks) {
-		s.promptDump(id, params, n)
-		return
-	}
-	if strings.Contains(promptText(params), sayFirstMarker) {
-		s.say("looking at it")
-	}
-	_ = s.conn.ReplyErr(id, &acp.RPCError{
-		Code:    acp.CodeInvalidParams,
-		Message: "Invalid params",
-		Data:    json.RawMessage(`"image content is not supported"`),
-	})
-}
-
-// grokRejectImage is reject-image over the grok dialect (craze plan 033 C6r2,
-// r4 #2): a prompt carrying an image block is refused -32602 before anything
-// else, as reject-image refuses it. The resend that follows — its images as
+// grokRejectImage is grok-reject-image (craze plan 033 C6r2, r4 #2): a prompt
+// carrying an image block is refused -32602 before anything else, as an agent
+// that takes no images would. The resend that follows — its images as
 // path text — gets the bookkeeping r4 #2 is about first, as grok might send
 // it once the resend is on the wire: a queue/changed naming the refused prompt
 // alone (p-<n-1>), by the block 1 the resend repeats, and that prompt's
 // prompt_complete, cancelled. SAY-FIRST in the refused prompt's text says
-// something first, as it does for reject-image. Then the resend is answered as grok answers a
+// something first. Then the resend is answered as grok answers a
 // prompt: its own queue entry, running (p-<n>), its dump as one message
 // chunk, its prompt_complete and the RPC reply carrying its promptId. A client
 // that took the first broadcast for the resend's ends it on the refused

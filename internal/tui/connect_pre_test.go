@@ -97,11 +97,11 @@ func preNative(dir string, getenv func(string) string, extra func() bool) Provid
 	return ProviderAvail{ID: "native", State: AvailReady}
 }
 
-// preStates is the pickers' answer over dir: cursor and grok ready, native as
+// preStates is the pickers' answer over dir: grok ready, native as
 // the store says (preNative).
 func preStates(dir string, getenv func(string) string, extra func() bool) func() []ProviderAvail {
 	return func() []ProviderAvail {
-		return []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "grok", State: AvailReady}, preNative(dir, getenv, extra)}
+		return []ProviderAvail{{ID: "grok", State: AvailReady}, preNative(dir, getenv, extra)}
 	}
 }
 

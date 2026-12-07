@@ -79,11 +79,11 @@ func TestSavedSessionsOverTheRegistry(t *testing.T) {
 	env, _ := serveHome(t)
 	wsA, wsB := filepath.Join(env.Home, "a"), filepath.Join(env.Home, "b")
 	const run, stop = "0192f0aa-1111-7000-8000-00000000run1", "0192f0aa-2222-7000-8000-0000000stop2"
-	sub := savedRow("0192f0aa-3333-7000-8000-000000000sub", "cursor", "p-sub", wsA, "a sub-agent's", 3*time.Minute)
+	sub := savedRow("0192f0aa-3333-7000-8000-000000000sub", "grok", "p-sub", wsA, "a sub-agent's", 3*time.Minute)
 	sub.Unattended = &sessions.Unattended{PermissionMode: sessions.PermissionBypass}
 	writeSavedIndex(t,
-		savedRow(run, "cursor", "p-run", wsA, "running", time.Minute),
-		savedRow(stop, "cursor", "p-stop", wsA, "stopping", 2*time.Minute),
+		savedRow(run, "grok", "p-run", wsA, "running", time.Minute),
+		savedRow(stop, "grok", "p-stop", wsA, "stopping", 2*time.Minute),
 		sub,
 		savedRow("", "grok", "p-legacy", wsB, "a legacy row", 4*time.Minute),
 		savedRow("0192f0aa-4444-7000-8000-0000000old4", "native", "p-old", wsB, "", 5*time.Minute),
@@ -109,7 +109,7 @@ func TestSavedSessionsOverTheRegistry(t *testing.T) {
 	if got, want := savedIDs(res), []string{stop, "grok:p-legacy", "0192f0aa-4444-7000-8000-0000000old4"}; !slices.Equal(got, want) || res.More {
 		t.Fatalf("one host stopping: %v (more %v), want %v", got, res.More, want)
 	}
-	if s := res.Sessions[0]; s.CrazeSessionID != stop || s.Provider != "cursor" || s.ProviderSessionID != "p-stop" || s.Workspace != wsA ||
+	if s := res.Sessions[0]; s.CrazeSessionID != stop || s.Provider != "grok" || s.ProviderSessionID != "p-stop" || s.Workspace != wsA ||
 		s.Title != "stopping" || !s.UpdatedAt.Equal(savedSeen.Add(-2*time.Minute)) || s.SubAgent {
 		t.Fatalf("the stopping host's session %+v", s)
 	}
@@ -139,7 +139,7 @@ func TestSavedResultOfClipsAndBounds(t *testing.T) {
 	east := time.FixedZone("east", 5*3600)
 	title := strings.Repeat("é", protocol.SavedTitleMax+30)
 	got := savedResultOf([]sessions.Row{
-		{SessionID: "p-1", Provider: "cursor", CWD: "/w", Title: title, CrazeID: "c-1",
+		{SessionID: "p-1", Provider: "grok", CWD: "/w", Title: title, CrazeID: "c-1",
 			CreatedAt: time.Date(2026, 10, 12, 9, 0, 0, 0, east), UpdatedAt: time.Date(2026, 10, 12, 10, 0, 0, 0, east)},
 		{SessionID: "p-2", Provider: "grok", CWD: "/w", Title: "exactly", UpdatedAt: time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)},
 	}, false)
@@ -159,7 +159,7 @@ func TestSavedResultOfClipsAndBounds(t *testing.T) {
 	ws := "/" + strings.Repeat("\x01", protocol.SavedWorkspaceMax-1)
 	var rows []sessions.Row
 	for i := range protocol.SavedLimitMax {
-		rows = append(rows, sessions.Row{SessionID: fmt.Sprintf("p-%03d", i), Provider: "cursor", CWD: ws, CrazeID: fmt.Sprintf("c-%03d", i)})
+		rows = append(rows, sessions.Row{SessionID: fmt.Sprintf("p-%03d", i), Provider: "grok", CWD: ws, CrazeID: fmt.Sprintf("c-%03d", i)})
 	}
 	capped := savedResultOf(rows, false)
 	enc, err = protocol.MarshalLine(capped)
@@ -194,7 +194,7 @@ func TestSavedResultOfClipsAndBounds(t *testing.T) {
 func TestSavedSessionsOfAnUnreadableIndexOrRegistry(t *testing.T) {
 	env, _ := serveHome(t)
 	ws := filepath.Join(env.Home, "a")
-	writeSavedIndex(t, savedRow("c-1", "cursor", "p-1", ws, "one", 0))
+	writeSavedIndex(t, savedRow("c-1", "grok", "p-1", ws, "one", 0))
 	var log []string
 	logf := func(format string, args ...any) { log = append(log, fmt.Sprintf(format, args...)) }
 	if res, perr := savedSessions(env, protocol.SavedParams{}, logf); perr != nil || len(res.Sessions) != 1 || len(log) != 0 {
@@ -216,7 +216,7 @@ func TestSavedSessionsOfAnUnreadableIndexOrRegistry(t *testing.T) {
 	}
 
 	log = nil
-	writeSavedIndex(t, savedRow("c-1", "cursor", "p-1", ws, "one", 0))
+	writeSavedIndex(t, savedRow("c-1", "grok", "p-1", ws, "one", 0))
 	hosts := filepath.Join(env.Home, ".cache", "craze", "hosts")
 	if err := os.MkdirAll(hosts, 0o700); err != nil {
 		t.Fatal(err)
@@ -244,8 +244,8 @@ func TestTheHubServesSavedSessions(t *testing.T) {
 	sock := inProcessHub(t, env, hubCreates())
 	ws := filepath.Join(env.Home, "a")
 	writeSavedIndex(t,
-		savedRow("c-1", "cursor", "p-1", ws, "one", time.Minute),
-		savedRow("c-big", "cursor", strings.Repeat("s", protocol.SavedProviderSessionIDMax+1), ws, "oversized", 2*time.Minute),
+		savedRow("c-1", "grok", "p-1", ws, "one", time.Minute),
+		savedRow("c-big", "grok", strings.Repeat("s", protocol.SavedProviderSessionIDMax+1), ws, "oversized", 2*time.Minute),
 		savedRow("", "grok", "p-2", ws, "two", 3*time.Minute),
 	)
 	// reopen (plan 046 B1): the hub serves sessions.saved and session.reopen
@@ -281,7 +281,7 @@ func TestTheHubServesSavedSessions(t *testing.T) {
 		t.Fatalf("an unreadable index = %#v, %v; want []", res, err)
 	}
 
-	writeSavedIndex(t, savedRow("c-1", "cursor", "p-1", ws, "one", time.Minute))
+	writeSavedIndex(t, savedRow("c-1", "grok", "p-1", ws, "one", time.Minute))
 	hosts := filepath.Join(env.Home, ".cache", "craze", "hosts")
 	if err := os.MkdirAll(hosts, 0o700); err != nil {
 		t.Fatal(err)
@@ -340,18 +340,18 @@ func psSavedMachine(t *testing.T) (env rundir.Env, all, onlyA [][]string) {
 	env, _ = serveHome(t)
 	wsA, wsB := filepath.Join(env.Home, "a"), filepath.Join(env.Home, "b")
 	const run = "0192f0aa-1111-7000-8000-00000000run1"
-	sub := savedRow("0192f0aa-3333-7000-8000-000000000sub", "cursor", "p-sub", wsA, "a sub-agent's", 0)
+	sub := savedRow("0192f0aa-3333-7000-8000-000000000sub", "grok", "p-sub", wsA, "a sub-agent's", 0)
 	sub.Unattended = &sessions.Unattended{PermissionMode: sessions.PermissionBypass}
 	writeSavedIndex(t,
-		savedRow(run, "cursor", "p-run", wsA, "running", 0),
+		savedRow(run, "grok", "p-run", wsA, "running", 0),
 		sub,
-		savedRow("0192f0aa-2222-7000-8000-0000000aaaa2", "cursor", "p-a", wsA, "fix \x1b[31mthe\ttest", time.Second),
+		savedRow("0192f0aa-2222-7000-8000-0000000aaaa2", "grok", "p-a", wsA, "fix \x1b[31mthe\ttest", time.Second),
 		savedRow("", "grok", "grok-session-legacy01", wsA, "", 2*time.Second),
 		savedRow("0192f0aa-4444-7000-8000-0000000bbbb4", "native", "p-b", wsB, "in b", 3*time.Second),
 	)
 	serveFakeHost(t, env, fakehost.Options{HostID: "000000000001", CrazeSessionID: run, Workspace: wsA})
 	all = [][]string{
-		{"000aaaa2", "cursor", "~/a", "1h", "fix the test"},
+		{"000aaaa2", "grok", "~/a", "1h", "fix the test"},
 		{"legacy01", "grok", "~/a", "1h", "-"},
 		{"000bbbb4", "native", "~/b", "1h", "in b"},
 	}
@@ -480,7 +480,7 @@ func TestPsSavedEdges(t *testing.T) {
 
 	var rows []sessions.Row
 	for i := range protocol.SavedLimitMax + 1 {
-		rows = append(rows, savedRow(fmt.Sprintf("c-%03d", i), "cursor", fmt.Sprintf("p-%03d", i), env.Home, "", time.Duration(i)*time.Second))
+		rows = append(rows, savedRow(fmt.Sprintf("c-%03d", i), "grok", fmt.Sprintf("p-%03d", i), env.Home, "", time.Duration(i)*time.Second))
 	}
 	writeSavedIndex(t, rows...)
 	stdout, stderr, code := executeErr([]string{"ps", "--saved", "--no-hub"})
@@ -508,16 +508,16 @@ func TestPsSavedEdges(t *testing.T) {
 // index is read whole, through the real Store, so a craze id's newest row is
 // its newest whatever its provider: one whose newest row is of a provider this
 // build does not know (a newer craze's) is not offered — never by its older
-// cursor row, which a load of the id would not take — and one whose newest row
-// is cursor's is offered by it, its title its own; a craze id of only an
+// grok row, which a load of the id would not take — and one whose newest row
+// is grok's is offered by it, its title its own; a craze id of only an
 // unknown provider's rows is not offered either.
 func TestSavedSessionsReadTheWholeIndex(t *testing.T) {
 	env, _ := serveHome(t)
 	ws := filepath.Join(env.Home, "a")
 	writeSavedIndex(t,
 		savedRow("c-7", "nosuch", "p-9", ws, "renamed elsewhere", time.Minute),
-		savedRow("c-7", "cursor", "p-7b", ws, "older title", 2*time.Minute),
-		savedRow("c-9", "cursor", "p-9b", ws, "the newest title", 3*time.Minute),
+		savedRow("c-7", "grok", "p-7b", ws, "older title", 2*time.Minute),
+		savedRow("c-9", "grok", "p-9b", ws, "the newest title", 3*time.Minute),
 		savedRow("c-9", "nosuch", "p-9a", ws, "an older craze's title", 4*time.Minute),
 		savedRow("c-8", "nosuch", "p-8", ws, "a newer craze's", 5*time.Minute),
 	)
@@ -525,7 +525,7 @@ func TestSavedSessionsReadTheWholeIndex(t *testing.T) {
 	if perr != nil || len(res.Sessions) != 1 {
 		t.Fatalf("savedSessions = %+v, %v; want c-9 alone", res, perr)
 	}
-	if s := res.Sessions[0]; s.ID != "c-9" || s.Provider != "cursor" || s.ProviderSessionID != "p-9b" || s.Title != "the newest title" {
+	if s := res.Sessions[0]; s.ID != "c-9" || s.Provider != "grok" || s.ProviderSessionID != "p-9b" || s.Title != "the newest title" {
 		t.Fatalf("c-9 listed %+v; want its newest row, its own title", s)
 	}
 }
@@ -540,7 +540,7 @@ func TestSavedSessionsRefuseAnUnreadableLiveEntry(t *testing.T) {
 	env, _ := serveHome(t)
 	ws := filepath.Join(env.Home, "a")
 	const run = "0192f0aa-1111-7000-8000-00000000run1"
-	writeSavedIndex(t, savedRow(run, "cursor", "p-run", ws, "running", time.Minute))
+	writeSavedIndex(t, savedRow(run, "grok", "p-run", ws, "running", time.Minute))
 	h := serveFakeHost(t, env, fakehost.Options{HostID: "000000000001", CrazeSessionID: run, Workspace: ws})
 	if res, perr := savedSessions(env, protocol.SavedParams{}, noLog(t)); perr != nil || len(res.Sessions) != 0 {
 		t.Fatalf("its entry readable: %+v, %v; want nothing saved", res, perr)
@@ -575,13 +575,13 @@ func TestSavedSessionsSkipATimeTheWireCannotWrite(t *testing.T) {
 	env, _ := serveHome(t)
 	ws := filepath.Join(env.Home, "a")
 	good := func(id string, ago time.Duration) string {
-		b, err := json.Marshal(savedRow(id, "cursor", "p-"+id, ws, id, ago))
+		b, err := json.Marshal(savedRow(id, "grok", "p-"+id, ws, id, ago))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(b) + "\n"
 	}
-	late := fmt.Sprintf(`{"sessionId":"p-late","provider":"cursor","cwd":%q,"title":"late","pinned":false,`+
+	late := fmt.Sprintf(`{"sessionId":"p-late","provider":"grok","cwd":%q,"title":"late","pinned":false,`+
 		`"createdAt":"2026-10-12T09:00:00Z","updatedAt":"9999-12-31T23:59:59-01:00","crazeId":"c-late"}`+"\n", ws)
 	writeFileT(t, paths.SessionsPath(), late+good("c-1", time.Minute)+good("c-2", 2*time.Minute)+good("c-3", 3*time.Minute))
 	res, perr := savedSessions(env, protocol.SavedParams{Limit: 2}, noLog(t))
@@ -602,7 +602,7 @@ func TestPsSavedShortensByCharacters(t *testing.T) {
 		{ID: "grok:abcdef界界界", Provider: "grok", ProviderSessionID: "abcdef界界界", Workspace: "/w"},
 		{ID: "grok:x界界界界界界界界", Provider: "grok", ProviderSessionID: "x界界界界界界界界", Workspace: "/w"},
 		{ID: "grok:界界", Provider: "grok", ProviderSessionID: "界界", Workspace: "/w"},
-		{ID: "0192f0aa-2222-7000-8000-0000000aaaa2", CrazeSessionID: "0192f0aa-2222-7000-8000-0000000aaaa2", Provider: "cursor",
+		{ID: "0192f0aa-2222-7000-8000-0000000aaaa2", CrazeSessionID: "0192f0aa-2222-7000-8000-0000000aaaa2", Provider: "grok",
 			ProviderSessionID: "界界界界界界界界界", Workspace: "/w"},
 	}}
 	var got []string

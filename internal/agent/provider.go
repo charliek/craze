@@ -36,14 +36,13 @@ const (
 )
 
 const (
-	cursorName = "cursor"
 	grokName   = "grok"
 	nativeName = "native"
-	// cursorImplementPrompt is what leaving plan mode sends as the user's
+	// implementPlanPrompt is what leaving plan mode sends as the user's
 	// turn; it is provider-shaped because the wording is the agent's, not
-	// craze's. Grok uses the same wording this cut.
-	cursorImplementPrompt = "Implement the plan above."
-	// fastCategory is the config category cursor puts its fast toggle in.
+	// craze's. Grok, native, antigravity and codex share it.
+	implementPlanPrompt = "Implement the plan above."
+	// fastCategory is the config category claude puts its fast toggle in.
 	fastCategory = "model_config"
 	// grokFastID is the id of the unified grok build's fast toggle, which it
 	// files under no category (isFastOption).
@@ -71,14 +70,13 @@ type Provider struct {
 	implementPrompt string
 	// defaultBins is the PATH lookup order ResolveBinary tries.
 	defaultBins []string
-	// spawnArgs are the subcommand pieces (cursor: "--trust", "acp";
-	// grok: "agent", "stdio"). forceAfter is the index into spawnArgs after
-	// which the force args are inserted: 0 for cursor (Extra + --force +
-	// --trust acp), 1 for grok (Extra + --no-auto-update + agent +
+	// spawnArgs are the subcommand pieces (grok: "agent", "stdio").
+	// forceAfter is the index into spawnArgs after which the force args are
+	// inserted: 1 for grok (Extra + --no-auto-update + agent +
 	// --always-approve + stdio).
 	spawnArgs  []string
 	forceAfter int
-	// forceArgs replace cursor's --force (grok: --always-approve).
+	// forceArgs are the provider's force flags (grok: --always-approve).
 	forceArgs []string
 	// extraGlobalArgs go before the subcommand (grok: --no-auto-update).
 	extraGlobalArgs []string
@@ -89,16 +87,12 @@ type Provider struct {
 	capabilities Capabilities
 	dialect      acp.DialectID
 	skillScan    SkillScan
-	// pluginScan is the plugin content the provider's own loader would find.
-	// Zero means the provider needs none: grok advertises its plugin skills
-	// over ACP and expands them itself.
-	pluginScan PluginScan
 	// fallbackModes are injected when session/new advertises no modes
 	// (grok 1.0.x omits availableModes but accepts set_mode for these ids;
 	// the unified build advertises them).
 	fallbackModes []ModeInfo
 	// planUpdatesAreTodos maps ACP `plan` session updates onto the todo
-	// stream; cursor drives todos through cursor/update_todos instead.
+	// stream.
 	planUpdatesAreTodos bool
 	// imagesDespiteCapability sends a prompt's images as image blocks even to
 	// an agent whose initialize says promptCapabilities.image is false (plan
@@ -110,11 +104,8 @@ type Provider struct {
 	// again with path text (live_images.go).
 	imagesDespiteCapability bool
 	// subagentToolNames are the wire tool names that are a sub-agent spawn:
-	// grok spawn_subagent, cursor task, claude Agent and Task (the older
-	// name). Title-regex fallback only runs when the tool has no name and
-	// titleTaskFallback is set (cursor).
+	// grok spawn_subagent, claude Agent and Task (the older name).
 	subagentToolNames []string
-	titleTaskFallback bool
 	// hidden keeps a provider out of Providers() altogether: it lives in the
 	// hidden list, which only ProviderByName reads, so it resolves by id but
 	// no listing ever shows it, and it is never persisted as the default
@@ -146,7 +137,7 @@ type Provider struct {
 	// refused before anything is spawned, in the words /ask is refused with
 	// (startMode; claude's Manual and plan, plan 052 § C2; agy's four,
 	// plan 053 § C1). nil reads the modes off the wire after session/new, as
-	// cursor and grok always have.
+	// grok always has.
 	startModes []string
 	// configModels builds the model list from the model config option's
 	// values and the current model from its value, ignoring a legacy models
@@ -196,14 +187,13 @@ type Capabilities struct {
 	PlanCards           bool
 	ParameterizedPicker bool
 	// Interject is the mid-turn merge: text folded into the running turn
-	// without cancelling it. Grok has it; cursor's only mid-turn path is a
-	// second prompt, which cancels.
+	// without cancelling it. Grok and native have it.
 	Interject bool
 	// SubagentCancel is the stop of one running sub-agent, the rest of the
 	// turn going on (plan 026 §3.10): the session implements
 	// SubagentCanceller, and the TUI offers Backspace/Delete on a running row
 	// and in a running child's view, with its banner hint and help line. Native
-	// has it; neither grok nor cursor has a per-child stop on the wire.
+	// has it; grok has no per-child stop on the wire.
 	SubagentCancel bool
 	// SubagentBackground is a sub-agent running in the background (plan 026
 	// §3.11): its call returned at once, it runs on for the session's life
@@ -220,12 +210,7 @@ type Capabilities struct {
 // ACP (grok lists every bundled and plugin skill in
 // available_commands_update) need no scan at all.
 type SkillScan struct {
-	RelRoots          []string
-	SkipCursorPlugins bool
-	// NameFromDir names a skill by its directory and ignores the frontmatter
-	// name (cursor-agent's rule, verified). Off, the frontmatter name wins
-	// and the directory is the fallback (grok-build's rule).
-	NameFromDir bool
+	RelRoots []string
 }
 
 // Args builds the child argv from the provider pieces. ExtraArgs stay first
@@ -242,10 +227,10 @@ func (p Provider) Args(extra []string, force bool) []string {
 	return args
 }
 
-// cursorModeKinds is the mode vocabulary flattened: every spelling onto what
+// standardModeKinds is the mode vocabulary flattened: every spelling onto what
 // it means. It is written once, at init, which is what lets every copy of a
 // Provider (and every Snapshot) share the map instead of cloning it.
-var cursorModeKinds = flattenModeKinds()
+var standardModeKinds = flattenModeKinds()
 
 func flattenModeKinds() map[string]ModeKind {
 	out := make(map[string]ModeKind)
@@ -257,55 +242,12 @@ func flattenModeKinds() map[string]ModeKind {
 	return out
 }
 
-// CursorProvider is the provider behind every session so far.
-func CursorProvider() Provider {
-	return Provider{
-		name:            cursorName,
-		modeKinds:       cursorModeKinds,
-		implementPrompt: cursorImplementPrompt,
-		defaultBins:     []string{"cursor-agent", "agent"},
-		spawnArgs:       []string{"--trust", "acp"},
-		forceArgs:       []string{"--force"},
-		authMethods:     []authMethod{{id: acp.AuthCursorLogin}},
-		loginHint:       "agent login",
-		resumable:       true,
-		capabilities: Capabilities{
-			FastToggle:          true,
-			Effort:              true,
-			Modes:               true,
-			SubagentRows:        true,
-			SubagentTranscript:  false,
-			Todos:               true,
-			AskCards:            true,
-			PlanCards:           true,
-			ParameterizedPicker: true,
-		},
-		dialect:           acp.DialectCursor,
-		subagentToolNames: []string{"task"},
-		titleTaskFallback: true,
-		skillScan: SkillScan{
-			RelRoots: []string{
-				filepath.Join(".cursor", "skills"),
-				filepath.Join(".agents", "skills"),
-				filepath.Join(".codex", "skills"),
-				filepath.Join(".claude", "skills"),
-			},
-			SkipCursorPlugins: true,
-			NameFromDir:       true,
-		},
-		// cursor-agent's ACP server builds its catalog without a plugins
-		// service and never expands a plugin command, so everything a plugin
-		// ships has to be found — and later expanded — by craze itself.
-		pluginScan: PluginScan{Dirs: true, CursorCache: true, ClaudePlugins: true},
-	}
-}
-
 // GrokProvider is the grok CLI: spawn, auth, dialect and skill roots.
 func GrokProvider() Provider {
 	return Provider{
 		name:            grokName,
-		modeKinds:       cursorModeKinds,
-		implementPrompt: cursorImplementPrompt,
+		modeKinds:       standardModeKinds,
+		implementPrompt: implementPlanPrompt,
 		defaultBins:     []string{"grok"},
 		spawnArgs:       []string{"agent", "stdio"},
 		forceAfter:      1,
@@ -384,7 +326,7 @@ func GrokProvider() Provider {
 // events tagged with its id (native_subagents.go); and the user can stop one of
 // them while the turn goes on (SubagentCancel, §3.10).
 //
-// The mode table and the implement prompt are cursor's: native's ids are the
+// The mode table and the implement prompt are grok's: native's ids are the
 // same three words, so craze's canonical mode commands (`/plan`, `--ask`, the
 // cycle) resolve to the same spellings here as there, and a plan approved on
 // native is implemented by the same offer sending the same sentence. What
@@ -398,8 +340,8 @@ func NativeProvider() Provider {
 		displayName:     nativeName,
 		resumable:       true,
 		inProcess:       true,
-		modeKinds:       cursorModeKinds,
-		implementPrompt: cursorImplementPrompt,
+		modeKinds:       standardModeKinds,
+		implementPrompt: implementPlanPrompt,
 		capabilities: Capabilities{
 			Effort:             true,
 			Interject:          true,
@@ -429,10 +371,15 @@ func NativeProvider() Provider {
 // D-65 lists it here, after grok (plan 028 §3.16). claude was one until its
 // overage guard landed (plan 052 C5): it is listed after grok. antigravity
 // was one until plan 053 M2: it is listed after claude. codex was one until
-// plan 054 M3: it is listed after antigravity, before native.
+// plan 054 M3: it is listed after antigravity, before native. cursor was
+// first until plan 060 retired it (internal/retired): grok, its successor,
+// leads the list and is the default.
 func Providers() []Provider {
-	return []Provider{CursorProvider(), GrokProvider(), ClaudeProvider(), AntigravityProvider(), CodexProvider(), NativeProvider()}
+	return []Provider{GrokProvider(), ClaudeProvider(), AntigravityProvider(), CodexProvider(), NativeProvider()}
 }
+
+// DefaultProvider is the provider an unset name means: grok (plan 060 A3).
+func DefaultProvider() Provider { return GrokProvider() }
 
 // hiddenProviders is the second registry: providers ProviderByName resolves
 // and nothing lists. Listing them in Providers and filtering at each listing
@@ -517,10 +464,12 @@ func ProviderNames() []string {
 // ProviderByName looks up a provider by id: the listed providers first, then
 // the hidden ones, which is how --provider, $CRAZE_PROVIDER and config.toml
 // reach a provider no listing shows (plan 018 §3.4). An empty name is unset,
-// not unknown: it reads as cursor. Ids are lowercase-exact.
+// not unknown: it reads as the default, grok (DefaultProvider). Ids are
+// lowercase-exact. A retired id (internal/retired) is unknown here: what to
+// say about it is each caller's.
 func ProviderByName(name string) (Provider, error) {
 	if name == "" {
-		return CursorProvider(), nil
+		return DefaultProvider(), nil
 	}
 	for _, p := range Providers() {
 		if p.name == name {
@@ -555,7 +504,7 @@ func (p Provider) Hidden() bool { return p.hidden }
 
 // Resumable reports whether craze can load p's sessions again: they are
 // written to the session index, and --continue, --resume and the resume
-// picker offer them (plan 028 §3.5). Cursor, grok and native are; a
+// picker offer them (plan 028 §3.5). Grok and native are; a
 // provider RegisterHiddenProviderForTest plants is not, so its sessions stay
 // out of the index and a row naming one is never offered.
 func (p Provider) Resumable() bool { return p.resumable }
@@ -579,7 +528,7 @@ func (p Provider) Transport() TransportKind {
 
 // Aside reports whether p's sessions answer side questions (/btw, plan 040
 // §3.3): native's do (its session's Asides is always true); grok's
-// is turned on with their x.ai/btw; cursor's stays false.
+// is turned on with their x.ai/btw.
 func (p Provider) Aside() bool { return p.aside }
 
 // BinaryResolves reports whether binary lookup for p succeeds — the same
@@ -711,7 +660,7 @@ func (p Provider) isSubagentTool(name string) bool {
 }
 
 // ForceOption is the option force answers a permission request with (plan
-// 052 § B6). Cursor and grok take allow_always, then allow_once
+// 052 § B6). Grok takes allow_always, then allow_once
 // (acp.PickYoloAllow). Claude takes allow_once only: its allow_always is
 // allow-with-updates, which writes a permanent rule into the user's Claude
 // settings. ok is false when there is nothing p's force may pick: on claude
@@ -735,16 +684,8 @@ func (p Provider) Capabilities() Capabilities { return p.capabilities }
 
 // SkillScan is where the provider's skills come from.
 func (p Provider) SkillScan() SkillScan {
-	return SkillScan{
-		RelRoots:          append([]string(nil), p.skillScan.RelRoots...),
-		SkipCursorPlugins: p.skillScan.SkipCursorPlugins,
-		NameFromDir:       p.skillScan.NameFromDir,
-	}
+	return SkillScan{RelRoots: append([]string(nil), p.skillScan.RelRoots...)}
 }
-
-// PluginScan is where the provider's plugin commands and skills come from. The
-// value holds no slices, so returning it is the whole of the clone.
-func (p Provider) PluginScan() PluginScan { return p.pluginScan }
 
 // ModeKind is what this provider's mode id means; an id it does not know is
 // ModeUnknown.
@@ -758,8 +699,8 @@ func (p Provider) ImplementPrompt() string { return p.implementPrompt }
 // the advertised options; EffortOption ranks the matches. agy's is its
 // thought_level option, "Thinking Level" (plan 053 § C3), which the names
 // alone do not find: it is antigravity's by its id, and held to the same
-// usable-select checks. Cursor's own thought_level select is `thinking`, not
-// an effort, and stays out — this is antigravity's rule alone.
+// usable-select checks. This is antigravity's rule alone: another provider's
+// thought_level select is not read as an effort by its id.
 func (p Provider) isEffortOption(opt ConfigOption) bool {
 	if isEffortSelect(opt) {
 		return true
@@ -770,7 +711,7 @@ func (p Provider) isEffortOption(opt ConfigOption) bool {
 // agyEffortID is agy's effort option's id.
 const agyEffortID = "thought_level"
 
-// isFastOption finds the fast toggle: cursor's (and claude's) model_config
+// isFastOption finds the fast toggle: claude's model_config
 // option, which is not a model option and not an effort level, and — on grok
 // alone — the unified build's, which carries no category: the select with id
 // `fast` whose values are exactly `false` and `true`. It is grok's alone so
@@ -806,9 +747,12 @@ func (p Provider) Info() ProviderInfo {
 // ProviderInfo is a Provider flattened into plain fields so it can ride along
 // in a Snapshot. Everything but the name is unexported and reached through a
 // method, so the zero value — a stub session, a snapshot taken before
-// session/new landed — can answer as cursor's and the default lives in this
-// package alone. The mode table is shared by every snapshot rather than cloned
-// into each one: it is written once, when CursorProvider builds it, and read
+// session/new landed — can answer as the default provider's (grok's) and the
+// default lives in this package alone. A non-empty name this craze does not
+// know — a retired provider's, a newer build's — answers with no
+// capabilities at all, never the default's (plan 060 A3). The mode table is
+// shared by every snapshot rather than cloned into each one: it is written
+// once, at init (standardModeKinds), and read
 // from the TUI goroutine thereafter, so keeping it out of reach is what makes
 // "immutable" a fact and not a comment.
 type ProviderInfo struct {
@@ -820,8 +764,8 @@ type ProviderInfo struct {
 // QuestionDismissCancels reports whether a question card's dismissal (Esc)
 // cancels the question rather than skipping it: claude's, where Esc aborts the
 // tool that asked as it does in Claude Code, while a skip would let the tool
-// run on empty answers (plan 052 § B4 as amended, 2026-11-17). cursor, grok
-// and native skip.
+// run on empty answers (plan 052 § B4 as amended, 2026-11-17). grok and native
+// skip.
 func (p ProviderInfo) QuestionDismissCancels() bool { return p.Name == claudeName }
 
 // ForeignTurnShowsWorking reports whether a turn the agent runs on its own
@@ -834,8 +778,10 @@ func (p ProviderInfo) ForeignTurnShowsWorking() bool { return p.Name == claudeNa
 // provider rebuilds the value with methods. The name alone decides which
 // constructor runs, so a snapshot keeps its provider's capabilities, dialect
 // and skill scan. A zero ProviderInfo — a stub session, a snapshot taken
-// before session/new landed — is cursor's, which is what makes a nil
-// Options.Provider behave identically to the real thing.
+// before session/new landed — is the default provider's (grok's), which is
+// what makes a nil Options.Provider behave identically to the real thing. A
+// non-empty name no constructor knows rebuilds as a bare Provider carrying
+// only that name and its snapshot's mode table: no capabilities, no dialect.
 func (p ProviderInfo) provider() Provider {
 	if prov, err := ProviderByName(p.Name); err == nil {
 		return prov

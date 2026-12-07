@@ -11,7 +11,7 @@ import (
 
 // childScript is a main transcript far larger than a small budget, then two
 // children with a few entries each, and a roster row with no transcript at all
-// (a cursor task).
+// (a sub-agent the agent never streams).
 func childScript() []agent.Event {
 	var evs []agent.Event
 	big := strings.Repeat("m", 8<<10)

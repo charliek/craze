@@ -749,12 +749,11 @@ func (t *Transcript) appendStream(kind Kind, text string, at time.Time) {
 }
 
 // upsertTool keeps one row per tool call id, replaced in place (a new Entry,
-// the same ID). Cursor's todo writer is dropped FIRST — before it can close
-// the run it fires in the middle of (§3.3). A tool is stamped with its own At,
+// the same ID). A tool is stamped with its own At,
 // else the envelope's, else the clock (execution amendment X1); that one stamp
 // closes the run above it and dates a new row. An id-less tool always appends.
 func (t *Transcript) upsertTool(tool *agent.ToolEvent, envelope time.Time) {
-	if tool == nil || tool.IsTodoTool() {
+	if tool == nil {
 		return
 	}
 	at := tool.At

@@ -426,7 +426,7 @@ func TestAContinueWhoseClaimCannotBeAttemptedStillLoads(t *testing.T) {
 func TestTwoLoadersOfALegacyRowShareOneClaim(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
-	row := sessions.Row{SessionID: "s-legacy", Provider: "cursor", CWD: ws, TitleKind: sessions.TitleKindNone}
+	row := sessions.Row{SessionID: "s-legacy", Provider: "grok", CWD: ws, TitleKind: sessions.TitleKindNone}
 	seedRow(t, row, time.Minute)
 	loaders := []*sessionClaims{anotherCraze(t), anotherCraze(t)}
 	ids := make([]string, 2)
@@ -585,7 +585,7 @@ func pickerModel(t *testing.T, rows []sessions.Row, claim func(sessions.Row) (st
 	m := tui.New(tui.Config{
 		Theme:        "tokyo-night",
 		Workspace:    t.TempDir(),
-		Provider:     agent.CursorProvider(),
+		Provider:     agent.GrokProvider(),
 		Resume:       rows,
 		ClaimSession: claim,
 		LoadSession: func(p agent.Provider, row sessions.Row) agent.Session {
@@ -649,7 +649,7 @@ func TestThePickerRefusesAnOpenSession(t *testing.T) {
 	ws := t.TempDir()
 	rows := []sessions.Row{
 		{SessionID: "s-1", Provider: "grok", CWD: ws, CrazeID: "018f-busy", Title: "open elsewhere", UpdatedAt: time.Now()},
-		{SessionID: "s-2", Provider: "cursor", CWD: ws, CrazeID: "018f-free", Title: "free", UpdatedAt: time.Now()},
+		{SessionID: "s-2", Provider: "grok", CWD: ws, CrazeID: "018f-free", Title: "free", UpdatedAt: time.Now()},
 	}
 	for _, row := range rows {
 		seedRow(t, row, 0)

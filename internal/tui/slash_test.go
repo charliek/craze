@@ -780,7 +780,7 @@ func slashPluginModel(t *testing.T, entries []agent.PluginEntry, advertised ...s
 func TestSlashCatalogOrderACPThenPluginThenDisk(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "on-disk", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "on-disk", "SKILL.md"), `---
 name: on-disk
 description: found by the walk
 ---

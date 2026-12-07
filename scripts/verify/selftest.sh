@@ -9,7 +9,10 @@ usage: selftest.sh
 Checks that each of scripts/verify's failure paths ends with the summary line
 and the right exit code, against a throwaway scratch module (never the real
 repo's tests), in a few minutes:
-  --help on every script; an invalid sha (2) on every script that takes one;
+  --help on every script; run_v2.py's refusals (2, no scenario run) of a
+  hold scenario with no hold fake agent and of a fake agent that does not
+  know its script, on stub binaries, and the control that runs one; an
+  invalid sha (2) on every script that takes one;
   a failed export (2); a failing test (1); a malformed or too-long label (2,
   nothing written); an output or export dir that reaches the repository
   through \`..\` or a symlink (2, nothing written); two concurrent runs with
@@ -235,6 +238,53 @@ run python3 "$REAL_ROOT/.claude/skills/craze-live-smoke/dump.py" --help
 run python3 "$V/run_v2.py" --help
 [[ $RC == 0 ]] && has "$OUTF" 'usage' && ok "--help run_v2.py" || bad "--help run_v2.py" "exit $RC"
 
+# 1b. run_v2.py's fake-agent refusals, on stub binaries: a hold scenario with
+# no hold fake agent, and a fake agent (either side's, or the hold one) that
+# refuses its script as craze-fake-agent does, are each refused (2) before a
+# scenario runs -- the stub craze leaves a mark when one does. The control: a
+# fake that knows every script runs the scenario (SAME, 0).
+SB=$S/v2stub
+mkdir -p "$SB" || die 2 "cannot create $SB"
+printf '%s\n' '#!/bin/sh' ": >>\"$SB/ran\"" 'exit 0' >"$SB/craze"
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$SB/knows"
+printf '%s\n' '#!/bin/sh' 'echo "craze-fake-agent: unknown script \"$CRAZE_FAKE_SCRIPT\"" >&2' 'exit 2' >"$SB/refuses"
+chmod +x "$SB/craze" "$SB/knows" "$SB/refuses" || die 2 "cannot make the run_v2.py stubs executable"
+v2stub() { # <case> <ere> <run_v2.py args…>: refused with 2, saying ere, with no scenario run.
+	local c=$1 want=$2
+	shift 2
+	rm -f "$SB/ran"
+	run python3 "$V/run_v2.py" --baseline "$SB/craze" "$@" --out "$S/o/v2stub-$n"
+	if [[ $RC != 2 ]]; then
+		bad "$c" "exit $RC, want 2 ($(tail -1 "$OUTF"))"
+	elif ! has "$OUTF" "$want"; then
+		bad "$c" "no '$want' in: $(tail -1 "$OUTF")"
+	elif [[ -e $SB/ran ]]; then
+		bad "$c" "a scenario ran before the refusal"
+	else
+		ok "$c"
+	fi
+}
+v2stub "run_v2.py: a hold scenario with no hold fake agent" '--hold-fake-agent is required' \
+	--fake-agent "$SB/knows" --candidate "$SB/craze" --only sweep-grok-followup
+v2stub "run_v2.py: a baseline fake that refuses its script" "does not know script 'grok-echo'" \
+	--fake-agent "$SB/refuses" --candidate "$SB/craze" --candidate-fake-agent "$SB/knows" --hold-fake-agent "$SB/knows" --only sweep-grok-echo
+v2stub "run_v2.py: a candidate fake that refuses its script" "does not know script 'grok-echo'" \
+	--fake-agent "$SB/knows" --candidate "$SB/craze" --candidate-fake-agent "$SB/refuses" --hold-fake-agent "$SB/knows" --only sweep-grok-echo
+v2stub "run_v2.py: a hold fake that refuses its script" "does not know script 'grok-followup'" \
+	--fake-agent "$SB/knows" --candidate "$SB/craze" --hold-fake-agent "$SB/refuses" --only sweep-grok-followup
+v2stub "run_v2.py --calibrate: a hold scenario with no hold fake agent" '--hold-fake-agent is required' \
+	--calibrate --fake-agent "$SB/knows" --only sweep-grok-followup
+v2stub "run_v2.py --calibrate: a hold fake that refuses its script" "does not know script 'grok-followup'" \
+	--calibrate --fake-agent "$SB/knows" --hold-fake-agent "$SB/refuses" --only sweep-grok-followup
+rm -f "$SB/ran"
+run python3 "$V/run_v2.py" --baseline "$SB/craze" --fake-agent "$SB/knows" --candidate "$SB/craze" \
+	--hold-fake-agent "$SB/knows" --only sweep-grok-followup --out "$S/o/v2stub-$n"
+if [[ $RC == 0 && -e $SB/ran ]] && has "$OUTF" '1/1 scenarios SAME'; then
+	ok "run_v2.py: fakes that know their scripts run the scenario"
+else
+	bad "run_v2.py: fakes that know their scripts run the scenario" "exit $RC, ran $([[ -e $SB/ran ]] && echo yes || echo no): $(tail -1 "$OUTF")"
+fi
+
 # 2. An invalid sha.
 expect "invalid sha: gate" GATE 2 "$V/gate.sh" inv "$BAD"
 expect "invalid sha: cpu1" CPU1 2 "$V/cpu1.sh" inv "$BAD" ./internal/ok
@@ -319,7 +369,7 @@ expect "contend without taskset" CONTEND 3 env PATH="$nb" "$V/contend.sh" plat g
 
 # 8. A failed build.
 expect "failed build: cpu1" CPU1 2 "$V/cpu1.sh" fb good ./internal/broken
-expect "failed build: v2 (no cmd/craze)" V2 2 "$V/v2.sh" fb good --only sweep-echo
+expect "failed build: v2 (no cmd/craze)" V2 2 "$V/v2.sh" fb good --only sweep-grok-echo
 if command -v systemd-run >/dev/null; then expect "failed build: starve" STARVE 2 "$V/starve.sh" fb good internal/broken 50 .; fi
 if command -v taskset >/dev/null; then expect "failed build: contend" CONTEND 2 "$V/contend.sh" fb good internal/broken 0 1 .; fi
 

@@ -1,22 +1,13 @@
 package agent
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
-	"time"
-
-	"github.com/charliek/craze/internal/acp"
 )
-
-// cursorScan is the scan cursor runs. Tests that want one source at a time
-// build a PluginScan of their own.
-var cursorScan = PluginScan{Dirs: true, CursorCache: true, ClaudePlugins: true}
 
 // writeTree lays out a fixture: root is created even when files is empty, and
 // each key is a slash-separated path under it.
@@ -43,27 +34,6 @@ func commandFile(desc, body string) string {
 	return "---\ndescription: " + desc + "\n---\n" + body + "\n"
 }
 
-// cachePlugin lays out one cached plugin version under home, with or without
-// the .cache-complete sentinel that stands in for "the install finished".
-func cachePlugin(t *testing.T, home, market, plugin, version string, complete bool, files map[string]string) string {
-	t.Helper()
-	dir := filepath.Join(home, ".cursor", "plugins", "cache", market, plugin, version)
-	writeTree(t, dir, files)
-	if complete {
-		writeTree(t, dir, map[string]string{".cache-complete": ""})
-	}
-	return dir
-}
-
-// touch stamps a directory so a test can decide which cached version is the
-// newest without sleeping for a filesystem clock tick.
-func touch(t *testing.T, dir string, when time.Time) {
-	t.Helper()
-	if err := os.Chtimes(dir, when, when); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // qualifiedNames is what a discovery run found, as the plugin:name keys that
 // decide dedupe, in source order.
 func qualifiedNames(entries []PluginEntry) []string {
@@ -83,74 +53,9 @@ func wantNames(t *testing.T, got []PluginEntry, want ...string) {
 	}
 }
 
-// TestPluginCacheVersionChoice covers everything the cursor cache can look
-// like: two complete versions, an incomplete newest, a plugin whose only
-// version never finished, and the empty plugin directory a failed install
-// leaves behind.
-func TestPluginCacheVersionChoice(t *testing.T) {
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	t.Run("newest complete version wins", func(t *testing.T) {
-		home := t.TempDir()
-		older := cachePlugin(t, home, "mkt", "p", "aaa", true, map[string]string{
-			"commands/from-aaa.md": commandFile("a", "body"),
-		})
-		newer := cachePlugin(t, home, "mkt", "p", "bbb", true, map[string]string{
-			"commands/from-bbb.md": commandFile("b", "body"),
-		})
-		touch(t, older, base)
-		touch(t, newer, base.Add(time.Hour))
-		wantNames(t, DiscoverPlugins(cursorScan, t.TempDir(), home, nil), "p:from-bbb")
-	})
-
-	t.Run("mtime tie goes to the lexically first version", func(t *testing.T) {
-		home := t.TempDir()
-		first := cachePlugin(t, home, "mkt", "p", "aaa", true, map[string]string{
-			"commands/from-aaa.md": commandFile("a", "body"),
-		})
-		second := cachePlugin(t, home, "mkt", "p", "bbb", true, map[string]string{
-			"commands/from-bbb.md": commandFile("b", "body"),
-		})
-		touch(t, first, base)
-		touch(t, second, base)
-		wantNames(t, DiscoverPlugins(cursorScan, t.TempDir(), home, nil), "p:from-aaa")
-	})
-
-	t.Run("a version without the sentinel is ignored", func(t *testing.T) {
-		home := t.TempDir()
-		complete := cachePlugin(t, home, "mkt", "p", "aaa", true, map[string]string{
-			"commands/from-aaa.md": commandFile("a", "body"),
-		})
-		half := cachePlugin(t, home, "mkt", "p", "bbb", false, map[string]string{
-			"commands/from-bbb.md": commandFile("b", "body"),
-		})
-		touch(t, complete, base)
-		touch(t, half, base.Add(time.Hour))
-		wantNames(t, DiscoverPlugins(cursorScan, t.TempDir(), home, nil), "p:from-aaa")
-	})
-
-	t.Run("a plugin with no complete version is skipped", func(t *testing.T) {
-		home := t.TempDir()
-		cachePlugin(t, home, "mkt", "p", "aaa", false, map[string]string{
-			"commands/from-aaa.md": commandFile("a", "body"),
-		})
-		wantNames(t, DiscoverPlugins(cursorScan, t.TempDir(), home, nil))
-	})
-
-	t.Run("a plugin with no version directory at all is skipped", func(t *testing.T) {
-		home := t.TempDir()
-		// The shape a failed install leaves behind on a real machine.
-		writeTree(t, filepath.Join(home, ".cursor", "plugins", "cache", "mkt", "flows"), nil)
-		cachePlugin(t, home, "mkt", "ok", "v1", true, map[string]string{
-			"commands/ok-cmd.md": commandFile("ok", "body"),
-		})
-		wantNames(t, DiscoverPlugins(cursorScan, t.TempDir(), home, nil), "ok:ok-cmd")
-	})
-}
-
 // claudeFixture writes Claude Code's install database and the three settings
-// files the dl rule reads. installs is keyed by the full "<id>@<marketplace>"
-// spelling, exactly as the real file is.
+// files the enablement rule (resolveClaudePlugin) reads. installs is keyed by
+// the full "<id>@<marketplace>" spelling, exactly as the real file is.
 type claudeFixture struct {
 	installs  map[string][]claudeInstall
 	user      map[string]bool
@@ -196,12 +101,11 @@ func installedPlugin(t *testing.T, dir, command string) string {
 	})
 }
 
-// TestClaudePluginEnablement is cursor's dl rule as a table: the workspace
+// TestClaudePluginEnablement is the enablement rule as a table: the workspace
 // settings decide first and only silence there falls through to the user
 // settings, an absent key is never enabled, and the install has to match the
 // scope the settings spoke for.
 func TestClaudePluginEnablement(t *testing.T) {
-	scan := PluginScan{ClaudePlugins: true}
 	const key = "alpha@mkt"
 
 	cases := []struct {
@@ -369,7 +273,7 @@ func TestClaudePluginEnablement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home, workspace := t.TempDir(), t.TempDir()
 			tc.fix(t, home, workspace).write(t, home, workspace)
-			wantNames(t, DiscoverPlugins(scan, workspace, home, nil), tc.want...)
+			wantNames(t, discoverClaude(workspace, home), tc.want...)
 		})
 	}
 }
@@ -385,7 +289,7 @@ func TestPluginDatabaseWithoutTheVersionWrapper(t *testing.T) {
 	writeJSON(t, filepath.Join(home, ".claude", "settings.json"), map[string]any{
 		"enabledPlugins": map[string]bool{"alpha@mkt": true},
 	})
-	wantNames(t, DiscoverPlugins(PluginScan{ClaudePlugins: true}, workspace, home, nil), "alpha:user-cmd")
+	wantNames(t, discoverClaude(workspace, home), "alpha:user-cmd")
 }
 
 // TestPluginConfigFilesAreCapped pins that the two JSON files craze does not
@@ -402,7 +306,7 @@ func TestPluginConfigFilesAreCapped(t *testing.T) {
 			rawDB: `{"pad": "` + pad + `", "plugins": {"alpha@mkt": [{"scope": "user", "installPath": "` + install + `"}]}}`,
 			user:  map[string]bool{"alpha@mkt": true},
 		}.write(t, home, workspace)
-		wantNames(t, DiscoverPlugins(PluginScan{ClaudePlugins: true}, workspace, home, nil))
+		wantNames(t, discoverClaude(workspace, home))
 	})
 
 	t.Run("oversized settings enable nothing", func(t *testing.T) {
@@ -414,191 +318,41 @@ func TestPluginConfigFilesAreCapped(t *testing.T) {
 		writeTree(t, filepath.Join(home, ".claude"), map[string]string{
 			"settings.json": `{"pad": "` + pad + `", "enabledPlugins": {"alpha@mkt": true}}`,
 		})
-		wantNames(t, DiscoverPlugins(PluginScan{ClaudePlugins: true}, workspace, home, nil))
+		wantNames(t, discoverClaude(workspace, home))
 	})
 }
 
-// TestPluginSourceOrder pins which source wins a qualified key, and that the
-// same plugin id reached twice contributes its entries once.
-func TestPluginSourceOrder(t *testing.T) {
-	t.Run("dirs beat the cache beat Claude", func(t *testing.T) {
-		home, workspace := t.TempDir(), t.TempDir()
-		dir := writeTree(t, filepath.Join(workspace, "git-commands"), map[string]string{
-			"commands/watch-pr.md": commandFile("from the plugin dir", "body"),
-		})
-		cachePlugin(t, home, "cc-plugins", "git-commands", "v1", true, map[string]string{
-			"commands/watch-pr.md": commandFile("from the cursor cache", "body"),
-		})
-		claudeFixture{
-			installs: map[string][]claudeInstall{"git-commands@cc-plugins": {{
-				Scope: "user",
-				InstallPath: writeTree(t, filepath.Join(home, "claude-install"), map[string]string{
-					"commands/watch-pr.md": commandFile("from Claude", "body"),
-				}),
-			}}},
-			user: map[string]bool{"git-commands@cc-plugins": true},
-		}.write(t, home, workspace)
-
-		got := DiscoverPlugins(cursorScan, workspace, home, []string{dir})
-		wantNames(t, got, "git-commands:watch-pr")
-		if got[0].Description != "from the plugin dir" {
-			t.Fatalf("description %q", got[0].Description)
-		}
-		if got[0].Root != dir {
-			t.Fatalf("root %q, want %q", got[0].Root, dir)
-		}
-
-		// Drop the --plugin-dir and the cursor cache becomes the winner.
-		got = DiscoverPlugins(cursorScan, workspace, home, nil)
-		wantNames(t, got, "git-commands:watch-pr")
-		if got[0].Description != "from the cursor cache" {
-			t.Fatalf("description %q", got[0].Description)
-		}
-	})
-
-	t.Run("one plugin id under two marketplaces collapses", func(t *testing.T) {
-		home := t.TempDir()
-		cachePlugin(t, home, "aaa-market", "shared", "v1", true, map[string]string{
-			"commands/dup.md":  commandFile("first market", "body"),
-			"commands/only.md": commandFile("only here", "body"),
-		})
-		cachePlugin(t, home, "zzz-market", "shared", "v1", true, map[string]string{
-			"commands/dup.md":   commandFile("second market", "body"),
-			"commands/extra.md": commandFile("only in the second", "body"),
-		})
-		got := DiscoverPlugins(cursorScan, t.TempDir(), home, nil)
-		wantNames(t, got, "shared:dup", "shared:only", "shared:extra")
-		if got[0].Description != "first market" {
-			t.Fatalf("description %q", got[0].Description)
-		}
-	})
+// discoverClaude is the Claude-plugins scan native runs (PluginScan
+// {ClaudePlugins: true}), over home and workspace.
+func discoverClaude(workspace, home string) []PluginEntry {
+	d := newPluginDiscovery(workspace, home, nil)
+	d.scanSources(PluginScan{ClaudePlugins: true})
+	return d.out
 }
 
-// TestPluginDirs covers the --plugin-dir half: where a relative path resolves,
-// what a missing one does, what a symlink means, and the manifest name.
-func TestPluginDirs(t *testing.T) {
-	scan := PluginScan{Dirs: true}
-
-	t.Run("a relative dir resolves against the workspace", func(t *testing.T) {
-		workspace := t.TempDir()
-		writeTree(t, filepath.Join(workspace, "probe-plugin"), map[string]string{
-			"commands/probe-echo.md": commandFile("echo", "body"),
-		})
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{"probe-plugin"}), "probe-plugin:probe-echo")
-	})
-
-	t.Run("a missing dir is a diagnostic, not an error", func(t *testing.T) {
-		workspace := t.TempDir()
-		var diag bytes.Buffer
-		got := discoverPlugins(scan, workspace, "", []string{"nope"}, func(msg string) {
-			fmt.Fprintln(&diag, msg)
-		})
-		wantNames(t, got)
-		want := "plugin dir skipped: " + filepath.Join(workspace, "nope")
-		if strings.TrimSpace(diag.String()) != want {
-			t.Fatalf("diagnostic %q, want %q", diag.String(), want)
-		}
-	})
-
-	t.Run("a file where a dir was named is a diagnostic too", func(t *testing.T) {
-		workspace := t.TempDir()
-		writeTree(t, workspace, map[string]string{"not-a-dir": "x"})
-		var diag bytes.Buffer
-		got := discoverPlugins(scan, workspace, "", []string{"not-a-dir"}, func(msg string) {
-			fmt.Fprintln(&diag, msg)
-		})
-		wantNames(t, got)
-		if !strings.Contains(diag.String(), "plugin dir skipped") {
-			t.Fatalf("diagnostic %q", diag.String())
-		}
-	})
-
-	t.Run("a duplicate dir is collapsed", func(t *testing.T) {
-		workspace := t.TempDir()
-		dir := writeTree(t, filepath.Join(workspace, "probe-plugin"), map[string]string{
-			"commands/probe-echo.md": commandFile("echo", "body"),
-		})
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{"probe-plugin", dir}), "probe-plugin:probe-echo")
-	})
-
-	t.Run("a symlinked dir is followed and symlinks inside are not", func(t *testing.T) {
-		workspace := t.TempDir()
-		real := writeTree(t, filepath.Join(workspace, "real"), map[string]string{
-			"commands/kept.md":              commandFile("kept", "body"),
-			"elsewhere/linked.md":           commandFile("linked", "body"),
-			"skills/kept-skill/SKILL.md":    "---\nname: kept-skill\ndescription: kept\n---\nbody\n",
-			"outside/linked-skill/SKILL.md": "---\nname: linked-skill\ndescription: linked\n---\nbody\n",
-		})
-		if err := os.Symlink(filepath.Join(real, "elsewhere", "linked.md"), filepath.Join(real, "commands", "linked.md")); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		if err := os.Symlink(filepath.Join(real, "outside", "linked-skill"), filepath.Join(real, "skills", "linked-skill")); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		link := filepath.Join(workspace, "link")
-		if err := os.Symlink(real, link); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{link}), "link:kept", "link:kept-skill")
-	})
-
-	t.Run("a symlinked commands or skills directory is refused", func(t *testing.T) {
-		// The link is content of the plugin, not the user naming it, and
-		// following it would read a tree outside the plugin into a prompt.
-		workspace := t.TempDir()
-		outside := writeTree(t, filepath.Join(workspace, "outside"), map[string]string{
-			"secret.md":             commandFile("secret", "body"),
-			"secret-skill/SKILL.md": "---\nname: secret-skill\ndescription: s\n---\nbody\n",
-		})
-		root := writeTree(t, filepath.Join(workspace, "p"), map[string]string{"README.md": "x\n"})
-		if err := os.Symlink(outside, filepath.Join(root, "commands")); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		if err := os.Symlink(outside, filepath.Join(root, "skills")); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{root}))
-	})
-
-	t.Run("an oversized manifest leaves the id as the directory name", func(t *testing.T) {
-		workspace := t.TempDir()
-		writeTree(t, filepath.Join(workspace, "dir-name"), map[string]string{
-			".claude-plugin/plugin.json": `{"name": "manifest-name", "pad": "` + strings.Repeat("x", maxPluginBytes) + `"}`,
-			"commands/cmd.md":            commandFile("c", "body"),
-		})
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{"dir-name"}), "dir-name:cmd")
-	})
-
-	t.Run("the manifest names the plugin", func(t *testing.T) {
-		workspace := t.TempDir()
-		writeTree(t, filepath.Join(workspace, "dir-name"), map[string]string{
-			".claude-plugin/plugin.json": `{"name": "manifest-name"}`,
-			"commands/cmd.md":            commandFile("c", "body"),
-		})
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{"dir-name"}), "manifest-name:cmd")
-	})
-
-	t.Run("a dir with neither commands nor skills gives nothing", func(t *testing.T) {
-		workspace := t.TempDir()
-		writeTree(t, filepath.Join(workspace, "empty"), map[string]string{"README.md": "# nothing here\n"})
-		wantNames(t, DiscoverPlugins(scan, workspace, "", []string{"empty"}))
-	})
+// discoverRoots reads each plugin root under its id, in order, as a source
+// that found them would (addPlugin).
+func discoverRoots(roots ...[2]string) []PluginEntry {
+	d := newPluginDiscovery("", "", nil)
+	for _, r := range roots {
+		d.addPlugin(r[0], r[1])
+	}
+	return d.out
 }
 
 // discoverDir lays the files out as the one plugin "p" under a fresh
-// workspace and discovers it through --plugin-dir, which is the shortest route
-// from a fixture to a set of entries.
+// directory and reads that root, which is the shortest route from a fixture
+// to a set of entries.
 func discoverDir(t *testing.T, files map[string]string) []PluginEntry {
 	t.Helper()
-	workspace := t.TempDir()
-	writeTree(t, filepath.Join(workspace, "p"), files)
-	return DiscoverPlugins(PluginScan{Dirs: true}, workspace, "", []string{"p"})
+	root := filepath.Join(t.TempDir(), "p")
+	writeTree(t, root, files)
+	return discoverRoots([2]string{"p", root})
 }
 
 // TestPluginEntryParsing is the naming, description and body table for both
 // kinds, including the rules that drop an entry outright.
 func TestPluginEntryParsing(t *testing.T) {
-	scan := PluginScan{Dirs: true}
 
 	t.Run("a command is named by its frontmatter, else its stem", func(t *testing.T) {
 		got := discoverDir(t, map[string]string{
@@ -643,8 +397,7 @@ func TestPluginEntryParsing(t *testing.T) {
 	})
 
 	// The heading wins wherever it is in the body, and the first non-empty
-	// line is the fallback only when the body has no heading at all — cursor's
-	// own order.
+	// line is the fallback only when the body has no heading at all.
 	t.Run("a skill description falls back to the heading, then the first line", func(t *testing.T) {
 		got := discoverDir(t, map[string]string{
 			"skills/heading/SKILL.md": "---\nname: heading\n---\n\nprose before it\n\n## Heading Wins\n\nrest\n",
@@ -698,13 +451,11 @@ func TestPluginEntryParsing(t *testing.T) {
 		writeTree(t, filepath.Join(workspace, "roots", "ok-id"), map[string]string{
 			"commands/cmd.md": commandFile("d", "body"),
 		})
-		dirs := []string{
-			filepath.Join("roots", "has:colon"),
-			filepath.Join("roots", "has.dot"),
-			filepath.Join("roots", "has space"),
-			filepath.Join("roots", "ok-id"),
+		var roots [][2]string
+		for _, id := range []string{"has:colon", "has.dot", "has space", "ok-id"} {
+			roots = append(roots, [2]string{id, filepath.Join(workspace, "roots", id)})
 		}
-		wantNames(t, DiscoverPlugins(scan, workspace, "", dirs), "ok-id:cmd")
+		wantNames(t, discoverRoots(roots...), "ok-id:cmd")
 	})
 
 	t.Run("only top-level .md files under commands are read", func(t *testing.T) {
@@ -803,48 +554,12 @@ func TestSkillDescriptionFoldedScalar(t *testing.T) {
 			}
 
 			disk := t.TempDir()
-			writeSkill(t, filepath.Join(disk, ".cursor", "skills", "folded-skill", "SKILL.md"), file)
-			skills := DiscoverSkills(CursorProvider(), disk, "")
+			writeSkill(t, filepath.Join(disk, ".grok", "skills", "folded-skill", "SKILL.md"), file)
+			skills := DiscoverSkills(GrokProvider(), disk, "")
 			if len(skills) != 1 || skills[0].Description != tc.want {
 				t.Fatalf("disk skill description %+v, want %q", skills, tc.want)
 			}
 		})
-	}
-}
-
-// TestGrokDiscoversNoPlugins pins the zero PluginScan: grok advertises its
-// plugin skills over ACP and expands them itself, so craze walks nothing for it
-// and a --plugin-dir handed to it changes nothing.
-func TestGrokDiscoversNoPlugins(t *testing.T) {
-	home, workspace := t.TempDir(), t.TempDir()
-	dir := writeTree(t, filepath.Join(workspace, "probe-plugin"), map[string]string{
-		"commands/probe-echo.md": commandFile("echo", "body"),
-	})
-	cachePlugin(t, home, "mkt", "cached", "v1", true, map[string]string{
-		"commands/cached-cmd.md": commandFile("cached", "body"),
-	})
-	wantNames(t, DiscoverPlugins(GrokProvider().PluginScan(), workspace, home, []string{dir}))
-	if got := DiscoverPlugins(CursorProvider().PluginScan(), workspace, home, []string{dir}); len(got) != 2 {
-		t.Fatalf("cursor found %v, want both", qualifiedNames(got))
-	}
-}
-
-// TestGrokSessionNotesIgnoredPluginDirs pins the other half of grok's zero
-// PluginScan: the dirs are accepted and ignored, and the session says so once
-// rather than failing or silently dropping them.
-func TestGrokSessionNotesIgnoredPluginDirs(t *testing.T) {
-	grok := GrokProvider()
-	var diag bytes.Buffer
-	s := newTestSession(t, Options{
-		Provider:   &grok,
-		PluginDirs: []string{pluginFixtureDir(t)},
-		Stderr:     &diag,
-	})
-	if got := s.discoverPlugins(t.TempDir()); len(got) != 0 {
-		t.Fatalf("grok discovered %v", qualifiedNames(got))
-	}
-	if strings.TrimSpace(diag.String()) != "plugin dirs ignored for grok" {
-		t.Fatalf("diagnostic %q", diag.String())
 	}
 }
 
@@ -942,161 +657,4 @@ func TestBuiltinNamesJoinTaken(t *testing.T) {
 			t.Fatalf("%q resolved to %v", name, displayNames(got))
 		}
 	}
-}
-
-// pluginFixtureDir is the fixture the session tests run against: one entry
-// whose bare name the fake's `commands` catalog also advertises, and one that
-// is the session's alone.
-func pluginFixtureDir(t *testing.T) string {
-	t.Helper()
-	return writeTree(t, filepath.Join(t.TempDir(), "probe-plugin"), map[string]string{
-		"commands/gauntlet-like.md": commandFile("collides with the advertised command", "collide body"),
-		"commands/solo-thing.md":    commandFile("nobody else claims this", "solo body"),
-	})
-}
-
-// commandsUpdate is the catalog notification the agent sends, as the session's
-// own handler sees it: the one event that ends the provisional spelling and
-// re-resolves every plugin name.
-func commandsUpdate(names ...string) acp.SessionNotification {
-	advertised := make([]map[string]any, 0, len(names))
-	for _, name := range names {
-		advertised = append(advertised, map[string]any{"name": name, "description": "the agent's own"})
-	}
-	return acp.SessionNotification{Update: mustJSON(map[string]any{
-		"sessionUpdate":     acp.UpdateAvailableCommands,
-		"availableCommands": advertised,
-	})}
-}
-
-func displayOf(snap Snapshot, bare string) (PluginCommand, bool) {
-	for _, c := range snap.Plugins {
-		if c.Bare == bare {
-			return c, true
-		}
-	}
-	return PluginCommand{}, false
-}
-
-// TestSessionPluginsProvisionalUntilTheCatalog drives the resolution the way
-// Start and the update handler do, without the wire in between: before the
-// agent's first available_commands_update every row is qualified, and after it
-// the unique one goes bare while the advertised one stays qualified.
-func TestSessionPluginsProvisionalUntilTheCatalog(t *testing.T) {
-	s := newTestSession(t, Options{PluginDirs: []string{pluginFixtureDir(t)}})
-	s.plugins = DiscoverPlugins(CursorProvider().PluginScan(), t.TempDir(), "", s.opts.PluginDirs)
-	if len(s.plugins) != 2 {
-		t.Fatalf("fixture %v", qualifiedNames(s.plugins))
-	}
-
-	s.mu.Lock()
-	s.snap.Plugins = s.resolvePluginsLocked()
-	s.mu.Unlock()
-	before := s.Snapshot()
-	for _, c := range before.Plugins {
-		if c.Display != c.Qualified {
-			t.Fatalf("provisional row %+v must show its qualified spelling", c)
-		}
-	}
-
-	s.onUpdate(commandsUpdate("gauntlet-like"))
-	after := s.Snapshot()
-	collide, ok := displayOf(after, "gauntlet-like")
-	if !ok || collide.Display != "probe-plugin:gauntlet-like" {
-		t.Fatalf("collision row %+v", collide)
-	}
-	solo, ok := displayOf(after, "solo-thing")
-	if !ok || solo.Display != "solo-thing" {
-		t.Fatalf("unique row %+v", solo)
-	}
-}
-
-// TestSessionPluginsRenameAfterCommandsUpdate is the same rule end to end
-// against the fake, whose `commands` catalog advertises gauntlet-like.
-func TestSessionPluginsRenameAfterCommandsUpdate(t *testing.T) {
-	dir := pluginFixtureDir(t)
-	s := startScriptOpts(t, "commands", Options{PluginDirs: []string{dir}})
-
-	deadline := time.Now().Add(5 * time.Second)
-	var snap Snapshot
-	for time.Now().Before(deadline) {
-		snap = s.Snapshot()
-		// Whatever the catalog has done so far, the advertised name is never
-		// offered bare: that is the whole point of the provisional spelling.
-		if c, ok := displayOf(snap, "gauntlet-like"); ok && c.Display != "probe-plugin:gauntlet-like" {
-			t.Fatalf("advertised name offered as %q", c.Display)
-		}
-		if c, ok := displayOf(snap, "solo-thing"); ok && c.Display == "solo-thing" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	solo, ok := displayOf(snap, "solo-thing")
-	if !ok || solo.Display != "solo-thing" {
-		t.Fatalf("unique row %+v after the catalog landed (plugins %+v)", solo, snap.Plugins)
-	}
-	collide, ok := displayOf(snap, "gauntlet-like")
-	if !ok || collide.Display != "probe-plugin:gauntlet-like" || collide.Kind != PluginKindCommand {
-		t.Fatalf("collision row %+v", collide)
-	}
-	if collide.Description != "collides with the advertised command" {
-		t.Fatalf("description %q", collide.Description)
-	}
-}
-
-// TestSnapshotPluginsAreCloned pins that a caller cannot write through the
-// snapshot into the session's own list.
-func TestSnapshotPluginsAreCloned(t *testing.T) {
-	s := startScriptOpts(t, "echo", Options{PluginDirs: []string{pluginFixtureDir(t)}})
-	first := s.Snapshot()
-	if len(first.Plugins) != 2 {
-		t.Fatalf("plugins %+v", first.Plugins)
-	}
-	first.Plugins[0].Display = "overwritten"
-	if second := s.Snapshot(); second.Plugins[0].Display == "overwritten" {
-		t.Fatal("Snapshot handed out the session's own slice")
-	}
-}
-
-// TestPromptDuringCommandsUpdate runs a turn while the catalog keeps landing,
-// which under -race is what pins that the plugin list and the commands it was
-// resolved against only ever change together, under s.mu.
-func TestPromptDuringCommandsUpdate(t *testing.T) {
-	s := startScriptOpts(t, "echo", Options{PluginDirs: []string{pluginFixtureDir(t)}})
-	log := collect(t, s)
-
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			s.onUpdate(commandsUpdate("gauntlet-like"))
-			time.Sleep(time.Millisecond)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			_ = s.Snapshot()
-			time.Sleep(time.Millisecond)
-		}
-	}()
-
-	if _, err := s.Prompt(t.Context(), "hi"); err != nil {
-		t.Fatal(err)
-	}
-	close(stop)
-	waitDone(t, &wg)
-	log.waitTexts(t, "echo: hi")
 }

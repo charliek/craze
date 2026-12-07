@@ -169,14 +169,6 @@ func (m Model) spawned(msg spawnedMsg) (tea.Model, tea.Cmd) {
 		return m.spawnFailed(msg.err), nil
 	}
 	m.setBackend(msg.b)
-	var check tea.Cmd
-	if msg.from != dialogProvider && spawnedHost(msg.b) {
-		// A provider chosen with no provider picker — Init's own spawn (an
-		// explicit --provider, --continue's row) or the resume picker's row —
-		// whose host this process spawned: the start's check is asked of it
-		// (LM-2(a), start_check.go). Never of a host attached to.
-		check = m.askStartCheck(msg.p)
-	}
 	m.recompute()
 	if m.model == "" && m.snap.CurrentModel != "" {
 		m.model = m.snap.CurrentModel
@@ -187,14 +179,7 @@ func (m Model) spawned(msg spawnedMsg) (tea.Model, tea.Cmd) {
 	// Init's batch, for the backend Init could not start: the read it arms is
 	// the one the command gate's reader rule counts (readOn).
 	m.reading = true
-	return m, tea.Batch(m.startCmd(), waitEvent(m.eng, m.bgen), check)
-}
-
-// spawnedHost reports whether this process spawned b's host (hostSpawner): a
-// backend that does not say is an attach.
-func spawnedHost(b backend.Backend) bool {
-	s, ok := b.(hostSpawner)
-	return ok && s.SpawnedHost()
+	return m, tea.Batch(m.startCmd(), waitEvent(m.eng, m.bgen))
 }
 
 // repick brings back the picker a refused choice came from, with the refusal

@@ -63,9 +63,9 @@ func shortClaudeWaits(t *testing.T, cmd, total, login time.Duration) {
 	})
 }
 
-func TestSpawnEnvCursorAndGrokGainOnlyTheMarker(t *testing.T) {
+func TestSpawnEnvGrokGainsOnlyTheMarker(t *testing.T) {
 	base := []string{"A=1", "ANTHROPIC_API_KEY=k", "A=2", "CLAUDECODE=1", "CRAZE_SESSION_PROVIDER=old", "B=3", "NOEQUALS"}
-	for _, p := range []Provider{CursorProvider(), GrokProvider()} {
+	for _, p := range []Provider{GrokProvider()} {
 		got := p.spawnEnv(base, "", "/ws")
 		want := []string{"ANTHROPIC_API_KEY=k", "A=2", "CLAUDECODE=1", "B=3", "NOEQUALS", SessionProviderEnv + "=" + p.Name()}
 		if !slices.Equal(got, want) {
@@ -86,17 +86,17 @@ func TestNativeMarkerIsNativesName(t *testing.T) {
 func TestSpawnEnvNilIsTheParentsOwn(t *testing.T) {
 	t.Setenv("CRAZE_TEST_SPAWNENV", "inherited")
 	t.Setenv("ANTHROPIC_MODEL", "pinned")
-	got := CursorProvider().spawnEnv(nil, "", "/ws")
+	got := GrokProvider().spawnEnv(nil, "", "/ws")
 	if !slices.Contains(got, "CRAZE_TEST_SPAWNENV=inherited") || !slices.Contains(got, "ANTHROPIC_MODEL=pinned") {
 		t.Fatal("a nil base must be the parent environment")
 	}
-	if envLookup(got)(SessionProviderEnv) != "cursor" {
+	if envLookup(got)(SessionProviderEnv) != "grok" {
 		t.Fatal("no marker")
 	}
 	// PWD is the agent's directory, as exec sets it for an inherited
 	// environment; an explicit one keeps its own (above: no PWD added).
 	t.Setenv("PWD", "/elsewhere")
-	if pwd := envLookup(CursorProvider().spawnEnv(nil, "", "/ws"))("PWD"); pwd != "/ws" {
+	if pwd := envLookup(GrokProvider().spawnEnv(nil, "", "/ws"))("PWD"); pwd != "/ws" {
 		t.Fatalf("PWD %q", pwd)
 	}
 	// Claude strips from an inherited environment too.
@@ -187,8 +187,8 @@ func TestResolveCompanion(t *testing.T) {
 	if _, err := p.ResolveCompanion(get); err == nil || !strings.Contains(err.Error(), "claude not found on PATH") || !strings.Contains(err.Error(), "install Claude Code") {
 		t.Fatalf("missing: %v", err)
 	}
-	if got, err := CursorProvider().ResolveCompanion(get); got != "" || err != nil {
-		t.Fatal("cursor has no companion")
+	if got, err := GrokProvider().ResolveCompanion(get); got != "" || err != nil {
+		t.Fatal("grok has no companion")
 	}
 }
 
@@ -595,8 +595,8 @@ func TestClaudeStopReasonsAreAgentErrors(t *testing.T) {
 			t.Fatalf("%s: %v", stop, err)
 		}
 	}
-	if refusedStopReason(CursorProvider(), acp.StopRefusal) != nil || refusedStopReason(GrokProvider(), acp.StopMaxTokens) != nil {
-		t.Fatal("cursor and grok keep their stop reasons")
+	if refusedStopReason(GrokProvider(), acp.StopRefusal) != nil || refusedStopReason(GrokProvider(), acp.StopMaxTokens) != nil {
+		t.Fatal("grok keeps its stop reasons")
 	}
 }
 
@@ -694,12 +694,12 @@ func TestClaudeModeCycle(t *testing.T) {
 			t.Errorf("from %s: %s, want %s", cur, got, next)
 		}
 	}
-	// Cursor still cycles every advertised mode.
-	snap.Provider = CursorProvider().Info()
-	snap.Modes = []ModeInfo{{ID: "agent"}, {ID: "plan"}, {ID: "ask"}}
+	// Grok still cycles every advertised mode.
+	snap.Provider = GrokProvider().Info()
+	snap.Modes = []ModeInfo{{ID: "default"}, {ID: "plan"}, {ID: "ask"}}
 	snap.CurrentMode = "plan"
 	if NextModeID(snap) != "ask" {
-		t.Fatal("cursor's cycle changed")
+		t.Fatal("grok's cycle changed")
 	}
 	if ClaudeProvider().ModeKind("default") != ModeImplement || ClaudeProvider().ModeKind("plan") != ModePlan ||
 		ClaudeProvider().ModeKind("ask") != ModeUnknown || ClaudeProvider().ImplementPrompt() != "" {
@@ -711,14 +711,14 @@ func claudeModes() []string {
 	return []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"}
 }
 
-// TestClaudeProviderIsListedAndResolvable (AC1): from C5 claude is listed,
-// after grok, and resolves by its id.
+// TestClaudeProviderIsListedAndResolvable (AC1): claude is listed, after
+// grok, and resolves by its id.
 func TestClaudeProviderIsListedAndResolvable(t *testing.T) {
 	p, err := ProviderByName("claude")
 	if err != nil || p.Hidden() || !p.Resumable() || p.Dialect() != acp.DialectClaude || !slices.Equal(p.Bins(), []string{"claude-agent-acp"}) {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if !slices.Equal(ProviderNames(), []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) {
+	if !slices.Equal(ProviderNames(), []string{"grok", "claude", "antigravity", "codex", "native"}) {
 		t.Fatalf("listed %q; want claude after grok", ProviderNames())
 	}
 	// The capabilities: sub-agent rows, transcripts and the per-child stop (§
@@ -743,8 +743,8 @@ func TestClaudeForceOption(t *testing.T) {
 	if id, ok := ClaudeProvider().ForceOption(opts); !ok || id != "allow-once" {
 		t.Fatalf("claude %q", id)
 	}
-	if id, ok := CursorProvider().ForceOption(opts); !ok || id != "allow-with-updates" {
-		t.Fatalf("cursor %q", id)
+	if id, ok := GrokProvider().ForceOption(opts); !ok || id != "allow-with-updates" {
+		t.Fatalf("grok %q", id)
 	}
 	if _, ok := ClaudeProvider().ForceOption(opts[:1]); ok {
 		t.Fatal("claude has nothing to pick with no allow_once")
@@ -811,8 +811,8 @@ func TestClaudeAgentEnvironmentIsStripped(t *testing.T) {
 		t.Fatal("the set variables are missing")
 	}
 	// The preflight is claude's alone: any other provider has nothing to run.
-	if _, err := CursorProvider().preflight(t.Context(), "/no/such/agent", "", nil, ""); err != nil {
-		t.Fatalf("cursor preflight: %v", err)
+	if _, err := GrokProvider().preflight(t.Context(), "/no/such/agent", "", nil, ""); err != nil {
+		t.Fatalf("grok preflight: %v", err)
 	}
 }
 

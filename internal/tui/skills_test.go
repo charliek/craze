@@ -39,7 +39,7 @@ func TestHelpOverlayFitsWithManyDiskSkills(t *testing.T) {
 	long := strings.Repeat("word ", 40)
 	for i := 0; i < 30; i++ {
 		name := fmt.Sprintf("skill%02d", i)
-		writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", name, "SKILL.md"), fmt.Sprintf(`---
+		writeSkillMD(t, filepath.Join(ws, ".grok", "skills", name, "SKILL.md"), fmt.Sprintf(`---
 name: %s
 description: %s
 ---
@@ -66,7 +66,7 @@ description: %s
 func TestDiskSkillTabCompleteAndHelp(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "demo", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "demo", "SKILL.md"), `---
 name: demo
 description: Disk demo skill
 ---
@@ -115,7 +115,7 @@ body must not be injected
 func TestDiskSkillEnterSendsPrompt(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "demo", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "demo", "SKILL.md"), `---
 name: demo
 description: Disk demo skill
 ---
@@ -152,7 +152,7 @@ description: Disk demo skill
 func TestDiskSkillACPWinsOverDisk(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "research", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "research", "SKILL.md"), `---
 name: research
 description: disk research skill
 ---
@@ -186,7 +186,7 @@ description: disk research skill
 func TestDiskSkillMalformedSkipped(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "nope", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "nope", "SKILL.md"), `---
 name: nope
 description: never closed
 `)
@@ -223,7 +223,7 @@ func TestDiskSkillRescanOnBareSlash(t *testing.T) {
 	if _, ok := catalogByName(m, "demo"); ok {
 		t.Fatal("demo should be absent before the file exists")
 	}
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "demo", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "demo", "SKILL.md"), `---
 name: demo
 description: after start
 ---
@@ -242,12 +242,12 @@ description: after start
 func TestScanSkillsProjectBeatsHome(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "demo", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "demo", "SKILL.md"), `---
 name: demo
 description: project
 ---
 `)
-	writeSkillMD(t, filepath.Join(home, ".cursor", "skills", "demo", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(home, ".grok", "skills", "demo", "SKILL.md"), `---
 name: demo
 description: home
 ---
@@ -260,7 +260,7 @@ description: home
 
 func TestScanSkillsSkipsPluginsAndSymlinks(t *testing.T) {
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "plugins", "plug", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "plugins", "plug", "SKILL.md"), `---
 name: plug
 description: plugin cache
 ---
@@ -271,28 +271,28 @@ name: linked
 description: symlink target
 ---
 `)
-	linkDir := filepath.Join(ws, ".cursor", "skills", "linked")
+	linkDir := filepath.Join(ws, ".grok", "skills", "linked")
 	if err := os.MkdirAll(filepath.Dir(linkDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Dir(real), linkDir); err != nil {
 		t.Fatal(err)
 	}
-	fileLink := filepath.Join(ws, ".cursor", "skills", "filelink", "SKILL.md")
+	fileLink := filepath.Join(ws, ".grok", "skills", "filelink", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(fileLink), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, fileLink); err != nil {
 		t.Fatal(err)
 	}
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "ok", "SKILL.md"), `---
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "ok", "SKILL.md"), `---
 name: ok
 description: real
 ---
 `)
 	items := scanDiskSkills(ws, "")
 	if _, ok := catalogItems(items, "plug"); ok {
-		t.Fatal("must not scan .cursor/plugins")
+		t.Fatal("must not scan .grok/plugins")
 	}
 	if _, ok := catalogItems(items, "linked"); ok {
 		t.Fatal("must skip symlink skills")
@@ -305,17 +305,17 @@ description: real
 func TestScanSkillsSkipsOversize(t *testing.T) {
 	ws := t.TempDir()
 	big := strings.Repeat("a", (1<<20)+1)
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "huge", "SKILL.md"), "---\nname: huge\ndescription: too big\n---\n"+big)
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "huge", "SKILL.md"), "---\nname: huge\ndescription: too big\n---\n"+big)
 	items := scanDiskSkills(ws, "")
 	if _, ok := catalogItems(items, "huge"); ok {
 		t.Fatal("oversize SKILL.md must be skipped")
 	}
 }
 
-// scanDiskSkills is the cursor filesystem walk, for the tests that pin
+// scanDiskSkills is the default provider's (grok's) filesystem walk, for the tests that pin
 // project-beats-home and the plugin skip without constructing a Model.
 func scanDiskSkills(workspace, home string) []agent.Skill {
-	return agent.DiscoverSkills(agent.CursorProvider(), workspace, home)
+	return agent.DiscoverSkills(agent.GrokProvider(), workspace, home)
 }
 
 func catalogItems(items []agent.Skill, name string) (agent.Skill, bool) {
@@ -326,27 +326,6 @@ func catalogItems(items []agent.Skill, name string) (agent.Skill, bool) {
 		}
 	}
 	return agent.Skill{}, false
-}
-
-// TestSlashCatalogCursorNamesByDirectory pins cursor's verified rule through
-// the slash catalog: a skill directory's basename is offered, never the
-// frontmatter name (plan 009 §3.6, C3).
-func TestSlashCatalogCursorNamesByDirectory(t *testing.T) {
-	isolateSkillsHome(t)
-	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "dir-alpha", "SKILL.md"), `---
-name: fm-alpha
-description: alpha
----
-`)
-	m := startSized(t, ws)
-	if _, ok := catalogByName(m, "fm-alpha"); ok {
-		t.Fatal("cursor must not offer the frontmatter name")
-	}
-	it, ok := catalogByName(m, "dir-alpha")
-	if !ok || !it.Skill {
-		t.Fatalf("cursor should offer the directory name: %#v ok=%v", it, ok)
-	}
 }
 
 // TestSlashCatalogGrokKeepsFrontmatterName is the opposite rule for grok,
@@ -371,14 +350,14 @@ description: alpha
 	}
 }
 
-// TestSlashCatalogHiddenSkillExcluded checks user-invocable: false (cursor's
-// spelling) and user_invocable: no (grok's) both hide the skill from the
-// catalog the picker reads.
+// TestSlashCatalogHiddenSkillExcluded checks user-invocable: false (the
+// hyphenated spelling) and user_invocable: no (grok's) both hide the skill
+// from the catalog the picker reads.
 func TestSlashCatalogHiddenSkillExcluded(t *testing.T) {
 	isolateSkillsHome(t)
 	ws := t.TempDir()
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "hidden", "SKILL.md"), `---
-name: hidden
+	writeSkillMD(t, filepath.Join(ws, ".agents", "skills", "hidden-dash", "SKILL.md"), `---
+name: hidden-dash
 description: hidden skill
 user-invocable: false
 ---
@@ -390,11 +369,11 @@ user_invocable: no
 ---
 `)
 	m := startSized(t, ws)
-	if _, ok := catalogByName(m, "hidden"); ok {
-		t.Fatal("cursor must hide a user-invocable: false skill")
-	}
 	m.snap.Provider = agent.GrokProvider().Info()
 	m.rescanSkills()
+	if _, ok := catalogByName(m, "hidden-dash"); ok {
+		t.Fatal("grok must hide a user-invocable: false skill")
+	}
 	if _, ok := catalogByName(m, "hidden"); ok {
 		t.Fatal("grok must hide a user_invocable: no skill")
 	}

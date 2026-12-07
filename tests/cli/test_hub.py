@@ -270,7 +270,7 @@ def test_ps_lists_detached_sessions_and_attach_reaches_one(
         # Each agent session an id of its own: the index keys a row by it.
         env = {"HOME": str(tmp_path), "CRAZE_FAKE_SESSION_ID": f"fake-session-{i + 1}"}
         with PTYCraze(craze_bin, fake_agent_bin, ws, setctty=True, env_extra=env) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             _prompt(tui, text)
             tui.hangup(timeout=5)
     entries = {e["crazeSessionId"]: e for e in _ready_entries(tmp_path, 2)}
@@ -284,7 +284,7 @@ def test_ps_lists_detached_sessions_and_attach_reaches_one(
         row = rows[sid[-8:]]
         ws = Path(e["workspace"])
         text = next(t for t, w in work.items() if w.resolve() == ws.resolve())
-        assert row["STATE"] == "idle" and row["PROVIDER"] == "cursor" and row["MODEL"] == "default", row
+        assert row["STATE"] == "idle" and row["PROVIDER"] == "grok" and row["MODEL"] == "muse-spark-1.3", row
         assert row["DIR"] in ("~/" + ws.name, str(ws)), row
         assert row["TITLE"] == text, row
     rec = _the_hub(tmp_path)
@@ -297,7 +297,7 @@ def test_ps_lists_detached_sessions_and_attach_reaches_one(
     for r in doc["sessions"]:
         assert r["hostId"] == entries[r["sessionId"]]["hostId"] and r["status"] == "reachable", r
         assert r["row"]["sessionId"] == r["sessionId"] and r["row"]["activity"] == "idle", r
-        assert r["row"]["model"] == "default", r
+        assert r["row"]["model"] == "muse-spark-1.3", r
 
     out = _ps(craze_bin, tmp_path, "--no-hub")
     assert out.returncode == 0, out.stderr
@@ -355,18 +355,22 @@ def test_ps_saved_lists_the_index_with_or_without_a_hub(craze_bin: Path, fake_ag
     work_a.mkdir()
     work_b.mkdir()
     rows = [
-        {"sessionId": "p-a", "provider": "cursor", "cwd": str(work_a), "title": "fix the flaky test", "pinned": False,
+        {"sessionId": "p-a", "provider": "grok", "cwd": str(work_a), "title": "fix the flaky test", "pinned": False,
          "createdAt": "2026-10-12T09:00:00Z", "updatedAt": "2026-10-12T12:00:00Z",
          "crazeId": "0192f0aa-2222-7000-8000-0000000aaaa2"},
         {"sessionId": "grok-session-legacy01", "provider": "grok", "cwd": str(work_b), "title": "", "pinned": False,
          "createdAt": "2026-10-12T09:00:00Z", "updatedAt": "2026-10-12T11:00:00Z"},
-        {"sessionId": "p-sub", "provider": "cursor", "cwd": str(work_a), "title": "a sub-agent's", "pinned": False,
+        {"sessionId": "p-sub", "provider": "grok", "cwd": str(work_a), "title": "a sub-agent's", "pinned": False,
          "createdAt": "2026-10-12T09:00:00Z", "updatedAt": "2026-10-12T13:00:00Z",
          "crazeId": "0192f0aa-3333-7000-8000-000000000sub",
          "unattended": {"mode": "", "permissionMode": "bypass", "model": "", "effort": ""}},
+        # A retired provider's row (plan 060 A4): kept in the index, never listed.
+        {"sessionId": "p-retired", "provider": "cursor", "cwd": str(work_a), "title": "a cursor session", "pinned": False,
+         "createdAt": "2026-10-12T09:00:00Z", "updatedAt": "2026-10-12T14:00:00Z",
+         "crazeId": "0192f0aa-4444-7000-8000-0000000cccc4"},
     ]
     (craze_home / "sessions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    want = [("000aaaa2", "cursor", "fix the flaky test"), ("legacy01", "grok", "-")]
+    want = [("000aaaa2", "grok", "fix the flaky test"), ("legacy01", "grok", "-")]
 
     def table(out: subprocess.CompletedProcess[bytes]) -> list[tuple[str, str, str]]:
         assert out.returncode == 0, out.stderr
@@ -488,12 +492,12 @@ def test_new_starts_sessions_that_ps_lists(craze_bin: Path, fake_agent_bin: Path
     craze_home = Path(os.environ["CRAZE_HOME"])
     craze_home.mkdir(parents=True, exist_ok=True)
     (craze_home / "config.toml").write_text(
-        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ncursor = "{fake_agent_bin}"\n', encoding="utf-8"
+        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ngrok = "{fake_agent_bin}"\n', encoding="utf-8"
     )
     work = tmp_path / "proj-new"
     work.mkdir()
 
-    first = _started(_new(craze_bin, "-C", str(work), "--provider", "cursor", "first", "words"), work)
+    first = _started(_new(craze_bin, "-C", str(work), "--provider", "grok", "first", "words"), work)
     entry = _ready_entry(first)
     assert entry["workspace"] == str(work), entry
     assert entry["requestId"].startswith("new-") and entry["requestHash"].startswith("sha256:"), entry
@@ -501,11 +505,11 @@ def test_new_starts_sessions_that_ps_lists(craze_bin: Path, fake_agent_bin: Path
     # which is what craze new's answer waits for: the save can follow it
     # (SF-117), so it is awaited, within 10 s.
     deadline = time.monotonic() + 10.0
-    while not re.search(r'(?m)^provider = "cursor"$', (craze_home / "config.toml").read_text(encoding="utf-8")):
+    while not re.search(r'(?m)^provider = "grok"$', (craze_home / "config.toml").read_text(encoding="utf-8")):
         assert time.monotonic() < deadline, "the created session did not persist its provider within 10s"
         time.sleep(0.05)
 
-    second = _started(_new(craze_bin, "-C", str(work), "--provider", "cursor"), work)
+    second = _started(_new(craze_bin, "-C", str(work), "--provider", "grok"), work)
     assert second != first
     _ready_entry(second)
     rec = _the_hub(_home())
@@ -519,7 +523,7 @@ def test_new_starts_sessions_that_ps_lists(craze_bin: Path, fake_agent_bin: Path
             break
         time.sleep(0.1)
     assert sorted(rows) == sorted([first, second]), out.stdout
-    assert rows[first]["TITLE"] == "first words" and rows[first]["PROVIDER"] == "cursor", rows[first]
+    assert rows[first]["TITLE"] == "first words" and rows[first]["PROVIDER"] == "grok", rows[first]
     assert rows[second]["STATE"] == "idle" and rows[second]["DIR"] == str(work), rows[second]
     _cleanup_stops(rec, tmp_path, fake_agent_bin)
 
@@ -531,7 +535,7 @@ def test_new_with_no_default_says_how_to_choose_one(craze_bin: Path, tmp_path: P
     through whole (test_new_json_refusal_is_the_wire_error)."""
     out = _new(craze_bin, "-C", str(tmp_path), "hello")
     assert out.returncode == 1 and out.stdout == b"", out
-    assert out.stderr == b"craze new: no default provider yet; pass --provider cursor, grok, claude, antigravity, codex or native\n", out.stderr
+    assert out.stderr == b"craze new: no default provider yet; pass --provider grok, claude, antigravity, codex or native\n", out.stderr
     assert not list(_hubs(_home()).glob("*.json"))
     assert not [e for e in _entries(_home()) if e.get("requestId")]
 
@@ -540,7 +544,7 @@ def test_new_unknown_provider_is_a_usage_error(craze_bin: Path, tmp_path: Path) 
     """An explicit --provider that names no provider is the usage error every
     command gives (plan 037 LC-4): exit 2, one line, before any hub is asked --
     and with --json one object in the same words too, of kind config."""
-    line = 'craze: unknown provider "nosuch" (want cursor, grok, claude, antigravity, codex, or native)'
+    line = 'craze: unknown provider "nosuch" (want grok, claude, antigravity, codex, or native)'
     out = _new(craze_bin, "--provider", "nosuch", "-C", str(tmp_path), "hello")
     assert (out.returncode, out.stdout, out.stderr.decode()) == (2, b"", line + "\n"), out
     out = _new(craze_bin, "--json", "--provider", "nosuch", "-C", str(tmp_path), "hello")
@@ -592,8 +596,8 @@ def test_new_start_failure_names_the_missing_agent(craze_bin: Path, fake_agent_b
     """P-1 (plan 037): a host whose agent binary is nowhere fails its start
     with LC-3's words in data.cause over the socket -- what was looked for and
     the fix, after the "agent binary not found: " prefix configuration.md
-    quotes -- never exec's error naming the last fallback. PATH holds nothing,
-    so neither candidate is found whatever this machine has installed."""
+    quotes -- never exec's error. PATH holds nothing, so grok is not found
+    whatever this machine has installed."""
     craze_home = Path(os.environ["CRAZE_HOME"])
     craze_home.mkdir(parents=True, exist_ok=True)
     config = craze_home / "config.toml"
@@ -603,7 +607,7 @@ def test_new_start_failure_names_the_missing_agent(craze_bin: Path, fake_agent_b
     empty = tmp_path / "empty-path"
     empty.mkdir()
     out = subprocess.run(
-        [str(craze_bin), "new", "--json", "--provider", "cursor", "-C", str(work)],
+        [str(craze_bin), "new", "--json", "--provider", "grok", "-C", str(work)],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         env={**os.environ, "PATH": str(empty), "CRAZE_AGENT_BIN": ""},
@@ -611,8 +615,8 @@ def test_new_start_failure_names_the_missing_agent(craze_bin: Path, fake_agent_b
     )
     cause = _start_failure(out)
     assert cause == (
-        "agent binary not found: cursor-agent is not on PATH (also tried agent); "
-        f"install it, or set [agents].cursor in {config}"
+        "agent binary not found: grok is not on PATH; "
+        f"install it, or set [agents].grok in {config}"
     ), cause
     _cleanup_stops(_the_hub(_home()), tmp_path, fake_agent_bin)
 
@@ -629,7 +633,7 @@ def test_new_refuses_the_callers_own_provider(
     """Plan 052 § J2, J6: from Claude Code (CLAUDECODE=1, no craze marker)
     `craze new --provider claude` is refused before any hub is asked -- exit 2,
     the guard's line, and under --json the usage object. With
-    CRAZE_SESSION_PROVIDER=cursor beside it (a cursor session Claude Code
+    CRAZE_SESSION_PROVIDER=grok beside it (a grok session Claude Code
     started) the marker wins and the guard lets claude by: the create goes to
     the hub, and its start fails at the adapter that is nowhere on an empty
     PATH, as test_new_start_failure_names_the_missing_agent's does -- no claude
@@ -655,7 +659,7 @@ def test_new_refuses_the_callers_own_provider(
         [str(craze_bin), "new", "--json", "--provider", "claude", "-C", str(work)],
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        env={**os.environ, "CRAZE_SESSION_PROVIDER": "cursor", "PATH": str(empty), "CRAZE_AGENT_BIN": ""},
+        env={**os.environ, "CRAZE_SESSION_PROVIDER": "grok", "PATH": str(empty), "CRAZE_AGENT_BIN": ""},
         timeout=6 * WAIT,
     )
     cause = _start_failure(out)
@@ -694,7 +698,7 @@ def test_new_started_with_its_stdout_gone_fails_not_silently(craze_bin: Path, fa
     craze_home = Path(os.environ["CRAZE_HOME"])
     craze_home.mkdir(parents=True, exist_ok=True)
     (craze_home / "config.toml").write_text(
-        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ncursor = "{fake_agent_bin}"\n', encoding="utf-8"
+        f'host_idle_exit = "{TEST_HOST_IDLE_EXIT}"\n\n[agents]\ngrok = "{fake_agent_bin}"\n', encoding="utf-8"
     )
     work = tmp_path / "proj-gone"
     work.mkdir()
@@ -702,7 +706,7 @@ def test_new_started_with_its_stdout_gone_fails_not_silently(craze_bin: Path, fa
     os.close(r)  # the reader is gone before craze new writes a byte
     try:
         out = subprocess.run(
-            [str(craze_bin), "new", "-C", str(work), "--provider", "cursor"],
+            [str(craze_bin), "new", "-C", str(work), "--provider", "grok"],
             stdin=subprocess.DEVNULL,
             stdout=w,
             stderr=subprocess.PIPE,

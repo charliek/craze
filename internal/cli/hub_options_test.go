@@ -12,7 +12,6 @@ import (
 
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/protocol"
-	"github.com/charliek/craze/internal/rundir"
 )
 
 // The hub's sessions.createOptions answer as craze hub builds it (plan 036
@@ -34,7 +33,7 @@ func optionsMachine(t *testing.T) (crazeDir, pathDir string) {
 		t.Fatal(err)
 	}
 	decoyDir := t.TempDir()
-	writeFileT(t, filepath.Join(decoy, "config.toml"), "provider = \"cursor\"\n")
+	writeFileT(t, filepath.Join(decoy, "config.toml"), "provider = \"claude\"\n")
 	writeFileT(t, filepath.Join(decoy, "sessions.jsonl"), indexRow("decoy", decoyDir, "2026-10-03T23:59:59Z"))
 	crazeDir = crazeHome(t)
 	pathDir = availPath(t)
@@ -82,12 +81,11 @@ func hubOptions(t *testing.T) (protocol.CreateOptionsResult, optionsLog) {
 // config.toml, native directory and session index are CRAZE_HOME's, never
 // HOME's own .craze; its binaries are found as a host the hub creates finds
 // them — [agents] in that config, then PATH — whatever CRAZE_AGENT_BIN says
-// (here, for a cursor launch, a binary that is not there, which the TUI's own
+// (here, for an antigravity launch, a binary that is not there, which the TUI's own
 // column would report); the default is the
 // config's provider; and nothing is logged.
 func TestHubCreateOptionsReadsTheProcessCrazeHome(t *testing.T) {
 	crazeDir, pathDir := optionsMachine(t)
-	writeExecutable(t, pathDir, "cursor-agent")
 	writeExecutable(t, pathDir, "claude-agent-acp")
 	writeExecutable(t, pathDir, "claude")
 	writeExecutable(t, pathDir, "agy")
@@ -96,13 +94,12 @@ func TestHubCreateOptionsReadsTheProcessCrazeHome(t *testing.T) {
 	writeFileT(t, filepath.Join(crazeDir, "config.toml"), fmt.Sprintf("provider = \"grok\"\n\n[agents]\ngrok = %q\n", grok))
 	work := t.TempDir()
 	writeFileT(t, filepath.Join(crazeDir, "sessions.jsonl"), indexRow("s-1", work, "2026-10-03T12:00:00Z"))
-	t.Setenv("CRAZE_PROVIDER", "cursor")
+	t.Setenv("CRAZE_PROVIDER", "antigravity")
 	t.Setenv(envAgentBin, filepath.Join(t.TempDir(), "no-such-agent"))
 
 	got, log := hubOptions(t)
 	want := protocol.CreateOptionsResult{
 		Providers: []protocol.ProviderOption{
-			{ID: "cursor", Label: "cursor", State: protocol.ProviderReady},
 			{ID: "grok", Label: "grok", State: protocol.ProviderReady},
 			{ID: "claude", Label: "claude", State: protocol.ProviderReady},
 			{ID: "antigravity", Label: "antigravity", State: protocol.ProviderReady},
@@ -119,31 +116,16 @@ func TestHubCreateOptionsReadsTheProcessCrazeHome(t *testing.T) {
 		t.Fatalf("it logged %q", log)
 	}
 	// The TUI's own column, on the same machine, takes CRAZE_AGENT_BIN for
-	// the cursor launch: the hub's answer is not that one.
-	if own := availability(processAvailInputs(agent.CursorProvider(), ""), agent.Providers()); own[0].State != availUnavailable ||
-		!strings.HasPrefix(own[0].Reason, envAgentBin+" ") {
-		t.Fatalf("the TUI's cursor on this machine: %+v, want CRAZE_AGENT_BIN's miss", own[0])
-	}
-}
-
-// TestHubCreateOptionsNamesTheHubsPID (§3.1's hub column): outside the macOS
-// login session, the answer's cursor fix names the pid of the process that
-// answers — the hub's own.
-func TestHubCreateOptionsNamesTheHubsPID(t *testing.T) {
-	_, pathDir := optionsMachine(t)
-	writeExecutable(t, pathDir, "cursor-agent")
-	t.Setenv(rundir.GUISessionEnv, "0")
-	got, _ := hubOptions(t)
-	want := protocol.ProviderOption{ID: "cursor", Label: "cursor", State: protocol.ProviderUnavailable, Reason: notGUIReason,
-		Fix: fmt.Sprintf(notGUIHubFix, os.Getpid())}
-	if got.Providers[0] != want {
-		t.Fatalf("cursor outside the login session: %+v, want %+v", got.Providers[0], want)
+	// the antigravity launch: the hub's answer is not that one.
+	if own := availability(processAvailInputs(agent.AntigravityProvider(), ""), agent.Providers()); own[2].P.Name() != "antigravity" || own[2].State != availUnavailable ||
+		!strings.HasPrefix(own[2].Reason, envAgentBin+" ") {
+		t.Fatalf("the TUI's antigravity on this machine: %+v, want CRAZE_AGENT_BIN's miss", own[2])
 	}
 }
 
 // TestHubDefaultProvider (decision 8): the default is present only for a
 // set, known provider — one craze knows need not be ready (native, with no key) — and absent for none set, an empty one, an unknown
-// one, and no config.toml at all: never agent.ProviderByName("")'s cursor.
+// one, and no config.toml at all: never agent.ProviderByName("")'s grok.
 func TestHubDefaultProvider(t *testing.T) {
 	crazeDir, _ := optionsMachine(t)
 	config := filepath.Join(crazeDir, "config.toml")
@@ -276,7 +258,7 @@ func TestHubRecentDirsOfAnUnreadableIndex(t *testing.T) {
 	writeFileT(t, filepath.Join(crazeDir, "config.toml"), "provider = \"grok\"\n")
 	writeFileT(t, filepath.Join(crazeDir, "sessions.jsonl"), indexRow("s-1", t.TempDir(), "2026-10-03T12:00:00Z")+"{not json\n")
 	got, log := hubOptions(t)
-	if got.RecentDirs == nil || len(got.RecentDirs) != 0 || got.DefaultProvider != "grok" || len(got.Providers) != 6 {
+	if got.RecentDirs == nil || len(got.RecentDirs) != 0 || got.DefaultProvider != "grok" || len(got.Providers) != 5 {
 		t.Fatalf("the answer over a malformed index: %+v", got)
 	}
 	if len(log) != 1 || !strings.Contains(log[0], "the session index cannot be read") || !strings.Contains(log[0], "sessions.jsonl:2") {

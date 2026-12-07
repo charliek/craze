@@ -16,9 +16,9 @@ idle 2 ────────────────────────�
   ○ triage the flaky pty…  Found it: os.NewFile(0) rac…  grok    craze        1h
   ○ port the docs site     waiting for a… · craze 0.0.9  grok    folio          
     ↓ more below                                                                
-─────────────────────────────── new session → ~/projects/lumen · cursor · Grok ─
+───────────────────────────────── new session → ~/projects/lumen · grok · Grok ─
 ❯ go                                                                            
 ────────────────────────────────────────────────────────────────────────────────
- could not start a session in ~/projects/lumen: cursor-agent exited before it   
- answered (the session host's log: /home/a-deliberately-long-user-name/         
- workspaces/craze-golden/.cache/craze/host-logs/0123456789ab.log)               
+ could not start a session in ~/projects/lumen: grok exited before it answered  
+ (the session host's log: /home/a-deliberately-long-user-name/workspaces/       
+ craze-golden/.cache/craze/host-logs/0123456789ab.log)                          

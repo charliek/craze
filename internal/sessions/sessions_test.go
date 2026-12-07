@@ -33,7 +33,7 @@ func mustUpsert(t *testing.T, s *Store, row Row) {
 func TestUpsertCreatesRowWithFallbackTitle(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "hello world", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "hello world", TitleKind: TitleKindFallback})
 
 	row, ok, err := s.Latest("/ws", "")
 	if err != nil {
@@ -59,8 +59,8 @@ func TestUpsertCreatesRowWithFallbackTitle(t *testing.T) {
 func TestUpsertEmptyTitleNeverOverwrites(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "first", TitleKind: TitleKindAgent})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "", TitleKind: TitleKindUser})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "first", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "", TitleKind: TitleKindUser})
 
 	row, ok, err := s.Latest("/ws", "")
 	if err != nil || !ok {
@@ -77,8 +77,8 @@ func TestUpsertEmptyTitleNeverOverwrites(t *testing.T) {
 func TestUpsertAgentTitleFillsAndUpdates(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "fallback", TitleKind: TitleKindFallback})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "fallback", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
 
 	row, _, err := s.Latest("/ws", "")
 	if err != nil {
@@ -92,8 +92,8 @@ func TestUpsertAgentTitleFillsAndUpdates(t *testing.T) {
 func TestUpsertAgentTitleNeverOverwritesPinnedRow(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "renamed by user", TitleKind: TitleKindUser})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "agent wants this instead", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "renamed by user", TitleKind: TitleKindUser})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "agent wants this instead", TitleKind: TitleKindAgent})
 
 	row, _, err := s.Latest("/ws", "")
 	if err != nil {
@@ -111,8 +111,8 @@ func TestUpsertAgentTitleNeverOverwritesPinnedRow(t *testing.T) {
 func TestUpsertFallbackTitleOnlyFillsEmpty(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "fallback title", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "fallback title", TitleKind: TitleKindFallback})
 
 	row, _, err := s.Latest("/ws", "")
 	if err != nil {
@@ -126,8 +126,8 @@ func TestUpsertFallbackTitleOnlyFillsEmpty(t *testing.T) {
 func TestUpsertUserTitleAlwaysWinsAndPins(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "user chosen", TitleKind: TitleKindUser})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "agent title", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "user chosen", TitleKind: TitleKindUser})
 
 	row, _, err := s.Latest("/ws", "")
 	if err != nil {
@@ -143,7 +143,7 @@ func TestUpsertUserTitleAlwaysWinsAndPins(t *testing.T) {
 	// A subsequent agent title must not override the pin (covered above,
 	// TestUpsertAgentTitleNeverOverwritesPinnedRow); double-check a further
 	// user title still wins even though the row is now pinned.
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "renamed again", TitleKind: TitleKindUser})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "renamed again", TitleKind: TitleKindUser})
 	row, _, err = s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
@@ -156,14 +156,14 @@ func TestUpsertUserTitleAlwaysWinsAndPins(t *testing.T) {
 func TestUpsertTouchBumpsUpdatedAtOnly(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "keep me", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "keep me", TitleKind: TitleKindFallback})
 	before, _, err := s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(2 * time.Millisecond)
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", TitleKind: TitleKindNone})
 
 	after, _, err := s.Latest("/ws", "")
 	if err != nil {
@@ -183,14 +183,14 @@ func TestUpsertTouchBumpsUpdatedAtOnly(t *testing.T) {
 func TestUpsertCreatedAtSetOnce(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
 	first, _, err := s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(2 * time.Millisecond)
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "b", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "b", TitleKind: TitleKindAgent})
 	second, _, err := s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
@@ -204,9 +204,9 @@ func TestUpsertRequiresIdentityFields(t *testing.T) {
 	setIndex(t)
 	var s Store
 	cases := []Row{
-		{Provider: "cursor", CWD: "/ws"},
+		{Provider: "claude", CWD: "/ws"},
 		{SessionID: "s1", CWD: "/ws"},
-		{SessionID: "s1", Provider: "cursor"},
+		{SessionID: "s1", Provider: "claude"},
 	}
 	for _, row := range cases {
 		if err := s.Upsert(row); err == nil {
@@ -220,9 +220,9 @@ func TestUpsertRequiresIdentityFields(t *testing.T) {
 func TestRecentFiltersByExactCWD(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws/sub", Title: "b", TitleKind: TitleKindFallback})
-	mustUpsert(t, &s, Row{SessionID: "s3", Provider: "cursor", CWD: "/other", Title: "c", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws/sub", Title: "b", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s3", Provider: "claude", CWD: "/other", Title: "c", TitleKind: TitleKindFallback})
 
 	rows, err := s.Recent("/ws", "", 10)
 	if err != nil {
@@ -236,7 +236,7 @@ func TestRecentFiltersByExactCWD(t *testing.T) {
 func TestRecentFiltersByProvider(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
 	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "grok", CWD: "/ws", Title: "b", TitleKind: TitleKindFallback})
 
 	rows, err := s.Recent("/ws", "grok", 10)
@@ -259,11 +259,11 @@ func TestRecentFiltersByProvider(t *testing.T) {
 func TestRecentNewestFirst(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "a", TitleKind: TitleKindFallback})
 	time.Sleep(2 * time.Millisecond)
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", Title: "b", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws", Title: "b", TitleKind: TitleKindFallback})
 	time.Sleep(2 * time.Millisecond)
-	mustUpsert(t, &s, Row{SessionID: "s3", Provider: "cursor", CWD: "/ws", Title: "c", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s3", Provider: "claude", CWD: "/ws", Title: "c", TitleKind: TitleKindFallback})
 
 	rows, err := s.Recent("/ws", "", 10)
 	if err != nil {
@@ -282,7 +282,7 @@ func TestRecentCapsAtN(t *testing.T) {
 	setIndex(t)
 	var s Store
 	for i := 0; i < 5; i++ {
-		mustUpsert(t, &s, Row{SessionID: "s" + strconv.Itoa(i), Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+		mustUpsert(t, &s, Row{SessionID: "s" + strconv.Itoa(i), Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
 		time.Sleep(time.Millisecond)
 	}
 	rows, err := s.Recent("/ws", "", 2)
@@ -304,8 +304,8 @@ func TestRecentTiesBreakByFileOrder(t *testing.T) {
 	path := setIndex(t)
 	same := "2024-01-01T00:00:00Z"
 	body := strings.Join([]string{
-		lineFor(t, "a", "cursor", "/ws", same),
-		lineFor(t, "b", "cursor", "/ws", same),
+		lineFor(t, "a", "claude", "/ws", same),
+		lineFor(t, "b", "claude", "/ws", same),
 	}, "\n") + "\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
@@ -330,9 +330,9 @@ func TestRecentTiesBreakByFileOrder(t *testing.T) {
 func TestAllIsEveryWorkspaceNewestFirst(t *testing.T) {
 	path := setIndex(t)
 	body := strings.Join([]string{
-		lineFor(t, "old", "cursor", "/a", "2024-01-01T00:00:00Z"),
+		lineFor(t, "old", "claude", "/a", "2024-01-01T00:00:00Z"),
 		lineFor(t, "tie-1", "grok", "/b", "2024-03-01T00:00:00Z"),
-		lineFor(t, "tie-2", "cursor", "/c", "2024-03-01T00:00:00Z"),
+		lineFor(t, "tie-2", "claude", "/c", "2024-03-01T00:00:00Z"),
 		lineFor(t, "new", "native", "/a", "2024-05-01T00:00:00Z"),
 		lineFor(t, "gone", "someday", "/d", "2024-06-01T00:00:00Z"),
 	}, "\n") + "\n"
@@ -383,15 +383,15 @@ func TestRecentDirsIsEachWorkspaceOnceNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := strings.Join([]string{
-		lineFor(t, "a-old", "cursor", a, "2024-01-01T00:00:00Z"),
+		lineFor(t, "a-old", "claude", a, "2024-01-01T00:00:00Z"),
 		lineFor(t, "b", "grok", b+"/", "2024-02-01T00:00:00Z"),
-		lineFor(t, "tie-c", "cursor", c, "2024-03-01T00:00:00Z"),
+		lineFor(t, "tie-c", "claude", c, "2024-03-01T00:00:00Z"),
 		lineFor(t, "tie-d", "native", d, "2024-03-01T00:00:00Z"),
-		lineFor(t, "gone", "cursor", gone, "2024-04-01T00:00:00Z"),
-		lineFor(t, "file", "cursor", file, "2024-04-02T00:00:00Z"),
+		lineFor(t, "gone", "claude", gone, "2024-04-01T00:00:00Z"),
+		lineFor(t, "file", "claude", file, "2024-04-02T00:00:00Z"),
 		lineFor(t, "a-new", "native", a, "2024-05-01T00:00:00Z"),
 		lineFor(t, "e", "someday", e, "2024-01-15T00:00:00Z"),
-		lineFor(t, "b-again", "cursor", filepath.Join(root, "x", "..", "b"), "2024-01-20T00:00:00Z"),
+		lineFor(t, "b-again", "claude", filepath.Join(root, "x", "..", "b"), "2024-01-20T00:00:00Z"),
 	}, "\n") + "\n"
 	writeRaw(t, path, body)
 	if err := os.Remove(gone); err != nil {
@@ -457,9 +457,9 @@ func TestRecentDirsOverAFullIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	lines := []string{lineFor(t, "s0", "cursor", only, base.Format(time.RFC3339))}
+	lines := []string{lineFor(t, "s0", "claude", only, base.Format(time.RFC3339))}
 	for i := 1; i < 500; i++ {
-		lines = append(lines, lineFor(t, "s"+strconv.Itoa(i), "cursor", name(i%25), base.Add(time.Duration(i)*time.Minute).Format(time.RFC3339)))
+		lines = append(lines, lineFor(t, "s"+strconv.Itoa(i), "claude", name(i%25), base.Add(time.Duration(i)*time.Minute).Format(time.RFC3339)))
 	}
 	writeRaw(t, path, strings.Join(lines, "\n")+"\n")
 	for _, i := range []int{23, 20} {
@@ -487,7 +487,7 @@ func TestRecentDirsOverAFullIndex(t *testing.T) {
 	if err := os.MkdirAll(fresh, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustUpsert(t, &s, Row{SessionID: "s500", Provider: "cursor", CWD: fresh})
+	mustUpsert(t, &s, Row{SessionID: "s500", Provider: "claude", CWD: fresh})
 	every, err := s.RecentDirs(0)
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +526,7 @@ func TestUpsertCapsAt500Rows(t *testing.T) {
 	var s Store
 	for i := 0; i < 501; i++ {
 		mustUpsert(t, &s, Row{
-			SessionID: "s" + strconv.Itoa(i), Provider: "cursor", CWD: "/ws",
+			SessionID: "s" + strconv.Itoa(i), Provider: "claude", CWD: "/ws",
 			Title: "t", TitleKind: TitleKindFallback,
 		})
 	}
@@ -556,8 +556,8 @@ func TestUpsertCapsAt500Rows(t *testing.T) {
 func TestCrazeIDRoundTripsAndIsOmittedWhenEmpty(t *testing.T) {
 	path := setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-one", Title: "one", TitleKind: TitleKindFallback})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", Title: "two", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-one", Title: "one", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws", Title: "two", TitleKind: TitleKindFallback})
 
 	rows, err := s.Recent("/ws", "", 0)
 	if err != nil {
@@ -596,7 +596,7 @@ func TestCrazeIDRoundTripsAndIsOmittedWhenEmpty(t *testing.T) {
 // work.
 func TestAnOlderRowGainsACrazeIDOnItsNextUpsert(t *testing.T) {
 	path := setIndex(t)
-	writeRaw(t, path, `{"sessionId":"s1","provider":"cursor","cwd":"/ws","title":"yesterday","pinned":false,`+
+	writeRaw(t, path, `{"sessionId":"s1","provider":"claude","cwd":"/ws","title":"yesterday","pinned":false,`+
 		`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z"}`+"\n")
 
 	var s Store
@@ -608,7 +608,7 @@ func TestAnOlderRowGainsACrazeIDOnItsNextUpsert(t *testing.T) {
 		t.Fatalf("an older row decoded as %+v", before)
 	}
 
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-minted", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-minted", TitleKind: TitleKindNone})
 	after, ok, err := s.Latest("/ws", "")
 	if err != nil || !ok {
 		t.Fatalf("Latest: ok=%v err=%v", ok, err)
@@ -629,9 +629,9 @@ func TestAnOlderRowGainsACrazeIDOnItsNextUpsert(t *testing.T) {
 func TestUpsertKeepsTheStoredCrazeID(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-first", Title: "one", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-first", Title: "one", TitleKind: TitleKindFallback})
 
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-second", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-second", TitleKind: TitleKindNone})
 	row, _, err := s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +640,7 @@ func TestUpsertKeepsTheStoredCrazeID(t *testing.T) {
 		t.Fatalf("a differing id replaced the stored one: %q", row.CrazeID)
 	}
 
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", TitleKind: TitleKindNone})
 	row, _, err = s.Latest("/ws", "")
 	if err != nil {
 		t.Fatal(err)
@@ -655,7 +655,7 @@ func TestUpsertKeepsTheStoredCrazeID(t *testing.T) {
 func TestCrazeIDIsKeyedPerProviderAndSession(t *testing.T) {
 	setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-cursor", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-claude", TitleKind: TitleKindNone})
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "grok", CWD: "/ws", CrazeID: "018f-grok", TitleKind: TitleKindNone})
 
 	rows, err := s.Recent("/ws", "", 0)
@@ -666,7 +666,7 @@ func TestCrazeIDIsKeyedPerProviderAndSession(t *testing.T) {
 	for _, row := range rows {
 		got[row.Provider] = row.CrazeID
 	}
-	if got["cursor"] != "018f-cursor" || got["grok"] != "018f-grok" {
+	if got["claude"] != "018f-claude" || got["grok"] != "018f-grok" {
 		t.Fatalf("craze ids by provider: %+v", got)
 	}
 }
@@ -678,7 +678,7 @@ func TestUnknownFieldsRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	line := `{"sessionId":"s1","provider":"cursor","cwd":"/ws","title":"t","pinned":false,` +
+	line := `{"sessionId":"s1","provider":"claude","cwd":"/ws","title":"t","pinned":false,` +
 		`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","futureField":"kept",` +
 		`"futureNum":42,"futureBig":9007199254740993}` + "\n"
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
@@ -687,7 +687,7 @@ func TestUnknownFieldsRoundTrip(t *testing.T) {
 
 	var s Store
 	// Touch the row so the file gets rewritten.
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", TitleKind: TitleKindNone})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", TitleKind: TitleKindNone})
 
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -725,13 +725,13 @@ func TestReadValidation(t *testing.T) {
 	}{
 		{"not a JSON object", `"just a string"` + "\n"},
 		{"JSON null", `null` + "\n"},
-		{"trailing data after the object", `{"sessionId":"s1","provider":"cursor","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"} {"extra":1}` + "\n"},
-		{"missing sessionId", `{"provider":"cursor","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
-		{"empty sessionId", `{"sessionId":"","provider":"cursor","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
+		{"trailing data after the object", `{"sessionId":"s1","provider":"claude","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"} {"extra":1}` + "\n"},
+		{"missing sessionId", `{"provider":"claude","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
+		{"empty sessionId", `{"sessionId":"","provider":"claude","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
 		{"missing provider", `{"sessionId":"s1","cwd":"/ws","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
-		{"missing cwd", `{"sessionId":"s1","provider":"cursor","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
-		{"unparsable updatedAt", `{"sessionId":"s1","provider":"cursor","cwd":"/ws","updatedAt":"not-a-time"}` + "\n"},
-		{"missing updatedAt", `{"sessionId":"s1","provider":"cursor","cwd":"/ws"}` + "\n"},
+		{"missing cwd", `{"sessionId":"s1","provider":"claude","updatedAt":"2024-01-01T00:00:00Z"}` + "\n"},
+		{"unparsable updatedAt", `{"sessionId":"s1","provider":"claude","cwd":"/ws","updatedAt":"not-a-time"}` + "\n"},
+		{"missing updatedAt", `{"sessionId":"s1","provider":"claude","cwd":"/ws"}` + "\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -754,8 +754,8 @@ func TestReadValidation(t *testing.T) {
 
 func TestReadValidationNamesTheRightLine(t *testing.T) {
 	path := setIndex(t)
-	good := lineFor(t, "s1", "cursor", "/ws", "2024-01-01T00:00:00Z")
-	bad := `{"sessionId":"s2","provider":"cursor","cwd":"/ws","updatedAt":"garbage"}`
+	good := lineFor(t, "s1", "claude", "/ws", "2024-01-01T00:00:00Z")
+	bad := `{"sessionId":"s2","provider":"claude","cwd":"/ws","updatedAt":"garbage"}`
 	writeRaw(t, path, good+"\n"+bad+"\n")
 
 	var s Store
@@ -770,7 +770,7 @@ func TestReadValidationNamesTheRightLine(t *testing.T) {
 
 func TestBlankLinesSkipped(t *testing.T) {
 	path := setIndex(t)
-	good := lineFor(t, "s1", "cursor", "/ws", "2024-01-01T00:00:00Z")
+	good := lineFor(t, "s1", "claude", "/ws", "2024-01-01T00:00:00Z")
 	writeRaw(t, path, "\n"+good+"\n\n   \n")
 
 	var s Store
@@ -789,7 +789,7 @@ func TestUnknownProviderKeptButNotOffered(t *testing.T) {
 	path := setIndex(t)
 	writeRaw(t, path, lineFor(t, "s1", "futureprovider", "/ws", "2024-01-01T00:00:00Z")+"\n")
 
-	s := Store{KnownProvider: func(p string) bool { return p == "cursor" || p == "grok" }}
+	s := Store{KnownProvider: func(p string) bool { return p == "claude" || p == "grok" }}
 	rows, err := s.Recent("/ws", "", 10)
 	if err != nil {
 		t.Fatal(err)
@@ -800,7 +800,7 @@ func TestUnknownProviderKeptButNotOffered(t *testing.T) {
 
 	// The row must still be in the file -- touch a different, known-provider
 	// row and check the unknown one survives the rewrite.
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -824,8 +824,8 @@ func TestUnknownProviderKeptButNotOffered(t *testing.T) {
 
 func TestDuplicateKeyLastWins(t *testing.T) {
 	path := setIndex(t)
-	first := lineFor(t, "s1", "cursor", "/ws", "2024-01-01T00:00:00Z")
-	second := `{"sessionId":"s1","provider":"cursor","cwd":"/ws","title":"newer","pinned":true,` +
+	first := lineFor(t, "s1", "claude", "/ws", "2024-01-01T00:00:00Z")
+	second := `{"sessionId":"s1","provider":"claude","cwd":"/ws","title":"newer","pinned":true,` +
 		`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-06-01T00:00:00Z"}`
 	writeRaw(t, path, first+"\n"+second+"\n")
 
@@ -863,7 +863,7 @@ func TestNoHomeDirectoryReadsEmptyAndWritesError(t *testing.T) {
 		t.Fatalf("Latest with no home directory: ok=%v err=%v", ok, err)
 	}
 
-	err = s.Upsert(Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	err = s.Upsert(Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
 	if err == nil {
 		t.Fatal("Upsert with no home directory should error")
 	}
@@ -883,11 +883,11 @@ func TestConcurrentUpsertKeepsBothRows(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		errs <- s.Upsert(Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "one", TitleKind: TitleKindFallback})
+		errs <- s.Upsert(Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "one", TitleKind: TitleKindFallback})
 	}()
 	go func() {
 		defer wg.Done()
-		errs <- s.Upsert(Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", Title: "two", TitleKind: TitleKindFallback})
+		errs <- s.Upsert(Row{SessionID: "s2", Provider: "claude", CWD: "/ws", Title: "two", TitleKind: TitleKindFallback})
 	}()
 	waitDone(t, &wg)
 	close(errs)
@@ -921,7 +921,7 @@ func TestUpsertLockFailureIsAnError(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
 	var s Store
-	err := s.Upsert(Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	err := s.Upsert(Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
 	if err == nil {
 		t.Fatal("want an error when the lock file cannot be created")
 	}
@@ -932,7 +932,7 @@ func TestUpsertLockFailureIsAnError(t *testing.T) {
 func TestFileModeIs0600(t *testing.T) {
 	path := setIndex(t)
 	var s Store
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Title: "t", TitleKind: TitleKindFallback})
 
 	info, err := os.Stat(path)
 	if err != nil {
@@ -971,11 +971,11 @@ func TestByCrazeIDIsTheNewestRowOfEachID(t *testing.T) {
 			`","pinned":false,"createdAt":"` + at + `","updatedAt":"` + at + `","crazeId":"` + crazeID + `"}`
 	}
 	body := strings.Join([]string{
-		row("s-1", "cursor", "/a", "older", "c-1", "2024-01-02T00:00:00Z"),
+		row("s-1", "claude", "/a", "older", "c-1", "2024-01-02T00:00:00Z"),
 		row("s-2", "grok", "/b", "newest", "c-1", "2024-01-03T00:00:00Z"),
-		row("s-3", "cursor", "/a", "an old tie", "c-2", "2024-01-01T00:00:00Z"),
+		row("s-3", "claude", "/a", "an old tie", "c-2", "2024-01-01T00:00:00Z"),
 		row("s-4", "someday", "/c", "a later tie", "c-2", "2024-01-01T00:00:00Z"),
-		lineFor(t, "s-5", "cursor", "/a", "2024-01-04T00:00:00Z"),
+		lineFor(t, "s-5", "claude", "/a", "2024-01-04T00:00:00Z"),
 	}, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

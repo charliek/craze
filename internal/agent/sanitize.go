@@ -7,8 +7,8 @@ import (
 
 // isZeroWidth reports whether r is one of the invisible runes craze strips,
 // and that list is the whole of it: a zero-width space, a word joiner and a
-// BOM. Cursor pads its "Fast" label with two U+200B, which would otherwise
-// widen every label craze measures.
+// BOM. An agent has been seen padding a "Fast" label with two U+200B, which
+// would otherwise widen every label craze measures.
 //
 // ZWNJ (U+200C) and ZWJ (U+200D) are deliberately not here. They are letters
 // in Persian and the glue that holds an emoji sequence together, so dropping

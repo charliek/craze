@@ -34,7 +34,7 @@ func TestImageBlockWireShape(t *testing.T) {
 		`{"type":"text","text":"look at [Image #1]"},` +
 		`{"type":"image","data":"` + data + `","mimeType":"image/png","uri":"file:///h/attachments/0123456789abcdef.png"},` +
 		`{"type":"text","text":"[Image #1 was downscaled from 3024×1964 to 2000×1299]"}]}`
-	for _, d := range []DialectID{DialectCursor, DialectGrok, DialectAntigravity} {
+	for _, d := range []DialectID{DialectGrok, DialectAntigravity} {
 		t.Run(string(d), func(t *testing.T) {
 			p := newRawPipeDialect(t, d)
 			p.setSession("s1")
@@ -94,7 +94,7 @@ func TestInitializePromptImageCapability(t *testing.T) {
 		caps         string
 		image, known bool
 	}{
-		{"cursor", `{"loadSession":true,"promptCapabilities":{"audio":false,"embeddedContext":false,"image":true}}`, true, true},
+		{"image true", `{"loadSession":true,"promptCapabilities":{"audio":false,"embeddedContext":false,"image":true}}`, true, true},
 		{"grok", `{"loadSession":true,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true}}`, false, true},
 		{"other fields of any type", `{"loadSession":"yes","promptCapabilities":{"image":true,"audio":7}}`, true, true},
 		{"no promptCapabilities", `{"loadSession":true}`, false, false},
@@ -149,8 +149,7 @@ func refusedPrompt(t *testing.T, done <-chan struct {
 // TestHeardIsTurnContentOnly pins the signal the image resend is decided by
 // (plan 033 §3.4, C3r): a prompt the agent refused with nothing before the
 // refusal was not heard; turn content the agent sent of its own before the
-// refusal — an update of a turn kind, a request, cursor's todos and tasks,
-// grok's turn and sub-agent events, grok naming the prompt in its queue —
+// refusal — an update of a turn kind, a request, grok's turn and sub-agent events, grok naming the prompt in its queue —
 // makes it heard, because the read loop counts it before it delivers the
 // reply behind it; what is about the session and not the prompt does not —
 // the catalog, mode, config, title, usage, the prompt's own echo, grok's model
@@ -179,43 +178,41 @@ func TestHeardIsTurnContentOnly(t *testing.T) {
 		before  func(t *testing.T, p *rawPipe)
 		heard   bool
 	}{
-		{"bare refusal", DialectCursor, func(*testing.T, *rawPipe) {}, false},
+		{"bare refusal", DialectAntigravity, func(*testing.T, *rawPipe) {}, false},
 		// Turn content.
-		{"agent_message_chunk", DialectCursor, update(UpdateAgentMessage), true},
-		{"agent_thought_chunk", DialectCursor, update(UpdateAgentThought), true},
-		{"tool_call", DialectCursor, update(UpdateToolCall), true},
-		{"tool_call_update", DialectCursor, update(UpdateToolCallUpd), true},
-		{"plan", DialectCursor, update(UpdatePlan), true},
-		{"an update for another session", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"agent_message_chunk", DialectAntigravity, update(UpdateAgentMessage), true},
+		{"agent_thought_chunk", DialectAntigravity, update(UpdateAgentThought), true},
+		{"tool_call", DialectAntigravity, update(UpdateToolCall), true},
+		{"tool_call_update", DialectAntigravity, update(UpdateToolCallUpd), true},
+		{"plan", DialectAntigravity, update(UpdatePlan), true},
+		{"an update for another session", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s-other", `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"x"}}`)
 		}, true},
-		{"cursor todos", DialectCursor, notify(MethodCursorUpdateTodos, `{"toolCallId":"t1","todos":[]}`), true},
-		{"cursor task", DialectCursor, notify(MethodCursorTask, `{"toolCallId":"t1"}`), true},
-		{"a request first", DialectCursor, func(t *testing.T, p *rawPipe) {
-			p.send(t, 77, "cursor/something_new", `{}`)
+		{"a request first", DialectAntigravity, func(t *testing.T, p *rawPipe) {
+			p.send(t, 77, "vendor/something_new", `{}`)
 			if reply := p.readWithin(t, 3*time.Second, "the -32601"); reply.Error == nil || reply.Error.Code != CodeMethodNotFound {
 				t.Fatalf("reply %+v", reply)
 			}
 		}, true},
 		// The safe side: what is not known counts.
-		{"an unknown update kind", DialectCursor, update("something_new"), true},
-		{"an update with no kind", DialectCursor, func(t *testing.T, p *rawPipe) { p.pushUpdate(t, "s1", `{}`) }, true},
-		{"an update that is not an object", DialectCursor, notify(MethodSessionUpdate, `[1]`), true},
-		{"an unknown notification", DialectCursor, notify("cursor/something_new", `{}`), true},
+		{"an unknown update kind", DialectAntigravity, update("something_new"), true},
+		{"an update with no kind", DialectAntigravity, func(t *testing.T, p *rawPipe) { p.pushUpdate(t, "s1", `{}`) }, true},
+		{"an update that is not an object", DialectAntigravity, notify(MethodSessionUpdate, `[1]`), true},
+		{"an unknown notification", DialectAntigravity, notify("vendor/something_new", `{}`), true},
 		// About the session, not the prompt.
-		{"available_commands_update", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"available_commands_update", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s1", `{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"research","description":"x"}]}`)
 		}, false},
-		{"current_mode_update", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"current_mode_update", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s1", `{"sessionUpdate":"current_mode_update","currentModeId":"plan"}`)
 		}, false},
-		{"config_option_update", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"config_option_update", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s1", `{"sessionUpdate":"config_option_update","configOptions":[]}`)
 		}, false},
-		{"session_info_update", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"session_info_update", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s1", `{"sessionUpdate":"session_info_update","title":"A title"}`)
 		}, false},
-		{"usage_update", DialectCursor, func(t *testing.T, p *rawPipe) {
+		{"usage_update", DialectAntigravity, func(t *testing.T, p *rawPipe) {
 			p.pushUpdate(t, "s1", `{"sessionUpdate":"usage_update","used":10,"size":100}`)
 		}, false},
 		{"the prompt's own echo", DialectGrok, update("user_message_chunk"), false},
@@ -331,7 +328,7 @@ func pathTextBlocks() []ContentBlock {
 // before the wire — the check is ResendBlocks' own, in the section that opens
 // its turn — and nothing more is written.
 func TestAnUpdateAfterTheRefusalStopsTheResend(t *testing.T) {
-	for _, d := range []DialectID{DialectCursor, DialectGrok} {
+	for _, d := range []DialectID{DialectAntigravity, DialectGrok} {
 		t.Run(string(d), func(t *testing.T) {
 			p := newRawPipeDialect(t, d)
 			p.setSession("s1")

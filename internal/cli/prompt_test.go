@@ -424,7 +424,7 @@ func TestPromptFastAndNoFastAreAUsageError(t *testing.T) {
 }
 
 // TestPromptStartSettingsReachTheAgent is criterion 19's wire half: against
-// the fake agent's per-model catalog (grok-4.6 offers effort and fast), the
+// the fake grok's catalog (gpt-6.2-sol offers reasoning effort and fast), the
 // flags arrive as session/set_config_option calls, after the model and ahead
 // of the first prompt.
 func TestPromptStartSettingsReachTheAgent(t *testing.T) {
@@ -432,15 +432,22 @@ func TestPromptStartSettingsReachTheAgent(t *testing.T) {
 		name string
 		argv []string
 		want []string
+		// fastOn starts the fake's session with fast on, so --no-fast has
+		// something to turn off.
+		fastOn bool
 	}{
-		{"effort", []string{"--effort", "low"}, []string{"model=grok-4.6", "effort=low"}},
-		{"fast", []string{"--no-fast"}, []string{"model=grok-4.6", "fast=false"}},
-		{"neither", nil, []string{"model=grok-4.6"}},
+		{"effort", []string{"--effort", "low"}, []string{"model=gpt-6.2-sol", "reasoning_effort=low"}, false},
+		{"fast", []string{"--fast"}, []string{"model=gpt-6.2-sol", "fast=true"}, false},
+		{"no-fast", []string{"--no-fast"}, []string{"model=gpt-6.2-sol", "fast=false"}, true},
+		{"neither", nil, []string{"model=gpt-6.2-sol"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.fastOn {
+				t.Setenv("CRAZE_FAKE_GROK_FAST", "true")
+			}
 			path := filepath.Join(t.TempDir(), "calls")
 			t.Setenv("CRAZE_FAKE_DUMP_CALLS", path)
-			runPromptStdout(t, "permodel", append([]string{"--json", "--model", "grok-4.6"}, tc.argv...), "go")
+			runPromptStdout(t, "echo", append([]string{"--json", "--model", "gpt-6.2-sol"}, tc.argv...), "go")
 			b, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -472,7 +479,7 @@ func TestPromptStartSettingsReachTheAgent(t *testing.T) {
 }
 
 // TestPlainPromptPutsAParagraphBreakBetweenTextRuns (plan 047 D7): plain
-// output separates a text run that starts after a top-level non-todo tool, a
+// output separates a text run that starts after a top-level tool, a
 // non-empty thought or a turn's done from the output so far by a blank line,
 // adding only the newlines missing; a child's events set no boundary and its
 // text is not written; --json is the events as they are. Negative control:
@@ -482,7 +489,6 @@ func TestPlainPromptPutsAParagraphBreakBetweenTextRuns(t *testing.T) {
 	text := func(s string) agent.Event { return agent.Event{Type: agent.EventText, Text: s} }
 	child := func(ev agent.Event) agent.Event { ev.Agent = "sub-1"; return ev }
 	tool := agent.Event{Type: agent.EventTool, Tool: &agent.ToolEvent{ID: "c1", ToolName: "Shell"}}
-	todo := agent.Event{Type: agent.EventTool, Tool: &agent.ToolEvent{ID: "c2", ToolName: "updateTodos"}}
 	thought := agent.Event{Type: agent.EventThought, Text: "hmm"}
 	done := agent.Event{Type: agent.EventDone}
 	for _, tc := range []struct {
@@ -503,7 +509,6 @@ func TestPlainPromptPutsAParagraphBreakBetweenTextRuns(t *testing.T) {
 		{"an empty chunk keeps the boundary", []agent.Event{text("a"), tool, text(""), text("b")}, "a\n\nb"},
 		{"empty chunks at the start", []agent.Event{tool, text(""), text("a")}, "a"},
 		{"an empty thought is no boundary", []agent.Event{text("a"), {Type: agent.EventThought}, text("b")}, "ab"},
-		{"a todo tool is no boundary", []agent.Event{text("a"), todo, text("b")}, "ab"},
 		{"a child's events set none", []agent.Event{text("a"), child(tool), child(thought), child(done), text("b")}, "ab"},
 		{"a child's text is not written", []agent.Event{text("a"), tool, child(text("zz")), text("b")}, "a\n\nb"},
 		{"several boundaries, one break", []agent.Event{text("a"), tool, thought, done, text("b")}, "a\n\nb"},

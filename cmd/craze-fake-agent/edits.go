@@ -16,19 +16,14 @@ import (
 // spelled it, a symlink included.
 
 // editCall is one tool_call, its paths only in the update after it opens and how it
-// ended only in the one after that. name is a grok tool's name, and such a call opens
-// with no kind or status (internal/agent/testdata/grok-edits.jsonl); "" is a call of
-// cursor's, which opens with its kind, pending, and says pending again with its paths
-// (a live turn's journal). An empty status never ends.
+// ended only in the one after that. name is a grok tool's name, and the call opens
+// with no kind or status (internal/agent/testdata/grok-edits.jsonl). An empty status
+// never ends.
 func (s *server) editCall(id, name, kind, status string, paths ...string) {
 	opened := map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": "Edit"}
 	told := map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "kind": kind}
-	if name != "" {
-		meta := map[string]any{"x.ai/tool": map[string]any{"name": name}}
-		opened["_meta"], told["_meta"] = meta, meta
-	} else {
-		opened["kind"], opened["status"], told["status"] = kind, "pending", "pending"
-	}
+	meta := map[string]any{"x.ai/tool": map[string]any{"name": name}}
+	opened["_meta"], told["_meta"] = meta, meta
 	locations := make([]map[string]string, len(paths))
 	for i, p := range paths {
 		locations[i] = map[string]string{"path": p}
@@ -41,35 +36,33 @@ func (s *server) editCall(id, name, kind, status string, paths ...string) {
 	}
 }
 
-// edits is cursor's: kinds edit, delete and move are what count.
-func (s *server) edits(id json.RawMessage) {
+// editPaths is edit-paths: every way a grok call can end and a path can be
+// spelled, its edit tools (search_replace, write) being what count.
+func (s *server) editPaths(id json.RawMessage) {
 	wd, _ := os.Getwd()
 	real, _ := filepath.EvalSymlinks(wd)
-	s.editCall("made", "", "edit", "completed", filepath.Join(wd, "made.txt"))
-	s.editCall("failed", "", "edit", "failed", filepath.Join(wd, "failed.txt"))
-	s.editCall("cancelled", "", "edit", "cancelled", filepath.Join(wd, "cancelled.txt"))
-	s.editCall("ran", "", "execute", "completed", filepath.Join(wd, "ran.txt"))
-	s.editCall("unfinished", "", "edit", "", filepath.Join(wd, "unfinished.txt"))
-	s.editCall("relative", "", "edit", "completed", "rel/one.txt")
-	s.editCall("real", "", "edit", "completed", filepath.Join(real, "real.txt"))
-	s.editCall("deleted", "", "edit", "completed", filepath.Join(wd, "gone", "dir", "deleted.txt"))
-	s.editCall("again-failed", "", "edit", "failed", filepath.Join(wd, "again.txt"))
-	s.editCall("again-made", "", "edit", "completed", filepath.Join(wd, "again.txt"))
-	s.editCall("removed", "", "delete", "completed", filepath.Join(wd, "removed.txt"))
-	s.editCall("remove-failed", "", "delete", "failed", filepath.Join(wd, "kept.txt"))
-	s.editCall("renamed", "", "edit", "completed", filepath.Join(wd, "new-name.txt"))
-	s.editCall("renamed-old", "", "delete", "completed", filepath.Join(wd, "old-name.txt"))
-	s.editCall("moved", "", "move", "completed", filepath.Join(wd, "moved-from.txt"), filepath.Join(wd, "moved-to.txt"))
-	s.editCall("file-uri", "", "edit", "completed", "file://"+filepath.Join(wd, "uri.txt"))
-	s.editCall("web-uri", "", "edit", "completed", "https://example.com/not-a-file.txt")
-	s.editCall("zero-width", "", "edit", "completed", filepath.Join(wd, "zero\u200bwidth.txt"))
-	s.editCall("escape", "", "edit", "completed", "../escaped.txt")
-	s.editCall("sibling", "", "edit", "completed", wd+"-sibling/x.txt")
+	const edit, write = "search_replace", "write"
+	s.editCall("made", edit, "edit", "completed", filepath.Join(wd, "made.txt"))
+	s.editCall("failed", edit, "edit", "failed", filepath.Join(wd, "failed.txt"))
+	s.editCall("cancelled", edit, "edit", "cancelled", filepath.Join(wd, "cancelled.txt"))
+	s.editCall("ran", "run_terminal_command", "execute", "completed", filepath.Join(wd, "ran.txt"))
+	s.editCall("unfinished", edit, "edit", "", filepath.Join(wd, "unfinished.txt"))
+	s.editCall("relative", write, "edit", "completed", "rel/one.txt")
+	s.editCall("real", edit, "edit", "completed", filepath.Join(real, "real.txt"))
+	s.editCall("deleted", edit, "edit", "completed", filepath.Join(wd, "gone", "dir", "deleted.txt"))
+	s.editCall("again-failed", edit, "edit", "failed", filepath.Join(wd, "again.txt"))
+	s.editCall("again-made", edit, "edit", "completed", filepath.Join(wd, "again.txt"))
+	s.editCall("two-paths", write, "edit", "completed", filepath.Join(wd, "two-from.txt"), filepath.Join(wd, "two-to.txt"))
+	s.editCall("file-uri", edit, "edit", "completed", "file://"+filepath.Join(wd, "uri.txt"))
+	s.editCall("web-uri", edit, "edit", "completed", "https://example.com/not-a-file.txt")
+	s.editCall("zero-width", edit, "edit", "completed", filepath.Join(wd, "zero\u200bwidth.txt"))
+	s.editCall("escape", edit, "edit", "completed", "../escaped.txt")
+	s.editCall("sibling", edit, "edit", "completed", wd+"-sibling/x.txt")
 	many := make([]string, 70)
 	for i := range many {
 		many[i] = fmt.Sprintf("many/%02d.txt", i)
 	}
-	s.editCall("many", "", "edit", "completed", many...)
+	s.editCall("many", write, "edit", "completed", many...)
 	s.say("edited")
 	s.finishPrompt(id, acp.StopEndTurn)
 }
@@ -101,17 +94,14 @@ func (s *server) grokEdits(id json.RawMessage) {
 // so its NewSession flushes it on its caller, and the failed one, sent once
 // CRAZE_FAKE_GATE lets it, reaches the read loop at the same time.
 //
-// On grok-edit-race the call is a search_replace, as grok's edits are told by
-// their tool's name.
+// The call is a search_replace, as grok's edits are told by their tool's name.
 func (s *server) editRaceBuffered() {
 	wd, _ := os.Getwd()
 	call := map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "raced", "title": "Edit", "kind": "edit", "status": "completed",
 		"locations": []map[string]string{{"path": filepath.Join(wd, "raced.txt")}},
 	}
-	if grokScript(s.script) {
-		call["_meta"] = map[string]any{"x.ai/tool": map[string]any{"name": "search_replace"}}
-	}
+	call["_meta"] = map[string]any{"x.ai/tool": map[string]any{"name": "search_replace"}}
 	s.update(fakeSessionID, call)
 }
 

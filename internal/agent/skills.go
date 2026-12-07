@@ -84,12 +84,6 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 		bases = append(bases, abs)
 		baseInfos = append(baseInfos, fi)
 	}
-	var cursorPluginsInfo os.FileInfo
-	if scan.SkipCursorPlugins && absHome != "" {
-		if ci, err := os.Stat(filepath.Join(absHome, ".cursor", "plugins")); err == nil && ci.IsDir() {
-			cursorPluginsInfo = ci
-		}
-	}
 	var out []Skill
 	seenName := make(map[string]struct{})
 	var seenFiles []os.FileInfo
@@ -100,13 +94,13 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 			if nFiles >= maxSkillFiles || ctx.Err() != nil {
 				return out
 			}
-			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, scan, cursorPluginsInfo, &nFiles, seenName, &seenFiles, &out)
+			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, &nFiles, seenName, &seenFiles, &out)
 		}
 	}
 	return out
 }
 
-func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan, cursorPluginsInfo os.FileInfo, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
+func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return
@@ -146,7 +140,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 		if readErr != nil || len(data) > maxSkillBytes {
 			return
 		}
-		name, desc, invocable, parseErr := parseSkillMarkdown(identityPath, data, scan.NameFromDir)
+		name, desc, invocable, parseErr := parseSkillMarkdown(identityPath, data)
 		if parseErr != nil || !invocable {
 			return
 		}
@@ -171,12 +165,6 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 		if *nFiles >= maxSkillFiles || ctx.Err() != nil {
 			return fs.SkipAll
 		}
-		if scan.SkipCursorPlugins && (isCursorPlugins(path) || pathWithinDirInfo(path, cursorPluginsInfo)) {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
 			return nil
@@ -189,14 +177,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, scan SkillScan
 			if !ok {
 				return nil
 			}
-			if scan.SkipCursorPlugins && (isCursorPlugins(resolved) || pathWithinDirInfo(resolved, cursorPluginsInfo)) {
-				return nil
-			}
-			identityPath := filepath.Join(resolved, "SKILL.md")
-			if scan.NameFromDir {
-				identityPath = filepath.Join(path, "SKILL.md")
-			}
-			readAndAdd(resolved, identityPath)
+			readAndAdd(resolved, filepath.Join(resolved, "SKILL.md"))
 			return nil
 		}
 		if d.IsDir() {
@@ -220,24 +201,11 @@ func relDepth(rel string) int {
 	return strings.Count(rel, string(os.PathSeparator)) + 1
 }
 
-func isCursorPlugins(path string) bool {
-	parts := strings.Split(filepath.ToSlash(filepath.Clean(path)), "/")
-	for i := 0; i < len(parts)-1; i++ {
-		if parts[i] == ".cursor" && parts[i+1] == "plugins" {
-			return true
-		}
-	}
-	return false
-}
-
 // parseSkillMarkdown reads a SKILL.md's identity, description and
-// user-invocable bit. nameFromDir is cursor's rule (§3.6):
-// on, the directory basename is the identity outright and the frontmatter
-// name is never even consulted; off (grok), the frontmatter name wins and
-// the directory is only the fallback. Either way a directory name that is not
-// a single token fails skillNameOK below, so it is dropped rather than offered
-// malformed.
-func parseSkillMarkdown(path string, data []byte, nameFromDir bool) (name, desc string, invocable bool, err error) {
+// user-invocable bit: the frontmatter name wins and the directory is only the
+// fallback (grok-build's rule). A directory name that is not a single token
+// fails skillNameOK below, so it is dropped rather than offered malformed.
+func parseSkillMarkdown(path string, data []byte) (name, desc string, invocable bool, err error) {
 	text := strings.TrimPrefix(string(data), "\ufeff")
 	fm, _, hasFrontmatter, err := splitFrontmatter(text)
 	if err != nil {
@@ -249,10 +217,9 @@ func parseSkillMarkdown(path string, data []byte, nameFromDir bool) (name, desc 
 		meta := parseFrontmatterLines(fm)
 		fmName, desc, invocable = meta.Name, meta.Description, meta.Invocable
 	}
-	// The directory basename wins outright when nameFromDir is set, and by
-	// default whenever the frontmatter gave no name at all.
+	// The directory basename is the name whenever the frontmatter gave none.
 	name = fmName
-	if nameFromDir || name == "" {
+	if name == "" {
 		name = filepath.Base(filepath.Dir(path))
 	}
 	if name == "" || name == "." || name == ".." {
@@ -353,10 +320,11 @@ func cutFrontmatter(rest string) (string, bool) {
 
 // frontmatter is everything craze reads off one entry file's top-level scalar
 // block. It is a struct rather than a tuple because the two readings of a file
-// want different subsets of it: cursor's parsers take the first three fields
-// and drop a skill Invocable denies, while native's (§3.2) keep such a skill,
-// mark it Hidden and also want WhenToUse and ModelInvocable for the catalog it
-// offers the model.
+// want different subsets of it: the plain one (parseSkillMarkdown, and the
+// plugin parsers' zero pluginParseOpts) reads the name, the description and
+// Invocable, and drops a skill Invocable denies, while native's (§3.2) keeps
+// such a skill, marks it Hidden and also wants WhenToUse and ModelInvocable for
+// the catalog it offers the model.
 //
 // Invocable and ModelInvocable both default true, so a file that says nothing
 // is offered to both the user and the model.
@@ -364,8 +332,8 @@ type frontmatter struct {
 	Name        string
 	Description string
 	WhenToUse   string
-	// Invocable is user-invocable/user_invocable — cursor's and grok's own
-	// spellings of one field — and goes false for value false or no.
+	// Invocable is user-invocable/user_invocable — the two spellings agents use
+	// for one field — and goes false for value false or no.
 	Invocable bool
 	// ModelInvocable is disable-model-invocation inverted: the file says what
 	// it wants taken away, and everything downstream asks what is offered.
@@ -375,8 +343,8 @@ type frontmatter struct {
 // parseFrontmatterLines reads that block off the line-oriented scalar
 // frontmatter (no YAML library), quotes stripped by unquoteScalar.
 //
-// Only top-level keys count. An indented line belongs to a block — cursor's own
-// frontmatter nests things under `metadata:` — and the agents read only the
+// Only top-level keys count. An indented line belongs to a block — a skill's
+// frontmatter can nest things under `metadata:` — and the agents read only the
 // document's own field, so trimming the indentation away would hide a skill
 // they show.
 //

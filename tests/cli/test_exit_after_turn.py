@@ -27,12 +27,6 @@ def _unattended_config(fake_agent_bin: Path, limit: str) -> None:
     path.write_text(re.sub(r'host_idle_exit_unattended = "[^"]*"', f'host_idle_exit_unattended = "{limit}"', text), encoding="utf-8")
 
 
-def _with_grok(fake_agent_bin: Path) -> None:
-    """The fake agent as grok too, for a test on grok's dialect (plan 060 C2)."""
-    with (Path(os.environ["CRAZE_HOME"]) / "config.toml").open("a", encoding="utf-8") as f:
-        f.write(f'grok = "{fake_agent_bin}"\n')
-
-
 def _work(tmp_path: Path) -> Path:
     work = tmp_path / "proj"
     work.mkdir(exist_ok=True)
@@ -63,7 +57,7 @@ class Held:
         if prompts is not None:
             extra["CRAZE_FAKE_DUMP_PROMPTS"] = str(prompts)
         self.waiter = subprocess.Popen(
-            [str(craze_bin), "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), *flags, "a long task"],
+            [str(craze_bin), "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), *flags, "a long task"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -109,7 +103,7 @@ class Served:
         err = tmp_path / f"serve-{name}.err"
         with err.open("wb") as f:
             self.host = subprocess.Popen(
-                [str(craze_bin), "serve", "--provider", "cursor", "--workspace", str(_work(tmp_path)), "--host-id", host_id],
+                [str(craze_bin), "serve", "--provider", "grok", "--workspace", str(_work(tmp_path)), "--host-id", host_id],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=f,
@@ -197,7 +191,7 @@ def test_a_completed_turn_leaves_no_host(craze_bin: Path, fake_agent_bin: Path, 
     _config(fake_agent_bin)
     file = tmp_path / "session.json"
     out = _craze(craze_bin, "new", "--wait", "--json", "--exit-after-turn", "--session-file", str(file),
-                 "--provider", "cursor", "-C", str(_work(tmp_path)), "go")
+                 "--provider", "grok", "-C", str(_work(tmp_path)), "go")
     res = _one_object(out)
     assert out.returncode == 0 and out.stderr == b"", out
     assert res["status"] == "completed" and res["stopping"] is True, res
@@ -222,7 +216,7 @@ def test_the_command_waits_for_a_host_slow_to_go(craze_bin: Path, fake_agent_bin
     file = tmp_path / "session.json"
     out = subprocess.run(
         [str(craze_bin), "new", "--wait", "--json", "--exit-after-turn", "--session-file", str(file),
-         "--provider", "cursor", "-C", str(_work(tmp_path)), "go"],
+         "--provider", "grok", "-C", str(_work(tmp_path)), "go"],
         stdin=subprocess.DEVNULL, capture_output=True, timeout=6 * WAIT, env=_env("echo", CRAZE_FAKE_STUBBORN="1"),
     )
     assert out.returncode == 0 and out.stderr == b"" and _one_object(out)["stopping"] is True, out
@@ -260,7 +254,7 @@ def test_a_stdout_nobody_reads_pins_nothing(craze_bin: Path, fake_agent_bin: Pat
     try:
         waiter = subprocess.Popen(
             [str(craze_bin), "new", "--wait", "--json", "--exit-after-turn", "--session-file", str(file),
-             "--provider", "cursor", "-C", str(_work(tmp_path)), "go"],
+             "--provider", "grok", "-C", str(_work(tmp_path)), "go"],
             stdin=subprocess.DEVNULL, stdout=w, stderr=subprocess.PIPE, env=_env("echo"),
         )
         _until("no session file", file.exists)
@@ -291,7 +285,7 @@ def test_a_signal_during_a_blocked_write_goes_on_to_the_stop(craze_bin: Path, fa
     try:
         waiter = subprocess.Popen(
             [str(craze_bin), "new", "--wait", "--json", "--exit-after-turn", "--session-file", str(file),
-             "--provider", "cursor", "-C", str(_work(tmp_path)), "go"],
+             "--provider", "grok", "-C", str(_work(tmp_path)), "go"],
             stdin=subprocess.DEVNULL, stdout=w, stderr=subprocess.PIPE, env=_env("turnfail"),
         )
         _until("no handle in the session file", lambda: file.exists() and "handle" in json.loads(file.read_text(encoding="utf-8")))
@@ -324,7 +318,7 @@ def rec_entry(rec: dict) -> dict:
 def test_a_failed_turn_stops_too(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> None:
     """Exit 3, the turn's own failure unchanged, and no host left."""
     _config(fake_agent_bin)
-    out = _craze(craze_bin, "new", "--wait", "--json", "--exit-after-turn", "--provider", "cursor", "-C", str(_work(tmp_path)),
+    out = _craze(craze_bin, "new", "--wait", "--json", "--exit-after-turn", "--provider", "grok", "-C", str(_work(tmp_path)),
                  "go", script="turnfail")
     res = _one_object(out)
     assert out.returncode == 3 and res["status"] == "failed" and res["stopping"] is True, out
@@ -337,7 +331,6 @@ def test_needs_input_abandons_the_ask(craze_bin: Path, fake_agent_bin: Path, tmp
     the ask cannot be answered, and the host's record names the cause and the turn.
     On grok's dialect: the ask is an ordinary ACP permission request."""
     _config(fake_agent_bin)
-    _with_grok(fake_agent_bin)
     file = tmp_path / "session.json"
     out = _craze(craze_bin, "new", "--wait", "--json", "--exit-after-turn", "--no-force", "--session-file", str(file),
                  "--provider", "grok", "-C", str(_work(tmp_path)), "go", script="grok-permission")
@@ -376,7 +369,7 @@ def test_the_result_outlives_a_stdout_that_has_gone(craze_bin: Path, fake_agent_
     try:
         out = subprocess.run(
             [str(craze_bin), "new", "--wait", "--json", "--exit-after-turn", "--session-file", str(file),
-             "--provider", "cursor", "-C", str(_work(tmp_path)), "go"],
+             "--provider", "grok", "-C", str(_work(tmp_path)), "go"],
             stdin=subprocess.DEVNULL, stdout=w, stderr=subprocess.PIPE, env=_env("echo"), timeout=6 * WAIT,
         )
     finally:
@@ -481,7 +474,7 @@ def test_an_unattended_host_idles_out_on_its_own_limit(craze_bin: Path, fake_age
     """With no flag: the host new --wait started exits once its waiter has gone, after
     host_idle_exit_unattended and not host_idle_exit (the suite's 30 s)."""
     _unattended_config(fake_agent_bin, "1s")
-    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), "go")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), "go")
     assert out.returncode == 0 and "stopping" not in _one_object(out), out
     (entry,) = _entries(_home())
     _until("the unattended host never idled out", lambda: not pid_alive(entry["pid"]))
@@ -492,7 +485,6 @@ def test_an_open_ask_does_not_pin_an_unattended_host(craze_bin: Path, fake_agent
     """needs_input under --no-force: nobody is attached once the waiter has gone, and
     the ask does not hold the host past its limit. On grok's dialect."""
     _unattended_config(fake_agent_bin, "1s")
-    _with_grok(fake_agent_bin)
     out = _craze(craze_bin, "new", "--wait", "--json", "--no-force", "--provider", "grok", "-C", str(_work(tmp_path)), "go",
                  script="grok-permission")
     assert out.returncode == 4 and _one_object(out)["handle"], out
@@ -509,7 +501,7 @@ def test_stop_json_and_its_exits(craze_bin: Path, fake_agent_bin: Path, tmp_path
     """stopped, then already_ended twice over, plain and --json, exit 0 each; an id
     nobody has, exit 1, kind config."""
     _config(fake_agent_bin)
-    first = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), "go"))
+    first = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), "go"))
     short, session = first["short"], first["session"]
     out = _craze(craze_bin, "stop", short, "--json")
     assert out.returncode == 0 and _one_object(out) == {"session": session, "short": short, "result": "stopped"}, out
@@ -530,7 +522,7 @@ def test_stop_and_cancel_on_a_killed_hosts_session(craze_bin: Path, fake_agent_b
     """A stale registry entry and an index row that says nothing of a death: the id
     reads as ended, exit 0, both ways, with --json; plain cancel keeps its exit 1."""
     _config(fake_agent_bin)
-    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), "go"))
+    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), "go"))
     (entry,) = _entries(_home())
     os.kill(entry["pid"], signal.SIGKILL)
     _until("the killed host is still there", lambda: not pid_alive(entry["pid"]))
@@ -551,7 +543,7 @@ def test_ambiguous_and_an_index_that_cannot_be_read(craze_bin: Path, fake_agent_
     work = str(_work(tmp_path))
     index.write_text(
         "".join(
-            json.dumps({"sessionId": f"s-{i}", "provider": "cursor", "cwd": work, "title": "", "pinned": False,
+            json.dumps({"sessionId": f"s-{i}", "provider": "grok", "cwd": work, "title": "", "pinned": False,
                         "createdAt": "2026-10-01T00:00:00Z", "updatedAt": "2026-10-01T00:00:00Z", "crazeId": sid}) + "\n"
             for i, sid in enumerate(ids)
         ),
@@ -577,7 +569,7 @@ def test_an_unreadable_registry_entry_reads_no_false_success(craze_bin: Path, fa
     internal, plain and --json, the host running on; an id a readable host serves still
     goes through; and with the entry back, stop works."""
     _config(fake_agent_bin)
-    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), "go"))
+    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), "go"))
     (entry,) = _entries(_home())
     (path,) = _entry_files(_home())
     good = path.read_bytes()
@@ -727,7 +719,7 @@ def test_a_first_write_that_fails_leaves_no_host(craze_bin: Path, fake_agent_bin
     blocked.write_text("", encoding="utf-8")
     for bad in (blocked / "under-a-file", tmp_path):
         out = subprocess.run(
-            [str(craze_bin), "new", "--wait", "--json", "--session-file", str(bad), "--provider", "cursor", "-C", str(_work(tmp_path)), "go"],
+            [str(craze_bin), "new", "--wait", "--json", "--session-file", str(bad), "--provider", "grok", "-C", str(_work(tmp_path)), "go"],
             stdin=subprocess.DEVNULL, capture_output=True, timeout=6 * WAIT, env=_env("echo", CRAZE_FAKE_DUMP_PROMPTS=str(prompts)),
         )
         err = _one_object(out)["error"]
@@ -743,9 +735,9 @@ def test_a_start_that_fails_leaves_no_session_file(craze_bin: Path, fake_agent_b
     _config(fake_agent_bin)
     file = tmp_path / "session.json"
     file.write_text("what an earlier run left", encoding="utf-8")
-    out = _craze(craze_bin, "new", "--wait", "--session-file", str(file), "--provider", "cursor", "--bad-flag", "go")
+    out = _craze(craze_bin, "new", "--wait", "--session-file", str(file), "--provider", "grok", "--bad-flag", "go")
     assert out.returncode == 2 and file.exists(), out
-    out = _craze(craze_bin, "new", "--wait", "--json", "--session-file", str(file), "--provider", "cursor", "-C", str(tmp_path / "gone"), "go")
+    out = _craze(craze_bin, "new", "--wait", "--json", "--session-file", str(file), "--provider", "grok", "-C", str(tmp_path / "gone"), "go")
     assert out.returncode == 1 and _one_object(out)["error"]["kind"] == "workspace", out
     assert not file.exists(), "a failed start left a file naming another session"
 
@@ -776,7 +768,7 @@ def test_ps_brief_is_the_same_rows_without_catalogs(craze_bin: Path, fake_agent_
     """Both of ps's paths, the hub's and a host's: no catalogs anywhere, and otherwise
     what plain --json says. --brief needs --json, and does not go with --saved."""
     _config(fake_agent_bin)
-    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "cursor", "-C", str(_work(tmp_path)), "go"))
+    res = _one_object(_craze(craze_bin, "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), "go"))
     for flags in (("--no-hub",), ()):
         whole = _one_object(_craze(craze_bin, "ps", "--json", *flags))
         brief_out = _craze(craze_bin, "ps", "--json", "--brief", *flags)

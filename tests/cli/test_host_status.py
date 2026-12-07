@@ -252,7 +252,7 @@ def test_herdr_echo_turn_sequence(craze_bin: Path, fake_agent_bin: Path, tmp_pat
     with FakeHerdr() as herdr, PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, env_extra=herdr.env()
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         herdr.wait_for(_has_ready_idle, "the ready idle")
         tui.write(b"hello\r")
         tui.wait_contains("echo: hello", timeout=WAIT)
@@ -273,7 +273,7 @@ def test_herdr_echo_turn_sequence(craze_bin: Path, fake_agent_bin: Path, tmp_pat
     assert ready < working < idle < rel, lines
     assert lines == [
         report("idle", ready),
-        metadata(ready, "cursor", "default"),
+        metadata(ready, "grok", "muse-spark-1.3"),
         report("working", working),
         report("idle", idle),
         metadata(rel, None, None),
@@ -335,7 +335,7 @@ def test_herdr_queue_drain_has_no_idle_between_turns(
         step="2s,500ms",
         env_extra=herdr.env(),
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         herdr.wait_for(_has_ready_idle, "the ready idle")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working", timeout=WAIT)
@@ -381,7 +381,7 @@ def _assert_ready_then_released(lines: list[dict[str, Any]]) -> None:
     ], lines
     ready, rel = seq_of(lines[0]), seq_of(lines[3])
     assert rel > ready, lines
-    assert lines[:2] == [report("idle", ready), metadata(ready, "cursor", "default")], lines
+    assert lines[:2] == [report("idle", ready), metadata(ready, "grok", "muse-spark-1.3")], lines
     assert lines[2:] == [metadata(rel, None, None), release(rel)]
 
 
@@ -391,7 +391,7 @@ def test_herdr_sigterm_still_releases(
     """H6: SIGTERM is an exit like any other, and herdr is released."""
     with FakeHerdr() as herdr:
         with PTYCraze(craze_bin, fake_agent_bin, tmp_path, env_extra=herdr.env()) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             # The metadata line too: a SIGTERM between the state line and it
             # would rightly send no nulls, and this case is about the release.
             herdr.wait_for(_has_ready_metadata, "the ready idle and its metadata")
@@ -419,7 +419,7 @@ def test_herdr_sighup_still_releases(
         with PTYCraze(
             craze_bin, fake_agent_bin, tmp_path, env_extra={**herdr.env(), **LINGER}
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             # The metadata line too: a SIGHUP between the state line and it
             # would rightly send no nulls, and this case is about the release.
             herdr.wait_for(_has_ready_metadata, "the ready idle and its metadata")
@@ -456,7 +456,7 @@ def test_herdr_tty_hangup_still_releases(
             env_extra={**herdr.env(), **LINGER},
             setctty=True,
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             herdr.wait_for(_has_ready_metadata, "the ready idle and its metadata")
             code = tui.hangup(timeout=WAIT)
             assert code == 0, tui.screen()[-3000:]
@@ -499,7 +499,7 @@ def test_herdr_off_switches_send_nothing(
         with PTYCraze(
             craze_bin, fake_agent_bin, tmp_path, extra_args=extra_args, env_extra=env
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             tui.write(b"hello\r")
             tui.wait_contains("echo: hello", timeout=WAIT)
             quit_craze(tui, timeout=WAIT)
@@ -519,7 +519,7 @@ def test_herdr_unreachable_socket_warns_once_after_exit(
             "HERDR_PANE_ID": PANE,
         }
         with PTYCraze(craze_bin, fake_agent_bin, tmp_path, env_extra=env) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             tui.write(b"hello\r")
             tui.wait_contains("echo: hello", timeout=WAIT)
             # The failed sends so far are held, not drawn over the frame.
@@ -563,7 +563,7 @@ def test_herdr_child_env_loses_the_hook_gate(
         with PTYCraze(
             craze_bin, fake_agent_bin, tmp_path, script="env", env_extra=herdr.env()
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             herdr.wait_for(_has_ready_idle, "the ready idle")
             assert _child_env_names(tui) == {"HERDR_PANE_ID"}
             quit_craze(tui, timeout=WAIT)
@@ -579,7 +579,7 @@ def test_herdr_child_env_loses_the_hook_gate(
             extra_args=["--no-host-status"],
             env_extra=herdr.env(),
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             assert _child_env_names(tui) == {"HERDR_ENV", "HERDR_PANE_ID"}
             quit_craze(tui, timeout=WAIT)
         _wait_fake_gone(fake_agent_bin)
@@ -663,7 +663,7 @@ def test_roost_echo_turn_sequence(craze_bin: Path, fake_agent_bin: Path, tmp_pat
     with FakeRoost() as roost, PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, env_extra=roost.env()
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         roost.wait_for(_has_claim, "the claim")
         tui.write(b"hello\r")
         tui.wait_contains("echo: hello", timeout=WAIT)
@@ -683,7 +683,7 @@ def test_roost_echo_turn_sequence(craze_bin: Path, fake_agent_bin: Path, tmp_pat
             lifecycle="inactive",
             attention="clear",
             detail="session_start",
-            metadata={"model": "default", "craze.provider": "cursor", "version": version},
+            metadata={"model": "muse-spark-1.3", "craze.provider": "grok", "version": version},
         ),
         roost_line(ids[1], "preserve", lifecycle="working", attention="clear", detail="prompt"),
         roost_line(
@@ -753,7 +753,7 @@ def test_roost_failed_turn(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
     with FakeRoost() as roost, PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, script="turnfail", env_extra=roost.env()
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         roost.wait_for(_has_claim, "the claim")
         tui.write(b"boom\r")
         tui.wait_contains("the turn failed", timeout=WAIT)
@@ -783,7 +783,7 @@ def test_roost_cancelled_turn(craze_bin: Path, fake_agent_bin: Path, tmp_path: P
     with FakeRoost() as roost, PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, script="hang", env_extra=roost.env()
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         roost.wait_for(_has_claim, "the claim")
         tui.write(b"wait for it\r")
         roost.wait_for(lambda ls: "working" in lifecycles(ls), "the working line")
@@ -821,7 +821,7 @@ def test_roost_queue_drain_has_no_finished_between_turns(
         step="2s,500ms",
         env_extra=roost.env(),
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         roost.wait_for(_has_claim, "the claim")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working", timeout=WAIT)
@@ -857,7 +857,7 @@ def test_roost_sigterm_still_releases(
     """SIGTERM is an exit like any other, and the roost tab is released."""
     with FakeRoost() as roost:
         with PTYCraze(craze_bin, fake_agent_bin, tmp_path, env_extra=roost.env()) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             roost.wait_for(_has_claim, "the claim")
             tui.close()
             # close() escalates to SIGKILL after 2 s; a SIGTERM exit is not that.
@@ -885,7 +885,7 @@ def test_child_env_loses_both_hook_gates(
     with FakeHerdr() as herdr, FakeRoost() as roost:
         env = {**herdr.env(), **roost.env()}
         with PTYCraze(craze_bin, fake_agent_bin, tmp_path, script="env", env_extra=env) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             herdr.wait_for(_has_ready_idle, "the ready idle")
             roost.wait_for(_has_claim, "the claim")
             assert _child_env_names(tui) == {"ROOST_TAB_ID", "HERDR_PANE_ID"}
@@ -903,7 +903,7 @@ def test_child_env_loses_both_hook_gates(
             extra_args=["--no-host-status"],
             env_extra=env,
         ) as tui:
-            tui.wait_contains("cursor", timeout=WAIT)
+            tui.wait_contains("grok", timeout=WAIT)
             assert _child_env_names(tui) == {
                 "ROOST_AGENT_HOOK",
                 "ROOST_TAB_ID",

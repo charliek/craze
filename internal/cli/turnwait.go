@@ -846,7 +846,7 @@ func (w *turnWaiter) lost(err error) {
 	lost := "lost the connection to session " + psShort(w.session.id) + ": " + sanitizeLine(err.Error())
 	switch readHost(e) {
 	case hostExited:
-		w.sessionGone("the session ended: its host exited with no ending for the turn"+reloadHint(matchCrazeID(indexCrazeIDs(), w.session.id)), errkind.HostExited)
+		w.sessionGone("the session ended: its host exited with no ending for the turn"+endedHint(w.session.id), errkind.HostExited)
 	case hostRunning:
 		w.fail = &waitFailure{msg: lost + "; the turn runs on in its host", kind: errkind.ConnectionLost, handle: w.handle(), follow: true}
 	default:
@@ -2486,9 +2486,10 @@ func (w *turnWaiter) hostChanged() {
 // --------------------------------------------------------------- helpers
 
 // endedLine is the session's end as a waiting command says it: with the
-// reload hint when the session index has the session's row (§3.1, §3.4).
+// reload hint when the session index has the session's row, of a provider
+// craze can load again (§3.1, §3.4; endedHint).
 func endedLine(id string) string {
-	return "the session ended" + reloadHint(matchCrazeID(indexCrazeIDs(), id))
+	return "the session ended" + endedHint(id)
 }
 
 // foreignEnded is a foreign target's ending: completed, unless its bracket

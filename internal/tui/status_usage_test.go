@@ -66,12 +66,12 @@ func TestStatusRowUsageFormats(t *testing.T) {
 	m := statusFixture(t)
 	m.snap.Usage = &priced
 	for _, want := range []string{
-		"craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high) │ 34% ctx · $0.04 / $1.20 │ 12m",
-		"craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high) │ 34% ctx · $0.04 / $1.20", // elapsed
-		"craze │ cursor │ Cursor Grok 4.6 (high) │ 34% ctx · $0.04 / $1.20",                       // branch
-		"craze │ cursor │ Cursor Grok 4.6 (high)",                                                 // usage
-		"craze │ Cursor Grok 4.6 (high)",                                                          // provider
-		"craze",                                                                                   // model
+		"craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high) │ 34% ctx · $0.04 / $1.20 │ 12m",
+		"craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high) │ 34% ctx · $0.04 / $1.20", // elapsed
+		"craze │ grok │ Grok 4.6 Expert (high) │ 34% ctx · $0.04 / $1.20",                       // branch
+		"craze │ grok │ Grok 4.6 Expert (high)",                                                 // usage
+		"craze │ Grok 4.6 Expert (high)",                                                        // provider
+		"craze",                                                                                 // model
 	} {
 		m.width = lipgloss.Width(want)
 		if got := statusText(m.statusRow1()); got != want {
@@ -81,7 +81,7 @@ func TestStatusRowUsageFormats(t *testing.T) {
 	// No usage is no part, and no separator for one.
 	m.snap.Usage = nil
 	m.width = 120
-	if got, want := statusText(m.statusRow1()), "craze │ feature/status-rows │ cursor │ Cursor Grok 4.6 (high) │ 12m"; got != want {
+	if got, want := statusText(m.statusRow1()), "craze │ feature/status-rows │ grok │ Grok 4.6 Expert (high) │ 12m"; got != want {
 		t.Fatalf("with no usage:\n got %q\nwant %q", got, want)
 	}
 }

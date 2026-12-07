@@ -167,9 +167,9 @@ func (c *Client) asideNotice(w *wire, params json.RawMessage) error {
 // — inline, on the connection's reader, so onDelta must not block — and never
 // once Aside has returned; the reply's text is the whole answer all the same.
 //
-// A session whose info document does not say aside — cursor's, a host from
-// before the method, or no attach reply yet — is answered
-// agent.ErrAsideUnsupported here and nothing is sent; so is a host that
+// A session whose info document does not say aside — claude's, antigravity's
+// or codex's, a host from before the method, or no attach reply yet — is
+// answered agent.ErrAsideUnsupported here and nothing is sent; so is a host that
 // refuses it anyway, code unsupported (aside_unsupported, or unknown_method
 // from an older host the document came from before a reconnect reached it). A
 // ctx already ended sends nothing. It is never resent (see the file's doc): a

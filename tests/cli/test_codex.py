@@ -68,7 +68,7 @@ def test_providers_lists_codex_between_antigravity_and_native(
     assert out.returncode == 0 and out.stderr == b"", out
     rows = json.loads(out.stdout)["providers"]
     ids = [r["id"] for r in rows]
-    assert ids == ["cursor", "grok", "claude", "antigravity", "codex", "native"], rows
+    assert ids == ["grok", "claude", "antigravity", "codex", "native"], rows
     codex = next(r for r in rows if r["id"] == "codex")
     assert codex["state"] == "ready", codex
 

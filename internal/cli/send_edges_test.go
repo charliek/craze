@@ -45,7 +45,7 @@ func TestSendNeverStopsTheHostItsReloadSpawned(t *testing.T) {
 	env, ws, _ := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	id := "0199c0de-9999-7000-8000-000000009009"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: id,
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 	sigs := withWaitSignals(t)
 	spawned := make(chan hostRef, 1)
@@ -90,7 +90,7 @@ func TestSendReloadsWhenTheListedHostGoesBeforeTheDial(t *testing.T) {
 	env, ws, kids := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	id := "0199c0de-aaaa-7000-8000-00000000a00a"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: id,
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 	h, err := fakehost.New(fakehost.Options{HostID: "0000000000a1", CrazeSessionID: id, Workspace: ws})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestASecondSignalTakenByTheWaiterHurriesTheUndo(t *testing.T) {
 	job := newPromptJob(cmd, newWhat, "never sent", true, time.Now(), 0, true, 0, sigs)
 	defer job.close()
 	job.spawned = &ref
-	job.session = resultSession{id: ref.entry.CrazeSessionID, provider: "cursor"}
+	job.session = resultSession{id: ref.entry.CrazeSessionID, provider: "grok"}
 	done := make(chan error, 1)
 	go func() { done <- job.waitFor(conn) }()
 	waitFor(t, "the identity's proof sent", func() bool { return len(tp.lines(protocol.MethodSessionsList)) >= 1 })

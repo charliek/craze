@@ -151,7 +151,7 @@ func TestSwappingTheSessionClosesTheOldEngine(t *testing.T) {
 				Theme:       "tokyo-night",
 				Workspace:   t.TempDir(),
 				Yolo:        true,
-				Provider:    agent.CursorProvider(),
+				Provider:    agent.GrokProvider(),
 				NewSession:  build,
 				LoadSession: func(agent.Provider, sessions.Row) agent.Session { return second },
 			})
@@ -251,7 +251,7 @@ func TestAStaleStartMessageLeavesTheNewEnginesGateShut(t *testing.T) {
 				Theme:      "tokyo-night",
 				Workspace:  t.TempDir(),
 				Yolo:       true,
-				Provider:   agent.CursorProvider(),
+				Provider:   agent.GrokProvider(),
 				NewSession: func(agent.Provider) agent.Session { return second },
 			})
 			old := m.eng
@@ -368,7 +368,8 @@ func TestAStaleEndingSettlesNothing(t *testing.T) {
 		}, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, _, rec, stale := twoTurnsDeep(t)
+			m, sess, rec, stale := twoTurnsDeep(t)
+			m = sendNowOn(t, m, sess.Stub)
 			// A confirm is up, so "the turn ended first" has something to clear
 			// if it wrongly settles.
 			m.input.SetValue("PINEAPPLE")
@@ -594,7 +595,7 @@ func TestASuccessorStartedBehindTheDisplayedTurnIsNotAppliedEarly(t *testing.T) 
 				m.input.SetValue("B")
 				m = pumpKey(t, m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
 				if m.confirm == nil {
-					t.Fatalf("cursor asks first:\n%s", plainView(m))
+					t.Fatalf("send now asks first:\n%s", plainView(m))
 				}
 				return pumpKey(t, m, enter())
 			},
@@ -609,6 +610,7 @@ func TestASuccessorStartedBehindTheDisplayedTurnIsNotAppliedEarly(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, sess, rec, b := finishedInTheEngine(t)
+			m = sendNowOn(t, m, sess.Stub)
 
 			m = tc.start(t, m)
 			// In this Update: B was accepted — the draft has gone — and nothing
@@ -671,7 +673,7 @@ func TestASuccessorStartedBehindTheDisplayedTurnIsNotAppliedEarly(t *testing.T) 
 // happened, and the turn it did not stop is still running. The engine reports it as
 // a delta with no section at all, and the model draws the row it has always drawn.
 func TestAnEnginesFailedCancelIsReportedWithNoArmLeft(t *testing.T) {
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	held := scriptHeld()
 	m = startScripted(t, m, sess, "go", held)
 	m.input.SetValue("PINEAPPLE")
@@ -714,7 +716,7 @@ func TestAnEnginesFailedCancelIsReportedWithNoArmLeft(t *testing.T) {
 // it has been published; drawing it there too would put the two in whichever order
 // bubbletea delivered them, with the row sometimes first and no note at all.
 func TestAFailedClientCancelDrawsItsRowExactlyOnce(t *testing.T) {
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	held := scriptHeld()
 	m = startScripted(t, m, sess, "go", held)
 	// Esc's own cancel, held on arrival and armed to fail.
@@ -813,7 +815,7 @@ func TestEveryFailedCancelDrawsExactlyOneRow(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, sess := scriptedModel(t)
+			m, sess := sendNowScriptedModel(t)
 			held := scriptHeld()
 			m = startScripted(t, m, sess, "go", held)
 			m, release := tc.arrange(t, m, sess)
@@ -850,6 +852,7 @@ func TestEveryFailedCancelDrawsExactlyOneRow(t *testing.T) {
 // composer's business.
 func TestALateSendNowStartedDoesNotTakeANewerDraft(t *testing.T) {
 	m, sess, _, first := finishedInTheEngine(t)
+	m = sendNowOn(t, m, sess.Stub)
 	second := sess.Script(scriptHeld())
 
 	// B is confirmed as a send-now in the window where the engine is already idle,
@@ -1049,7 +1052,7 @@ func TestEchoRuleAnArmedSendDrawsItsRowWhenItFires(t *testing.T) {
 		{name: "the draft changed since", after: "something else", wantDraft: "something else"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, sess := scriptedModel(t)
+			m, sess := sendNowScriptedModel(t)
 			first, sent := scriptHeld(), scriptHeld()
 			m = startScripted(t, m, sess, "go", first)
 			sess.Script(sent)
@@ -1109,7 +1112,7 @@ func TestSendNowDeltasBecomeTheNotesTheyAlwaysWere(t *testing.T) {
 	})
 
 	t.Run("a row that had already gone", func(t *testing.T) {
-		m, sess := scriptedModel(t)
+		m, sess := sendNowScriptedModel(t)
 		first, sent := scriptHeld(), scriptHeld()
 		m = startScripted(t, m, sess, "go", first)
 		sess.Script(sent)
@@ -1157,7 +1160,7 @@ func TestTheCrazeSessionIDTravelsEveryConstructionPath(t *testing.T) {
 		Workspace:      t.TempDir(),
 		Yolo:           true,
 		Loading:        true,
-		Provider:       agent.CursorProvider(),
+		Provider:       agent.GrokProvider(),
 		NewSession:     func(agent.Provider) agent.Session { return NewStub() },
 		LoadSession:    func(agent.Provider, sessions.Row) agent.Session { return NewStub() },
 	})
@@ -1232,7 +1235,7 @@ func TestTheRecordedWebSearchTravelsEveryLoadPath(t *testing.T) {
 				Theme:          "tokyo-night",
 				Workspace:      t.TempDir(),
 				Yolo:           true,
-				Provider:       agent.CursorProvider(),
+				Provider:       agent.GrokProvider(),
 				SessionIndex:   idx,
 				NewSession:     func(agent.Provider) agent.Session { return fresh },
 				LoadSession:    func(agent.Provider, sessions.Row) agent.Session { return loaded },
@@ -1241,7 +1244,7 @@ func TestTheRecordedWebSearchTravelsEveryLoadPath(t *testing.T) {
 				t.Fatalf("--continue's row: crazeId %q webSearch %q, want %q", got.CrazeID, got.WebSearch, rec)
 			}
 
-			row := resumeRow("s-1", "cursor", "yesterday", time.Hour)
+			row := resumeRow("s-1", "claude", "yesterday", time.Hour)
 			row.CrazeID = "018f-the-web-thread"
 			row.WebSearch = rec
 			tm, _ := m.confirmResume(row)
@@ -1250,7 +1253,7 @@ func TestTheRecordedWebSearchTravelsEveryLoadPath(t *testing.T) {
 				t.Fatalf("the resume picker's row: crazeId %q webSearch %q, want %q", got.CrazeID, got.WebSearch, rec)
 			}
 
-			tm, _ = m.confirmProvider(agent.CursorProvider(), true)
+			tm, _ = m.confirmProvider(agent.GrokProvider(), true)
 			m = tm.(Model)
 			t.Cleanup(func() { _ = m.eng.Close() })
 			if got := titled(t, idx, fresh); got.WebSearch != "" {

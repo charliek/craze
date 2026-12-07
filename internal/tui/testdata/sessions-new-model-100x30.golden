@@ -19,12 +19,12 @@ idle 2 ────────────────────────�
 unreachable 1 ──────────────────────────────────────────────────────────────────────────────────────
   ? spike the prox sweep   not answering                 native                      prox        20m
     ↓ more below                                                                                    
-──────────────────────────────────────────────── cursor models for new sessions · last seen 3h ago ─
+────────────────────────────────────────────────── grok models for new sessions · last seen 3h ago ─
 ❯ default        the agent's own choice                                                             
+  Composer 2.5   composer-2.5                                                                       
   Grok 4.6       grok-4.6                                                                           
   Claude Opus 5  claude-opus-5                                                                      
-  Composer 2.5   composer-2.5                                                                       
-─────────────────────────────────────────────────── new session → ~/projects/craze · cursor · Grok ─
+───────────────────────────────────────────────────── new session → ~/projects/craze · grok · Grok ─
 ❯ /model                                                                                            
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ↑↓ choose · type to narrow · tab/enter use it · esc close                                          

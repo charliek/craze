@@ -94,8 +94,8 @@ func TestAStoppingHostIsNotListed(t *testing.T) {
 	g.markStopping(b.HostID, true)
 	at := func(h int) time.Time { return time.Date(2026, 9, 29, h, 0, 0, 0, time.UTC) }
 	idx := &memIndex{rows: []sessions.Row{
-		{SessionID: "p-1", Provider: "cursor", CWD: "/w", Title: "one", CrazeID: sessionID(1), UpdatedAt: at(9)},
-		{SessionID: "p-2", Provider: "cursor", CWD: "/w", Title: "two", CrazeID: sessionID(2), UpdatedAt: at(8)},
+		{SessionID: "p-1", Provider: "grok", CWD: "/w", Title: "one", CrazeID: sessionID(1), UpdatedAt: at(9)},
+		{SessionID: "p-2", Provider: "grok", CWD: "/w", Title: "two", CrazeID: sessionID(2), UpdatedAt: at(8)},
 	}}
 	rg := newStepRig(t, g, idx, nil)
 	rg.waitApplied(1)

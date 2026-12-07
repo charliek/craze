@@ -824,8 +824,8 @@ func wantFoldMatchesSnapshot(t *testing.T, evs []Event, snap Snapshot) {
 //
 // The concrete bug: a session/load whose replay carried a mode and a config
 // update produced deltas for both, and then the load result silently replaced
-// them (another mode, and no options at all, because cursor's load result
-// carries none). The folding client kept the replayed values for ever.
+// them (another mode, and no options at all, because the load result carried
+// none). The folding client kept the replayed values for ever.
 func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 	t.Run("a new session", func(t *testing.T) {
 		s := startScript(t, "echo", false)
@@ -834,37 +834,14 @@ func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 		wantFoldMatchesSnapshot(t, drainBuffered(s), s.Snapshot())
 	})
 	t.Run("a new session with --mode and --model", func(t *testing.T) {
-		s := startScriptOpts(t, "echo", Options{Mode: "plan", Model: "gpt-5"})
+		s := startScriptOpts(t, "echo", Options{Mode: "plan", Model: "gpt-6.2-sol"})
 		awaitCatalog(t, s)
 		_ = s.log.Flush(context.Background(), s.done)
 		evs := drainBuffered(s)
 		wantFoldMatchesSnapshot(t, evs, s.Snapshot())
-		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "gpt-5" {
+		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "gpt-6.2-sol" {
 			t.Fatalf("the fold is on %q/%q, want the overrides", got.Mode, got.Model)
 		}
-	})
-	t.Run("a load the replay contradicts", func(t *testing.T) {
-		s := newLoadSession(t, "load-settings", nil)
-		if err := s.Start(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		_ = s.log.Flush(context.Background(), s.done)
-		evs := drainBuffered(s)
-		// The replay really did say something else, or the case is vacuous.
-		var replayed []string
-		for _, ev := range evs {
-			if ev.Type == EventMeta && ev.State != nil && ev.State.Mode != nil && ev.Replayed && ev.State.Config == nil {
-				replayed = append(replayed, *ev.State.Mode)
-			}
-		}
-		if !slices.Contains(replayed, "plan") {
-			t.Fatalf("the replay carried no mode update to contradict: %v\n%s", replayed, formatEvents(evs))
-		}
-		snap := s.Snapshot()
-		if snap.CurrentMode != "agent" || len(snap.Config) != 0 {
-			t.Fatalf("the load result did not contradict the replay: %q %+v", snap.CurrentMode, snap.Config)
-		}
-		wantFoldMatchesSnapshot(t, evs, snap)
 	})
 	// grok-load-settings: grok's result carries neither modes nor options, so
 	// the mode goes back to grok's fallback (default) and the options the

@@ -48,8 +48,8 @@ type wireFrame struct {
 // one. wrap, when set, sits between the client and its pipe. The session's
 // provider is the dialect's for grok and antigravity. The tests that are not
 // about a dialect run on antigravity's: its prompt goes out by the one
-// synchronous write every dialect but grok's and claude's shares, the path
-// they pinned on cursor's before plan 060 C2.
+// synchronous write every dialect but grok's and claude's shares (plan 060 C2
+// moved them there).
 func newInProcess(t *testing.T, dialect acp.DialectID, wrap func(io.Writer) io.Writer) *inProcess {
 	t.Helper()
 	clientR, serverW := io.Pipe()

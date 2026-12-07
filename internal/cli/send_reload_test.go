@@ -30,7 +30,7 @@ func TestSendReloadsASessionWhoseHostIsClosing(t *testing.T) {
 	env, ws, kids := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	id := "0199c0de-7777-7000-8000-000000007007"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: id,
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 	h, err := fakehost.New(fakehost.Options{HostID: "0000000000c7", CrazeSessionID: id, Workspace: ws, Stop: true})
 	if err != nil {
@@ -95,14 +95,14 @@ func TestSendReloadsASessionWhoseHostIsClosing(t *testing.T) {
 func TestSendResolvesEndedSessionsOverTheIndex(t *testing.T) {
 	serveHome(t)
 	a, b := "0199c0de-aaaa-7000-8000-0000aaaa1111", "0199c0de-bbbb-7000-8000-0000bbbb1111"
-	seedIndexRow(t, sessions.Row{SessionID: "s-a-old", Provider: "cursor", CWD: "/w", CrazeID: a, Title: "older"})
-	seedIndexRow(t, sessions.Row{SessionID: "s-a", Provider: "cursor", CWD: "/w", CrazeID: a, Title: "newer"})
+	seedIndexRow(t, sessions.Row{SessionID: "s-a-old", Provider: "claude", CWD: "/w", CrazeID: a, Title: "older"})
+	seedIndexRow(t, sessions.Row{SessionID: "s-a", Provider: "claude", CWD: "/w", CrazeID: a, Title: "newer"})
 	seedIndexRow(t, sessions.Row{SessionID: "s-b", Provider: "grok", CWD: "/v", CrazeID: b})
 	// A provider craze cannot load again (unresumable): the hidden test one.
 	_, unregister := agent.RegisterHiddenProviderForTest("unresumable-test", "Unresumable")
 	t.Cleanup(unregister)
 	seedIndexRow(t, sessions.Row{SessionID: "s-u", Provider: "unresumable-test", CWD: "/w", CrazeID: "0199c0de-cccc-7000-8000-0000cccc2222"})
-	seedIndexRow(t, sessions.Row{SessionID: "legacy-1", Provider: "cursor", CWD: "/w"})
+	seedIndexRow(t, sessions.Row{SessionID: "legacy-1", Provider: "grok", CWD: "/w"})
 	for _, id := range []string{a, "aaaa1111", "0199c0de-aaaa"} {
 		row, err := sendIndexRow(id, "")
 		if err != nil || row.CrazeID != a || row.SessionID != "s-a" {
@@ -110,7 +110,7 @@ func TestSendResolvesEndedSessionsOverTheIndex(t *testing.T) {
 		}
 	}
 	if _, err := sendIndexRow("1111", ""); err == nil ||
-		err.Error() != "craze send: 2 ended sessions match 1111: aaaa1111 (cursor, /w), bbbb1111 (grok, /v)" {
+		err.Error() != "craze send: 2 ended sessions match 1111: aaaa1111 (claude, /w), bbbb1111 (grok, /v)" {
 		t.Fatalf("two matches: %v", err)
 	}
 	if row, err := sendIndexRow("1111", b); err != nil || row.CrazeID != b {
@@ -131,7 +131,7 @@ func TestSendToASessionThatCannotBeLoaded(t *testing.T) {
 	env, _, _ := unattendedHome(t)
 	gone := filepath.Join(t.TempDir(), "gone")
 	id := "0199c0de-8888-7000-8000-000000008008"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: gone, CrazeID: id})
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: gone, CrazeID: id})
 	stdout, stderr, code := executeErr([]string{"send", "00008008", "--json", "hello"})
 	want := "that session ran in " + gone + ", which is no longer a directory"
 	if code != 1 || stdout != `{"error":{"message":"`+want+`","kind":"config","retryable":false}}`+"\n" || stderr != "craze send: "+want+"\n" {

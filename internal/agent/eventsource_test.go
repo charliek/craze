@@ -164,16 +164,17 @@ func TestNewReturnsAnEventSource(t *testing.T) {
 }
 
 // TestACPSessionSubscriptionIsThePrimary is runSubscribedTurn against the
-// fake agent, through agent.New, on cursor with a tool call and on grok with
-// a sub-agent: the turns whose payloads are pointers (cloned tools and
-// sub-agent records) that Publish now encodes on the emitting goroutine.
+// fake agent, through agent.New, on grok — the default provider — with a tool
+// call and with a sub-agent: the turns whose payloads are pointers (cloned
+// tools and sub-agent records) that Publish now encodes on the emitting
+// goroutine.
 func TestACPSessionSubscriptionIsThePrimary(t *testing.T) {
 	grok := GrokProvider()
 	for _, tc := range []struct {
 		name, script string
 		provider     *Provider
 	}{
-		{"cursor tool", "tool", nil},
+		{"grok tool", "tool", nil},
 		{"grok subagent", "grok-subagent", &grok},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

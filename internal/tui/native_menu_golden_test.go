@@ -30,7 +30,7 @@ func nativeContentWorkspace(t *testing.T, files map[string]string) string {
 // TestFrameGoldenNativeMenu is plan 022 §3.2's menu, through the real program:
 // a native session finds the project's own commands and skills and the user's,
 // and each row is labelled with the pseudo plugin it came from — (project) and
-// (user), where a cursor plugin row is labelled with its plugin id. Native
+// (user), where a plugin's row is labelled with its plugin id. Native
 // advertises no catalog, so there is no provisional window to wait out: the
 // rows are there from the first frame.
 //

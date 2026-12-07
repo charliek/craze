@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -13,8 +12,7 @@ import (
 // It waits for the tool row every queue golden shows before it types:
 // `working` is true the moment the turn is claimed, before the agent has said
 // anything, so a script that typed straight after it raced the agent's first
-// two updates, and a starved run captured a frame without them (the race
-// TestFrameGoldenQueueSendNowConfirm100x30 met first).
+// two updates, and a starved run captured a frame without them.
 const queueTwoKeys = "<wait:idle>go the long way<enter><wait:working><wait:text:Execute sleep && echo step1>" +
 	"Reply with PINEAPPLE<enter>Reply with MANGO<enter>"
 
@@ -35,28 +33,11 @@ func runDrainFrame(t *testing.T, script string, cols, rows int, keys string, p a
 	return runFakeFrameFrozen(t, script, cols, rows, keys, p)
 }
 
-func TestFrameGoldenQueueRows(t *testing.T) {
-	for _, size := range []struct{ cols, rows int }{{80, 24}, {100, 30}} {
-		got := runQueueFrame(t, "long-turn", size.cols, size.rows,
-			queueTwoKeys+"<wait:text:#2 Reply with MANGO>", agent.CursorProvider())
-		name := fmt.Sprintf("queue-rows-%dx%d", size.cols, size.rows)
-		assertGolden(t, name, size.cols, size.rows, got)
-		for _, want := range []string{"#1 Reply with PINEAPPLE", "#2 Reply with MANGO", "⧗ 2 queued", "enter queues"} {
-			if !strings.Contains(got, want) {
-				t.Fatalf("%s missing %q:\n%s", name, want, got)
-			}
-		}
-		if strings.Contains(got, "❯ Reply with PINEAPPLE") {
-			t.Fatalf("a queued message is not in the transcript yet:\n%s", got)
-		}
-	}
-}
-
 func TestFrameGoldenQueueHover100x30(t *testing.T) {
 	// <hover:> is motion with no button, which is what the strip appears on —
 	// <motion:> holds the left button and would be a drag.
 	got := runQueueFrame(t, "long-turn", 100, 30,
-		queueTwoKeys+"<wait:text:#2 Reply with MANGO><hover:10,22>", agent.CursorProvider())
+		queueTwoKeys+"<wait:text:#2 Reply with MANGO><hover:10,22>", agent.GrokProvider())
 	assertGolden(t, "queue-hover-100x30", 100, 30, got)
 	if !strings.Contains(got, "[send now] [edit] [cancel]") {
 		t.Fatalf("hover shows no actions:\n%s", got)
@@ -65,7 +46,7 @@ func TestFrameGoldenQueueHover100x30(t *testing.T) {
 
 func TestFrameGoldenQueueSelected80x24(t *testing.T) {
 	got := runQueueFrame(t, "long-turn", 80, 24,
-		queueTwoKeys+"<wait:text:#2 Reply with MANGO><up>", agent.CursorProvider())
+		queueTwoKeys+"<wait:text:#2 Reply with MANGO><up>", agent.GrokProvider())
 	assertGolden(t, "queue-selected-80x24", 80, 24, got)
 	if !strings.Contains(got, "❯ #2 Reply with MANGO") {
 		t.Fatalf("↑ selects the newest row:\n%s", got)
@@ -77,7 +58,7 @@ func TestFrameGoldenQueueSelected80x24(t *testing.T) {
 
 func TestFrameGoldenQueueEdit100x30(t *testing.T) {
 	got := runQueueFrame(t, "long-turn", 100, 30,
-		queueTwoKeys+"<wait:text:#2 Reply with MANGO><up><enter>", agent.CursorProvider())
+		queueTwoKeys+"<wait:text:#2 Reply with MANGO><up><enter>", agent.GrokProvider())
 	assertGolden(t, "queue-edit-100x30", 100, 30, got)
 	if !strings.Contains(got, "editing #2") {
 		t.Fatalf("the chip names the row being edited:\n%s", got)
@@ -87,24 +68,6 @@ func TestFrameGoldenQueueEdit100x30(t *testing.T) {
 	}
 	if !strings.Contains(got, "#2 Reply with MANGO") {
 		t.Fatalf("the row stays listed while it is edited:\n%s", got)
-	}
-}
-
-func TestFrameGoldenQueueSendNowConfirm100x30(t *testing.T) {
-	// Cursor cannot interject, so ctrl+l on a draft is send now — and every
-	// send now that cancels a running turn asks first.
-	//
-	// The wait for the tool row is what makes the frame the same every time.
-	// `working` is true the moment the turn is claimed, which is before the
-	// agent has said anything, so a script that typed straight after it raced
-	// the agent's first two updates — and the frame this golden pins has them.
-	got := runQueueFrame(t, "long-turn", 100, 30,
-		"<wait:idle>go the long way<enter><wait:working><wait:text:Execute sleep && echo step1>"+
-			"Reply with PINEAPPLE<ctrl-l>",
-		agent.CursorProvider())
-	assertGolden(t, "queue-sendnow-confirm-100x30", 100, 30, got)
-	if !strings.Contains(got, confirmLine) {
-		t.Fatalf("the confirm is missing:\n%s", got)
 	}
 }
 
@@ -124,23 +87,6 @@ func TestFrameGoldenGrokInterject100x30(t *testing.T) {
 	}
 }
 
-func TestFrameGoldenQueueDrain80x24(t *testing.T) {
-	// Both queued messages run, in order, one per settled turn, and the band
-	// is empty afterwards.
-	got := runDrainFrame(t, "long-turn", 80, 24,
-		queueTwoKeys+"<wait:text:#2 Reply with MANGO><wait:text:❯ Reply with MANGO><wait:idle>",
-		agent.CursorProvider())
-	assertGolden(t, "queue-drain-80x24", 80, 24, got)
-	first := strings.Index(got, "❯ Reply with PINEAPPLE")
-	second := strings.Index(got, "❯ Reply with MANGO")
-	if first < 0 || second < 0 || first > second {
-		t.Fatalf("the queue drains in order:\n%s", got)
-	}
-	if strings.Contains(got, "#1 Reply") || strings.Contains(got, "⧗ ") {
-		t.Fatalf("the band is empty once it has drained:\n%s", got)
-	}
-}
-
 func TestFrameGoldenQueueDegrade40x12(t *testing.T) {
 	// Four queued messages need four rows, which is one more than a 12-row
 	// terminal can spare: degradation takes the band to zero.
@@ -151,7 +97,7 @@ func TestFrameGoldenQueueDegrade40x12(t *testing.T) {
 	// goldens above are where the count is read.
 	keys := "<wait:idle>go the long way<enter><wait:working>" +
 		"one<enter>two<enter>three<enter>four<enter><wait:text:⟳ tool>"
-	got := runQueueFrame(t, "long-turn", 40, 12, keys, agent.CursorProvider())
+	got := runQueueFrame(t, "long-turn", 40, 12, keys, agent.GrokProvider())
 	assertGolden(t, "queue-degrade-40x12", 40, 12, got)
 	for _, gone := range []string{"#1 one", "#4 four"} {
 		if strings.Contains(got, gone) {
@@ -169,7 +115,7 @@ func TestFrameGoldenQueueDegrade40x12(t *testing.T) {
 func TestQueueCountSurvivesTheBand(t *testing.T) {
 	keys := "<wait:idle>go the long way<enter><wait:working><wait:text:Execute sleep && echo step1>" +
 		"one<enter>two<enter>three<enter>four<enter><wait:text:⧗ 4 queued>"
-	got := runQueueFrame(t, "long-turn", 80, 12, keys, agent.CursorProvider())
+	got := runQueueFrame(t, "long-turn", 80, 12, keys, agent.GrokProvider())
 	if strings.Contains(got, "#4 four") {
 		t.Fatalf("the band must be degraded away at 80x12:\n%s", got)
 	}
@@ -178,12 +124,11 @@ func TestQueueCountSurvivesTheBand(t *testing.T) {
 	}
 }
 
-// TestGrokQueueRowsAndDrain is the queue goldens' shared half over grok's
-// dialect (grok-long-turn, plan 060 C2), asserted by what the frames show:
+// TestGrokQueueRowsAndDrain is the queue's rows and drain over grok's dialect
+// (grok-long-turn), asserted by what the frames show rather than by golden:
 // two messages typed during a turn are queued rows, not transcript, and once
 // the turn ends they run in order, one per settled turn, leaving the band
-// empty. Send now is cursor's (TestFrameGoldenQueueSendNowConfirm100x30);
-// grok's ctrl+l interjects (TestFrameGoldenGrokInterject100x30).
+// empty. Grok's ctrl+l interjects (TestFrameGoldenGrokInterject100x30).
 func TestGrokQueueRowsAndDrain(t *testing.T) {
 	t.Setenv("XAI_API_KEY", "")
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")

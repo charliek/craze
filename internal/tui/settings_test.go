@@ -216,7 +216,7 @@ func stubDeltas(t *testing.T, s *Stub) []agent.Event {
 	}
 }
 
-// configBackedModel gives the model's session cursor's shape: the model lives
+// configBackedModel gives the model's session an ACP agent's shape: the model lives
 // in a config option, and the Stub's SetModel switches through it, as the live
 // session's one-call path does (plan 025 design 2). The model's own mirror is
 // refreshed, as a frame would refresh it, so the dialog and the command see

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/charliek/craze/internal/acp"
@@ -20,7 +21,7 @@ func TestGrokProviderData(t *testing.T) {
 	if got := p.Bins(); !reflect.DeepEqual(got, []string{"grok"}) {
 		t.Fatalf("bins %q", got)
 	}
-	for _, bad := range []string{"agent", "cursor-agent"} {
+	for _, bad := range []string{"agent", "cursor"} {
 		if slices.Contains(p.Bins(), bad) {
 			t.Fatalf("grok bins must never contain %q", bad)
 		}
@@ -48,52 +49,13 @@ func TestGrokProviderData(t *testing.T) {
 	if !reflect.DeepEqual(scan.RelRoots, wantRoots) {
 		t.Fatalf("rel roots %q", scan.RelRoots)
 	}
-	if scan.NameFromDir {
-		t.Fatal("grok keeps the frontmatter name, not the directory")
-	}
 	if p.ImplementPrompt() != "Implement the plan above." {
 		t.Fatalf("implement prompt %q", p.ImplementPrompt())
 	}
 }
 
-// TestCursorProviderData pins the current behaviour the seam must preserve.
-func TestCursorProviderData(t *testing.T) {
-	p := CursorProvider()
-	if got := p.Bins(); !reflect.DeepEqual(got, []string{"cursor-agent", "agent"}) {
-		t.Fatalf("bins %q", got)
-	}
-	if got := p.Dialect(); got != acp.DialectCursor {
-		t.Fatalf("dialect %q", got)
-	}
-	if got := p.AuthMethodIDs(); !reflect.DeepEqual(got, []string{acp.AuthCursorLogin}) {
-		t.Fatalf("auth ids %q", got)
-	}
-	if p.LoginHint() != "agent login" {
-		t.Fatalf("login hint %q", p.LoginHint())
-	}
-	caps := p.Capabilities()
-	if !caps.FastToggle || !caps.SubagentRows || caps.SubagentTranscript || !caps.ParameterizedPicker {
-		t.Fatalf("capabilities %+v", caps)
-	}
-	if !p.SkillScan().SkipCursorPlugins {
-		t.Fatal("cursor still skips .cursor/plugins this cut")
-	}
-	if !p.SkillScan().NameFromDir {
-		t.Fatal("cursor names a skill by its directory")
-	}
-}
-
 // TestProviderArgsOrder pins argv construction per provider, ExtraArgs first.
 func TestProviderArgsOrder(t *testing.T) {
-	cursor := CursorProvider()
-	if got, want := cursor.Args([]string{"-script=echo"}, true),
-		[]string{"-script=echo", "--force", "--trust", "acp"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("cursor force argv %q", got)
-	}
-	if got, want := cursor.Args([]string{"-script=echo"}, false),
-		[]string{"-script=echo", "--trust", "acp"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("cursor argv %q", got)
-	}
 	grok := GrokProvider()
 	if got, want := grok.Args([]string{"-script=echo"}, true),
 		[]string{"-script=echo", "--no-auto-update", "agent", "--always-approve", "stdio"}; !reflect.DeepEqual(got, want) {
@@ -105,13 +67,16 @@ func TestProviderArgsOrder(t *testing.T) {
 	}
 }
 
-// TestProviderByNameLookup pins empty-means-cursor and the unknown-id error.
+// TestProviderByNameLookup pins empty-means-grok and the unknown-id error
+// (plan 060 A-1, A-3): the empty name is the default provider, grok, and a
+// non-empty name no registry holds — cursor's among them, now it is gone — is
+// an error naming it, never a fallback to the default.
 func TestProviderByNameLookup(t *testing.T) {
-	if p, err := ProviderByName(""); err != nil || p.Name() != "cursor" {
-		t.Fatalf("empty name = %+v, %v", p, err)
+	if p, err := ProviderByName(""); err != nil || p.Name() != "grok" || p.Name() != DefaultProvider().Name() {
+		t.Fatalf("empty name = %+v, %v; want grok, the default", p, err)
 	}
-	if p, err := ProviderByName("cursor"); err != nil || p.Name() != "cursor" {
-		t.Fatalf("cursor = %+v, %v", p, err)
+	if DefaultProvider().Name() != "grok" {
+		t.Fatalf("the default provider is %q, want grok", DefaultProvider().Name())
 	}
 	if p, err := ProviderByName("grok"); err != nil || p.Name() != "grok" {
 		t.Fatalf("grok = %+v, %v", p, err)
@@ -119,14 +84,61 @@ func TestProviderByNameLookup(t *testing.T) {
 	if p, err := ProviderByName("native"); err != nil || p.Name() != "native" {
 		t.Fatalf("native = %+v, %v", p, err)
 	}
-	if _, err := ProviderByName("nosuch"); err == nil {
-		t.Fatal("unknown provider must error")
+	for _, name := range []string{"cursor", "agent", "nosuch", "Grok", "GROK", " grok"} {
+		p, err := ProviderByName(name)
+		if err == nil {
+			t.Fatalf("ProviderByName(%q) = %q, want an error", name, p.Name())
+		}
+		if want := "agent: unknown provider " + strconv.Quote(name); err.Error() != want {
+			t.Fatalf("ProviderByName(%q) error %q, want %q", name, err, want)
+		}
 	}
-	if _, err := ProviderByName("Grok"); err == nil {
-		t.Fatal("provider ids are lowercase-exact")
+}
+
+// TestProvidersOrder pins the one registry's order (plan 060 A-1): grok first,
+// as the default, then claude, antigravity, codex and native — the order the
+// picker, --help and the docs list them in. Cursor is in neither list.
+func TestProvidersOrder(t *testing.T) {
+	want := []string{"grok", "claude", "antigravity", "codex", "native"}
+	var got []string
+	for _, p := range Providers() {
+		got = append(got, p.Name())
 	}
-	if _, err := ProviderByName("GROK"); err == nil {
-		t.Fatal("provider ids are lowercase-exact")
+	if !slices.Equal(got, want) {
+		t.Fatalf("Providers() = %q, want %q", got, want)
+	}
+	if !slices.Equal(ProviderNames(), want) {
+		t.Fatalf("ProviderNames() = %q, want %q", ProviderNames(), want)
+	}
+}
+
+// TestUnknownProviderInfoIsCapabilityLess (plan 060 A-8): a snapshot naming a
+// provider no constructor knows — a session index row written under cursor,
+// read by a craze without it — rebuilds as a bare provider: its name, no
+// capabilities, no dialect, no skill scan, and no fallback to grok's. The zero
+// ProviderInfo is the default's, grok's.
+func TestUnknownProviderInfoIsCapabilityLess(t *testing.T) {
+	for _, name := range []string{"cursor", "nosuch"} {
+		info := ProviderInfo{Name: name}
+		if got := info.provider().Name(); got != name {
+			t.Fatalf("%s rebuilt as %q", name, got)
+		}
+		if info.Capabilities() != (Capabilities{}) {
+			t.Fatalf("%s has capabilities %+v, want none", name, info.Capabilities())
+		}
+		if info.Dialect() != "" {
+			t.Fatalf("%s has dialect %q, want none", name, info.Dialect())
+		}
+		if len(info.SkillScan().RelRoots) != 0 {
+			t.Fatalf("%s has a skill scan %q", name, info.SkillScan().RelRoots)
+		}
+		if info.Label() != name {
+			t.Fatalf("%s is labelled %q", name, info.Label())
+		}
+	}
+	zero := ProviderInfo{}
+	if zero.provider().Name() != "grok" || zero.Capabilities() != GrokProvider().Capabilities() || zero.Dialect() != acp.DialectGrok {
+		t.Fatalf("the zero ProviderInfo is %q %+v %q, want grok's", zero.provider().Name(), zero.Capabilities(), zero.Dialect())
 	}
 }
 
@@ -148,10 +160,6 @@ func TestProviderInfoRoundTrip(t *testing.T) {
 	}
 	if grok.Dialect() != acp.DialectGrok {
 		t.Fatalf("dialect %q", grok.Dialect())
-	}
-	cursor := CursorProvider().Info()
-	if !cursor.Capabilities().SubagentRows || cursor.Dialect() != acp.DialectCursor {
-		t.Fatalf("cursor snapshot %+v %q", cursor.Capabilities(), cursor.Dialect())
 	}
 }
 
@@ -184,12 +192,6 @@ func TestGrokAuthMethodSelection(t *testing.T) {
 		AuthMethods: []acp.AuthMethod{{ID: acp.AuthXAIAPIKey}},
 	}, ""); ok {
 		t.Fatal("advertised api_key without an env key is not usable")
-	}
-	cursor := CursorProvider()
-	if id, meta, ok := newSession(Options{Provider: &cursor}).authMethod(&acp.InitializeResult{
-		AuthMethods: []acp.AuthMethod{{ID: acp.AuthCursorLogin}},
-	}, ""); !ok || id != acp.AuthCursorLogin || meta != nil {
-		t.Fatalf("cursor passes cursor_login with nil meta: %q %v %v", id, meta, ok)
 	}
 }
 
@@ -255,11 +257,11 @@ func TestGrokAuthOrderFollowsAuthJSON(t *testing.T) {
 	if id, _, ok := grok.authFor(unified, func(k string) string { return map[string]string{"GROK_HOME": empty, "XAI_API_KEY": "k"}[k] }, ""); !ok || id != acp.AuthCachedToken {
 		t.Fatalf("unified build: %q %v", id, ok)
 	}
-	// The order is grok's alone: a provider whose methods carry no
-	// cached_token is listed as it always was.
-	cursor := CursorProvider()
-	if got := cursor.authOrder(func(k string) string { return map[string]string{"GROK_HOME": signedIn}[k] }, ""); len(got) != 1 || got[0].id != acp.AuthCursorLogin {
-		t.Fatalf("cursor order %+v", got)
+	// The order is grok's alone: another provider's methods are listed as
+	// they always were (claude declares none).
+	claude := ClaudeProvider()
+	if got := claude.authOrder(func(k string) string { return map[string]string{"GROK_HOME": signedIn}[k] }, ""); len(got) != 0 {
+		t.Fatalf("claude order %+v", got)
 	}
 }
 
@@ -309,7 +311,7 @@ func TestGrokFastOption(t *testing.T) {
 		f(&o)
 		return o
 	}
-	grok, claude, cursor := GrokProvider(), ClaudeProvider(), CursorProvider()
+	grok, claude := GrokProvider(), ClaudeProvider()
 	if !grok.isFastOption(grokFast) {
 		t.Fatal("grok's uncategorised fast is its fast toggle")
 	}
@@ -331,14 +333,14 @@ func TestGrokFastOption(t *testing.T) {
 			t.Errorf("%s: grok read %+v as its fast toggle", name, opt)
 		}
 	}
-	for _, p := range []Provider{claude, cursor, AntigravityProvider(), CodexProvider(), NativeProvider()} {
+	for _, p := range []Provider{claude, AntigravityProvider(), CodexProvider(), NativeProvider()} {
 		if p.isFastOption(grokFast) {
 			t.Errorf("%s read grok's uncategorised fast as a fast toggle", p.Name())
 		}
 	}
 	modelConfig := ConfigOption{ID: "fast", Name: "Fast", Category: "model_config", Type: "select",
 		SelectValues: []SelectValue{{Value: "false"}, {Value: "true"}}}
-	for _, p := range []Provider{grok, claude, cursor} {
+	for _, p := range []Provider{grok, claude} {
 		if !p.isFastOption(modelConfig) {
 			t.Errorf("%s: the model_config fast is still a fast toggle", p.Name())
 		}
@@ -351,8 +353,8 @@ func TestGrokFastOption(t *testing.T) {
 	if got := FastOption(snap); got == nil || got.ID != "fast" {
 		t.Fatalf("FastOption on a grok snapshot: %+v", got)
 	}
-	if got := FastOption(Snapshot{Config: []ConfigOption{grokFast}}); got != nil {
-		t.Fatalf("FastOption on a zero provider: %+v", got)
+	if got := FastOption(Snapshot{Provider: claude.Info(), Config: []ConfigOption{grokFast}}); got != nil {
+		t.Fatalf("FastOption on a claude snapshot: %+v", got)
 	}
 	if off, on, ok := FastOnOff(&grokFast); !ok || off != "false" || on != "true" {
 		t.Fatalf("FastOnOff %q %q %v", off, on, ok)
@@ -393,7 +395,7 @@ func TestGrokFastOptionFromTheWire(t *testing.T) {
 func TestSessionCopiesProviderAtNew(t *testing.T) {
 	p := GrokProvider()
 	s := newSession(Options{Provider: &p})
-	p = CursorProvider()
+	p = ClaudeProvider()
 	if s.provider().Name() != "grok" {
 		t.Fatalf("mutating the caller's provider changed the session: %q", s.provider().Name())
 	}

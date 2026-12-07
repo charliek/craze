@@ -739,7 +739,7 @@ func TestAStaleSettingsReplyIsDroppedAfterARestore(t *testing.T) {
 			return issuedBy(m.Update(enter()))
 		}},
 		{"/model's effort step (refreshSnapMsg)", func(t *testing.T) issuedResult {
-			m, _ := cursorStub(t, "composer-2.5")
+			m, _ := acpCatalogStub(t, "composer-2.5")
 			m.input.SetValue("/model grok-4.6 high")
 			return issuedBy(m.Update(enter()))
 		}},
@@ -917,7 +917,7 @@ func (b *epochMover) Set(ctx context.Context, c engine.Command, s engine.Setting
 func TestAChainStopsAtABackendReplacement(t *testing.T) {
 	for _, moved := range []bool{false, true} {
 		t.Run(fmt.Sprintf("/model's effort step, epoch moved %v", moved), func(t *testing.T) {
-			m, stub := cursorStub(t, "composer-2.5")
+			m, stub := acpCatalogStub(t, "composer-2.5")
 			writes := configWrites(stub)
 			inner := m.eng.(*engineBackend)
 			if moved {
@@ -944,7 +944,7 @@ func TestAChainStopsAtABackendReplacement(t *testing.T) {
 			}
 		})
 		t.Run(fmt.Sprintf("the dialog's chain, epoch moved %v", moved), func(t *testing.T) {
-			m, stub := cursorStub(t, "composer-2.5")
+			m, stub := acpCatalogStub(t, "composer-2.5")
 			writes := configWrites(stub)
 			inner := m.eng.(*engineBackend)
 			var b backend.Backend = inner

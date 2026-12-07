@@ -93,10 +93,10 @@ func (s hostSet) reporters() []host.Reporter {
 // environ less each active host's hook gate.
 //
 // The gate goes because the agent's own installed host hooks would otherwise
-// fire inside craze's child and fight craze for the pane or tab: a herdr cursor
-// or grok hook stamps a session reference on the pane that silently disables
+// fire inside craze's child and fight craze for the pane or tab: a herdr grok
+// hook stamps a session reference on the pane that silently disables
 // every craze report for the rest of the session (plan 015 §2.1), and a roost
-// hook claims the tab as cursor or grok on the agent's session start. The cost
+// hook claims the tab as grok on the agent's session start. The cost
 // is that the child believes it is outside herdr, and roost's hooks are inert
 // inside it; `host_status = false` is how a user gets the child's own hooks
 // back.

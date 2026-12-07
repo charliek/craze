@@ -14,11 +14,12 @@ import (
 // first, which is the confirm a second press would be.
 //
 // The key is the stop only where it can be one: the session says it has the
-// verb (Capabilities.SubagentCancel, native alone) and the child is running.
-// Anywhere else it falls through exactly as it did before the stop existed —
-// on the rows to the composer, which gives the draft its key; in a view to
-// nothing, as the view has always swallowed it — so grok's and cursor's rows,
-// and every finished row, behave as they always have.
+// verb (Capabilities.SubagentCancel: native's and claude's) and the child is
+// running and can be stopped (canStopSubagent). Anywhere else it falls through
+// exactly as it did before the stop existed — on the rows to the composer,
+// which gives the draft its key; in a view to nothing, as the view has always
+// swallowed it — so grok's, codex's and antigravity's rows, and every finished
+// row, behave as they always have.
 //
 // After a stop the keyboard stays where it was: the rows keep it, and a view
 // stays open, its banner turning to cancelled when the child's finished event

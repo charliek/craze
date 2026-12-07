@@ -15,10 +15,10 @@ func planEnding(outcome agent.AskOutcome, accepted bool) agent.Event {
 }
 
 // TestPlanOfferArmsOnAnApprovedPlanWithNoText is plan 023 correction 2: the
-// offer used to need assistant text, which every cursor plan turn has and a
-// native one need not — a turn of write(plan) + exit_plan_mode says nothing in
-// words at all, and the plan it left behind is a file. An accepted plan ask is
-// the other evidence a turn can leave.
+// offer used to need assistant text, which a native plan turn need not have —
+// a turn of write(plan) + exit_plan_mode says nothing in words at all, and the
+// plan it left behind is a file. An accepted plan ask is the other evidence a
+// turn can leave.
 //
 // Nothing here emits an EventText, at any point in the turn, which is the whole
 // of what the case is for. TestFrameGoldenNativePlanOffer draws the same turn

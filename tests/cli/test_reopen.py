@@ -2,8 +2,8 @@
 --load` and `craze ps --saved`, against the built binaries.
 
 Every case seeds its own session index (CRAZE_HOME's sessions.jsonl, under
-conftest.isolate_run_env) with saved sessions whose provider is cursor, the
-fake agent its `[agents].cursor`, its script `load` (every session/load is
+conftest.isolate_run_env) with saved sessions whose provider is grok, the
+fake agent its `[agents].grok`, its script `load` (grok-load: every session/load is
 answered, replaying a short transcript). `craze new --load` starts the hub
 on demand (hub.Ensure), and the hub starts each session's host (craze serve
 --load). Each step has a bound of its own, and conftest's host_cleanup stops
@@ -35,14 +35,14 @@ SHORT = SAVED_ID[-8:]
 
 
 def _seed(work: Path, fake_agent_bin: Path, idle_exit: str = conftest.TEST_HOST_IDLE_EXIT) -> None:
-    """config.toml (the fake agent as cursor, host_idle_exit) and an index
-    holding one saved cursor session in work."""
+    """config.toml (the fake agent as grok, host_idle_exit) and an index
+    holding one saved grok session in work."""
     craze_home = Path(os.environ["CRAZE_HOME"])
     craze_home.mkdir(parents=True, exist_ok=True)
     (craze_home / "config.toml").write_text(
-        f'host_idle_exit = "{idle_exit}"\n\n[agents]\ncursor = "{fake_agent_bin}"\n', encoding="utf-8"
+        f'host_idle_exit = "{idle_exit}"\n\n[agents]\ngrok = "{fake_agent_bin}"\n', encoding="utf-8"
     )
-    row = {"sessionId": "fake-session-1", "provider": "cursor", "cwd": str(work), "title": "a saved session",
+    row = {"sessionId": "fake-session-1", "provider": "grok", "cwd": str(work), "title": "a saved session",
            "pinned": False, "createdAt": "2026-10-12T09:00:00Z", "updatedAt": "2026-10-12T10:00:00Z",
            "crazeId": SAVED_ID}
     (craze_home / "sessions.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
@@ -90,7 +90,7 @@ def test_a_saved_session_reopens_and_is_then_running(craze_bin: Path, fake_agent
     out = _ps(craze_bin, None, "--saved")
     assert out.returncode == 0, out.stderr
     assert [(r["SESSION"], r["PROVIDER"], r["TITLE"]) for r in _saved_rows(out.stdout)] == [
-        (SHORT, "cursor", "a saved session")], out.stdout
+        (SHORT, "grok", "a saved session")], out.stdout
 
     out = _load(craze_bin, SHORT)
     assert (out.returncode, out.stdout, out.stderr) == (0, f"reopened {SHORT} in {work}\n".encode(), b""), out

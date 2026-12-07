@@ -1,8 +1,8 @@
 # craze
 
 craze is a terminal UI and CLI for Linux and macOS that drives a coding agent
-over ACP (the Agent Client Protocol) — **Cursor** (`cursor-agent`), **Grok**
-(`grok`), **Claude Code**, **Antigravity** (`agy`) — over **Codex**'s
+over ACP (the Agent Client Protocol) — **Grok** (`grok`, which also runs
+Cursor's models), **Claude Code**, **Antigravity** (`agy`) — over **Codex**'s
 `codex app-server`, or craze's own **native**
 agent, which runs inside craze against a model provider's API or a ChatGPT plan
 with no other CLI to install. You own the chrome; the provider still runs the
@@ -20,6 +20,10 @@ and want one fast, scriptable front end for several of them.
 
 - **The TUI**: transcript, queued messages, tasks, sub-agent rows, cards, mouse
   and copy. [TUI reference](docs/reference/tui.md)
+- **Grok by default, Cursor's models included**: the unified grok build runs
+  Cursor's models (composer-2.5 and the rest) beside grok's own, with effort
+  and fast mode; the old `cursor` provider is gone.
+  [Upgrading](docs/getting-started/upgrading.md#the-cursor-provider-is-gone)
 - **Antigravity**: Google's `agy` (Gemini 4 Neon and the Antigravity plan's other
   models) as a provider, with effort, plan mode and sub-agent rows.
   [The antigravity provider](docs/reference/configuration.md#the-antigravity-provider)
@@ -104,7 +108,7 @@ sudo apt install craze
 The [Quick Start](docs/getting-started/quick-start.md#install) has the direct
 `.deb`, `go install`, building from source and what `craze version` reports. To
 run craze you also need a way to reach a model: the native provider (an API key
-or a ChatGPT plan), `cursor-agent` or `grok` installed and logged in, Claude
+or a ChatGPT plan), `grok` installed and signed in, Claude
 Code signed in to a Claude plan, `agy` (Google's Antigravity CLI) installed
 and signed in, or `codex` (OpenAI's Codex CLI) installed and signed in
 ([prerequisites](docs/getting-started/quick-start.md#prerequisites)).
@@ -114,7 +118,7 @@ Upgrading? See [Upgrading](docs/getting-started/upgrading.md).
 
 ```shell
 craze                       # pick a provider, then the TUI in the current directory
-craze --provider grok       # skip the picker (cursor, grok, claude, antigravity, codex or native)
+craze --provider grok       # skip the picker (grok, claude, antigravity, codex or native)
 craze auth login fireworks  # connect a native provider; `craze auth login chatgpt` signs in with a ChatGPT plan
 craze --provider native     # start a native session
 craze -c                    # continue the newest session in this workspace

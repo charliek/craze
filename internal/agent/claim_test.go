@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -144,49 +143,6 @@ func TestACancelBeforeTheClaimIsNotForIt(t *testing.T) {
 		}
 		p.expectNothing(t, "a withdrawn prompt, or a cancel for it")
 	})
-}
-
-// TestACancelledClaimSkipsTheCatalogWait is a Cancel landing between the claim
-// and the catalog wait. Cancel looks for a wait to abort and finds none — the
-// prompt has not registered one yet — so it marks the prompt and waits on its
-// wire. A prompt that parked now would hold that Cancel for the whole window,
-// and the TUI's 2s cancel would fail long before it ended; it has to see the
-// mark first and not park at all. The window is set far past promptReturn's
-// deadline, so a prompt that parked fails there rather than passing slowly.
-func TestACancelledClaimSkipsTheCatalogWait(t *testing.T) {
-	shortCatalogWait(t, longCatalogWait)
-	// cursor's: the catalog wait is the ACP plugin pipeline's, which only
-	// cursor feeds (plan 060 A5).
-	p := newInProcess(t, acp.DialectCursor, nil)
-	s := p.s
-	withProbePlugins(t, s)
-	const text = "/probe-echo banana"
-	// The wait itself, on a context already done, says whether this prompt
-	// would park, so the test cannot pass because it would never have waited
-	// anyway. It takes its registration back before returning, so it leaves
-	// nothing behind for the claim below.
-	dead, stop := context.WithCancel(context.Background())
-	stop()
-	if _, waited, _, err := awaitOnce(dead, s, text); err != nil || !waited {
-		t.Fatalf("the prompt would not wait for the catalog: waited=%v err=%v", waited, err)
-	}
-
-	run := s.Begin(text)
-	cancelled := cancelBounded(t, s)
-	waitCancelling(t, s)
-	if err := promptReturn(t, runOn(run), "a cancelled claim parked for the catalog"); !errors.Is(err, ErrPromptCancelled) {
-		t.Fatalf("the claimed prompt returned %v", err)
-	}
-	if err := cancelReturn(t, cancelled, 5*time.Second); err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	s.mu.Lock()
-	registered := s.catalogAbort
-	s.mu.Unlock()
-	if registered != nil {
-		t.Fatal("a cancelled claim left a catalog wait registered")
-	}
-	p.expectNothing(t, "a prompt cancelled before its catalog wait, or a cancel for it")
 }
 
 // TestASecondBeginIsRefusedAndTouchesNothing: a Begin while another prompt

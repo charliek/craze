@@ -119,7 +119,7 @@ func TestFromRosterRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	rr := protocol.RosterRow{HostID: "0123456789ab", SessionID: "s-1", Status: protocol.RosterReachable,
-		Host: protocol.RosterHost{PID: 7, CrazeVersion: "0.9.0", Protocol: 1, Provider: "cursor", Workspace: "/work/b",
+		Host: protocol.RosterHost{PID: 7, CrazeVersion: "0.9.0", Protocol: 1, Provider: "grok", Workspace: "/work/b",
 			StartedAt: startedAt, Ready: true},
 		Row: raw}
 	got, err := roster.FromRosterRow(rr)
@@ -127,7 +127,7 @@ func TestFromRosterRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantHost := roster.Host{ID: "0123456789ab", PID: 7, StartedAt: startedAt, Protocol: 1, CrazeSessionID: "s-1",
-		ProviderSessionID: "p-1", Incarnation: "inc-1", Provider: "cursor", Workspace: "/work/b", Ready: true}
+		ProviderSessionID: "p-1", Incarnation: "inc-1", Provider: "grok", Workspace: "/work/b", Ready: true}
 	if got.Host != wantHost || got.Status != roster.Reachable || got.Version != "0.9.0" || string(got.Raw) != string(raw) {
 		t.Fatalf("FromRosterRow = %+v", got)
 	}

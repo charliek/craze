@@ -330,7 +330,6 @@ func serveSpec(f *tuiFlags, load, hostID, logPath string) hostspawn.Spec {
 		Fast:          f.fastSetting(),
 		WebSearch:     f.webSearchSetting().String(),
 		AgentBin:      f.agentBin,
-		PluginDirs:    f.pluginDirs,
 		NoForce:       !f.force || f.noForce,
 		ReadOnlyTools: f.readOnlyTools, SubscriptionOnly: f.subscriptionOnly,
 		Ask:          f.ask,

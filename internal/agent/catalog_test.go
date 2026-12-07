@@ -2,8 +2,6 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,9 +22,11 @@ func TestGrokEmptyModesInjected(t *testing.T) {
 	if id, ok := ResolveMode("agent", modeIDs(snap.Modes)); !ok || id != "default" {
 		t.Fatalf("agent alias %q %v", id, ok)
 	}
-	cursor := snapshotFromNew(&acp.NewSessionResult{})
-	if len(cursor.Modes) != 0 {
-		t.Fatalf("cursor must not inject modes: %+v", cursor.Modes)
+	// The fallback is grok's alone: another provider's empty mode list stays
+	// empty.
+	claude := snapshotFromNewProvider(&acp.NewSessionResult{}, ClaudeProvider(), nil)
+	if len(claude.Modes) != 0 {
+		t.Fatalf("claude must not inject modes: %+v", claude.Modes)
 	}
 }
 
@@ -184,8 +184,8 @@ func TestParseSelectValuesStringifiesScalars(t *testing.T) {
 	}
 }
 
-// TestFastOptionLiveShape is the fast toggle exactly as cursor advertises it,
-// U+200B padding and all.
+// TestFastOptionLiveShape is a model_config fast toggle exactly as one was
+// captured live, U+200B padding and all.
 func TestFastOptionLiveShape(t *testing.T) {
 	raw := json.RawMessage(`[{"id":"fast","name":"Fast","description":"Significantly faster",
 		"category":"model_config","type":"select","currentValue":"true",
@@ -221,7 +221,7 @@ func TestFastOnOffReadsNamesNotOrder(t *testing.T) {
 	}{
 		{
 			// The live shape, which must keep mapping exactly as it did.
-			"cursor", "true",
+			"live shape", "true",
 			[]SelectValue{{Value: "false", Name: "Off"}, {Value: "true", Name: "Fast"}},
 			"false", "true", true, true,
 		},
@@ -332,7 +332,7 @@ func TestOrderModels(t *testing.T) {
 // the current model, then any remembered ones by rank, then the rest in the
 // agent's own order — no grok bucket, no sort by name. Every other provider,
 // and the zero ProviderInfo, keeps the bucket sort: the same list on claude,
-// antigravity, codex, native, cursor and none is ordered exactly as before.
+// antigravity, codex, native and none is ordered exactly as before.
 func TestOrderModelsKeepsGroksOwnOrder(t *testing.T) {
 	models := []ModelInfo{
 		{ID: "default", Name: "Auto"},
@@ -361,7 +361,7 @@ func TestOrderModelsKeepsGroksOwnOrder(t *testing.T) {
 		t.Fatalf("OrderModels mutated its input: %+v", models)
 	}
 	const sorted = "kimi-k3,grok-4.7,default,claude-opus-5-5,composer-2.5,gpt-6.2-sol,muse-spark-1.3"
-	for _, info := range []ProviderInfo{{}, ClaudeProvider().Info(), AntigravityProvider().Info(), CodexProvider().Info(), CursorProvider().Info(), NativeProvider().Info()} {
+	for _, info := range []ProviderInfo{{}, ClaudeProvider().Info(), AntigravityProvider().Info(), CodexProvider().Info(), NativeProvider().Info()} {
 		other := Snapshot{Provider: info, CurrentModel: "kimi-k3", Models: models}
 		if got := modelIDs(OrderModels(other)); got != sorted {
 			t.Fatalf("provider %q: %s, want today's bucket sort %s", info.Name, got, sorted)
@@ -508,8 +508,8 @@ func TestEffortOptionPreference(t *testing.T) {
 	idEffort := sel("effort", "Effort", "")
 	modelOpt := sel("x", "Effort", "model_option")
 
-	// The exact id first, ahead of every category (plan 025 X1.2: cursor files
-	// `thinking` under thought_level beside its effort, so a category is no
+	// The exact id first, ahead of every category (plan 025 X1.2: an agent can
+	// file `thinking` under thought_level beside its effort, so a category is no
 	// evidence), then model_option, then thought_level.
 	got := EffortOption(Snapshot{Config: []ConfigOption{first, thought, modelOpt, idEffort}})
 	if got == nil || got.ID != "effort" {
@@ -543,68 +543,6 @@ func TestEffortOptionPreference(t *testing.T) {
 	if stubLike == nil || stubLike.Current != "medium" || len(stubLike.SelectValues) != 3 {
 		t.Fatalf("stub/fake shape %+v", stubLike)
 	}
-}
-
-// TestEffortIsNotThinkingOrContext runs the effort and fast heuristics over
-// cursor's own catalogs, captured live 2026-09-21 (Plan 025 X1) as
-// set_config_option(model, X) answered them, the model option trimmed to four
-// models: testdata/cursor-<model>.json. claude-opus-5 carries two selects
-// craze does not offer — `thinking`, which shares effort's category
-// (thought_level), and `context`, which shares fast's (model_config) — and
-// neither may ever be taken for the control it sits beside: only the id and
-// the name tell them apart. glm-5.2's effort is spelled `reasoning`, and it has
-// no fast toggle. The captured currentValues are the account's persisted
-// choices, which is why nothing here reads them.
-func TestEffortIsNotThinkingOrContext(t *testing.T) {
-	for _, tc := range []struct {
-		model  string
-		effort string // the id EffortOption must find, or "" for none
-		fast   string // the id FastOption must find, or "" for none
-	}{
-		{"claude-opus-5", "effort", "fast"},
-		{"glm-5.2", "reasoning", ""},
-	} {
-		t.Run(tc.model, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("testdata", "cursor-"+tc.model+".json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg := parseConfigOptions(raw)
-			if len(cfg) == 0 {
-				t.Fatalf("the capture parsed to nothing: %s", raw)
-			}
-			snap := Snapshot{Provider: CursorProvider().Info(), Config: cfg}
-			if got := optionID(EffortOption(snap)); got != tc.effort {
-				t.Fatalf("EffortOption found %q, want %q", got, tc.effort)
-			}
-			if got := optionID(FastOption(snap)); got != tc.fast {
-				t.Fatalf("FastOption found %q, want %q", got, tc.fast)
-			}
-			// With the real controls taken away, what is left must not stand in
-			// for them: a catalog of thinking and context has no effort select
-			// and no fast toggle, whatever their categories say.
-			var rest []ConfigOption
-			for _, opt := range cfg {
-				if opt.ID != tc.effort && opt.ID != tc.fast {
-					rest = append(rest, opt)
-				}
-			}
-			bare := Snapshot{Provider: CursorProvider().Info(), Config: rest}
-			if got := EffortOption(bare); got != nil {
-				t.Fatalf("without %q, EffortOption took %q", tc.effort, got.ID)
-			}
-			if got := FastOption(bare); got != nil {
-				t.Fatalf("without %q, FastOption took %q", tc.fast, got.ID)
-			}
-		})
-	}
-}
-
-func optionID(opt *ConfigOption) string {
-	if opt == nil {
-		return ""
-	}
-	return opt.ID
 }
 
 // TestMatchModelEffort is plan 025 design 5's rule: the model is matched

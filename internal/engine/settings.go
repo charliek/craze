@@ -30,11 +30,12 @@ type Setting struct {
 	// ForModel binds a SettingConfig to the model it was chosen for: when it
 	// is set, the change is refused with ErrStaleModel if the session is on any
 	// other model when the change's turn comes — checked before the provider is
-	// asked, so nothing is sent (plan 025 design 3). An option's values are per
-	// model on cursor, and an effort picked against one model's catalog is not
-	// a choice anyone made for the next one, even when both call it by the same
-	// id and both accept the value (panel astra 4). Empty binds it to nothing,
-	// which is what it always was; the other two kinds take none.
+	// asked, so nothing is sent (plan 025 design 3). An option's values can be
+	// per model (grok's follow the model selected), and an effort picked
+	// against one model's catalog is not a choice anyone made for the next
+	// one, even when both call it by the same id and both accept the value
+	// (panel astra 4). Empty binds it to nothing, which is what it always
+	// was; the other two kinds take none.
 	//
 	// It is checked twice (runSet). The settings worker checks before it claims
 	// the change, which is what makes it atomic against every other client's

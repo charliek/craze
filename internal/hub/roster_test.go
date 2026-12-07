@@ -39,7 +39,7 @@ func checkRow(t *testing.T, r *protocol.RosterRow, n int, row string, status pro
 		t.Fatalf("host %s is not listed", hostOf(n))
 	case r.SessionID != sessionOf(n) || r.Status != status || r.Approximate != approximate || string(r.Row) != row:
 		t.Fatalf("host %s's row: %+v (row %s), want %s, approximate %v, row %s", hostOf(n), *r, r.Row, status, approximate, row)
-	case r.Host != (protocol.RosterHost{PID: 1000 + n, CrazeVersion: "0.0.0-mem", Protocol: 1, Provider: "cursor",
+	case r.Host != (protocol.RosterHost{PID: 1000 + n, CrazeVersion: "0.0.0-mem", Protocol: 1, Provider: "grok",
 		Workspace: "/work/" + hostOf(n), StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), Ready: true}):
 		t.Fatalf("host %s's host: %+v", hostOf(n), r.Host)
 	}
@@ -405,7 +405,7 @@ func TestAModelChangeIsUpserted(t *testing.T) {
 // schema and within its bound.
 func TestTheSizeContract(t *testing.T) {
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	base := roster.Row{Host: roster.Host{ID: hostOf(1), PID: 9, Protocol: 1, CrazeSessionID: sessionOf(1), Provider: "cursor",
+	base := roster.Row{Host: roster.Host{ID: hostOf(1), PID: 9, Protocol: 1, CrazeSessionID: sessionOf(1), Provider: "grok",
 		Workspace: "/w", Ready: true, StartedAt: now}, Status: roster.Reachable, Version: "1.2.3", ReadAt: now,
 		Raw: json.RawMessage(`{"sessionId":"session-1"}`)}
 	at := func(in roster.Row) protocol.RosterRow {

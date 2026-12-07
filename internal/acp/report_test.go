@@ -10,11 +10,12 @@ import (
 // The three request shapes these tests register, one per blocking kind.
 const (
 	reportPermParams = `{"sessionId":"s1","toolCall":{"toolCallId":"t1","title":"run it"},"options":[{"optionId":"yes","name":"Yes","kind":"allow_once"}]}`
-	reportAskParams  = `{"toolCallId":"t2","questions":[{"id":"q1","prompt":"?","options":[{"id":"opt-a","label":"A"}]}]}`
-	reportPlanParams = `{"name":"P","plan":"do it"}`
 )
 
 const cancelledReply = `{"outcome":{"outcome":"cancelled"}}`
+
+// grokCancelledReply is the cancelled answer to grok's own ask and plan.
+const grokCancelledReply = `{"outcome":"cancelled"}`
 
 // watchEarly installs the early-answer handler and hands back the channel it
 // records on. The channel is buffered so the hook never blocks the goroutine it
@@ -183,14 +184,14 @@ func TestEarlyAnswerByCloseIsReported(t *testing.T) {
 	in := p.client.register(&Message{
 		JSONRPC: jsonrpcVersion,
 		ID:      json.RawMessage(`12`),
-		Method:  MethodCursorCreatePlan,
-		Params:  json.RawMessage(reportPlanParams),
+		Method:  MethodGrokExitPlanMode,
+		Params:  json.RawMessage(grokPlanParams),
 	}, RequestParams{Plan: &req})
 	early := watchEarly(p.client)
 
 	closed := make(chan error, 1)
 	go func() { closed <- p.client.Close() }()
-	if got := string(p.readWithin(t, 3*time.Second, "the close's cancelled reply").Result); got != cancelledReply {
+	if got := string(p.readWithin(t, 3*time.Second, "the close's cancelled reply").Result); got != grokCancelledReply {
 		t.Fatalf("close replied %s", got)
 	}
 	if err := <-closed; err != nil {
@@ -223,8 +224,8 @@ func TestEarlyAnswerByStaleTurnIsReported(t *testing.T) {
 	in := p.client.register(&Message{
 		JSONRPC: jsonrpcVersion,
 		ID:      json.RawMessage(`13`),
-		Method:  MethodCursorAskQuestion,
-		Params:  json.RawMessage(reportAskParams),
+		Method:  MethodGrokAskUserQuestion,
+		Params:  json.RawMessage(grokAskParams),
 	}, RequestParams{Ask: &req})
 	early := watchEarly(p.client)
 	// A turn of the user's own, started while the goroutine was waiting.
@@ -238,7 +239,7 @@ func TestEarlyAnswerByStaleTurnIsReported(t *testing.T) {
 		defer close(done)
 		p.client.runIncoming(in, func(*pendingReq) { close(ran) })
 	}()
-	if got := string(p.readWithin(t, 3*time.Second, "the stale request's reply").Result); got != cancelledReply {
+	if got := string(p.readWithin(t, 3*time.Second, "the stale request's reply").Result); got != grokCancelledReply {
 		t.Fatalf("the stale request was replied %s", got)
 	}
 	<-done
@@ -271,11 +272,11 @@ func TestEarlyAnswerByStaleTurnIsReported(t *testing.T) {
 // returned, because the goroutine can still be between the write and its own
 // return.
 func TestNoEarlyAnswerWhenTheHandlerRan(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
+	p := newRawPipeDialect(t, DialectGrok)
 	early := watchEarly(p.client)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
-	p.send(t, 1, MethodCursorAskQuestion, reportAskParams)
-	if got := string(p.readWithin(t, 3*time.Second, "the handler's reply").Result); got != `{"outcome":{"outcome":"skipped"}}` {
+	p.send(t, 1, MethodGrokAskUserQuestion, grokAskParams)
+	if got := string(p.readWithin(t, 3*time.Second, "the handler's reply").Result); got != `{"outcome":"skip_interview"}` {
 		t.Fatalf("the handler replied %s", got)
 	}
 	requestsDone(t, p)
@@ -295,22 +296,10 @@ func TestDispatchRegistersTheDecodedRequest(t *testing.T) {
 		params  string
 		check   func(*testing.T, RequestParams)
 	}{
-		{"permission", DialectCursor, MethodRequestPermission, reportPermParams, func(t *testing.T, got RequestParams) {
+		{"permission", DialectGrok, MethodRequestPermission, reportPermParams, func(t *testing.T, got RequestParams) {
 			t.Helper()
 			if got.Permission == nil || got.Permission.ToolCall.ToolCallID != "t1" {
 				t.Fatalf("permission params %+v", got)
-			}
-		}},
-		{"cursor ask", DialectCursor, MethodCursorAskQuestion, reportAskParams, func(t *testing.T, got RequestParams) {
-			t.Helper()
-			if got.Ask == nil || got.Ask.ToolCallID != "t2" {
-				t.Fatalf("ask params %+v", got)
-			}
-		}},
-		{"cursor plan", DialectCursor, MethodCursorCreatePlan, reportPlanParams, func(t *testing.T, got RequestParams) {
-			t.Helper()
-			if got.Plan == nil || got.Plan.DisplayName() != "P" {
-				t.Fatalf("plan params %+v", got)
 			}
 		}},
 		{"grok ask", DialectGrok, MethodGrokAskUserQuestion, grokAskParams, func(t *testing.T, got RequestParams) {
@@ -559,68 +548,9 @@ func TestReplyLostToACancelBetweenTheDecisionAndTheReply(t *testing.T) {
 	p.noReply(t)
 }
 
-// The same race against a close, which answers what it is holding on the way
-// down.
-func TestReplyLostToACloseBetweenTheDecisionAndTheReply(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	took := make(chan struct{})
-	release := make(chan struct{})
-	disp := make(chan ReplyDisposition, 4)
-	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision {
-		dec := PlanDecision{Accept: true, Replied: func(d ReplyDisposition) { disp <- d }}
-		close(took)
-		<-release
-		return dec
-	})
-	p.send(t, 1, MethodCursorCreatePlan, reportPlanParams)
-	<-took
-
-	closed := make(chan error, 1)
-	go func() { closed <- p.client.Close() }()
-	if got := string(p.readWithin(t, 3*time.Second, "the close's cancelled reply").Result); got != cancelledReply {
-		t.Fatalf("close replied %s", got)
-	}
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
-	close(release)
-
-	if d := oneDisposition(t, p, disp); d.Delivered || d.Lost != ReplyLostClosed {
-		t.Fatalf("disposition %+v, want lost to %q", d, ReplyLostClosed)
-	}
-}
-
-// A reply that was this request's to write and could not be written. The error
-// is dropped, as it always was; that it happened is not.
-func TestReplyDispositionWriteFailed(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
-	took := make(chan struct{})
-	release := make(chan struct{})
-	disp := make(chan ReplyDisposition, 4)
-	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision {
-		dec := PlanDecision{Accept: true, Replied: func(d ReplyDisposition) { disp <- d }}
-		close(took)
-		<-release
-		return dec
-	})
-	p.send(t, 1, MethodCursorCreatePlan, reportPlanParams)
-	<-took
-	// The agent's end of the client's writer. Closing it fails the next write
-	// outright rather than parking it on a reader that will never read.
-	if err := p.serverR.Close(); err != nil {
-		t.Fatal(err)
-	}
-	close(release)
-
-	if d := oneDisposition(t, p, disp); d.Delivered || d.Lost != ReplyLostWriteFailed {
-		t.Fatalf("disposition %+v, want lost to %q", d, ReplyLostWriteFailed)
-	}
-}
-
 // TestAPermissionReplyLostToACloseIsReported is
 // TestReplyLostToACloseBetweenTheDecisionAndTheReply over a permission request
-// on grok's dialect (plan 060 C2): the disposition is no extension's own, and
-// the cursor/create_plan test goes with cursor.
+// on grok's dialect (plan 060 C2): the disposition is no extension's own.
 func TestAPermissionReplyLostToACloseIsReported(t *testing.T) {
 	p := newRawPipe(t)
 	took := make(chan struct{})
@@ -694,18 +624,18 @@ func TestAPermissionReplyWriteFailureIsReported(t *testing.T) {
 // A decision with no Replied is every decision craze makes today: the reply is
 // written and nothing is called.
 func TestNilRepliedIsSafe(t *testing.T) {
-	p := newRawPipeDialect(t, DialectCursor)
+	p := newRawPipeDialect(t, DialectGrok)
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { return AskDecision{Skip: true} })
 	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { return PlanDecision{Accept: true} })
 	p.client.SetPermissionHandler(func(Arrival, PermissionRequest) PermissionDecision {
 		return PermissionDecision{OptionID: "yes"}
 	})
-	p.send(t, 1, MethodCursorAskQuestion, reportAskParams)
-	if got := string(p.readWithin(t, 3*time.Second, "the ask reply").Result); got != `{"outcome":{"outcome":"skipped"}}` {
+	p.send(t, 1, MethodGrokAskUserQuestion, grokAskParams)
+	if got := string(p.readWithin(t, 3*time.Second, "the ask reply").Result); got != `{"outcome":"skip_interview"}` {
 		t.Fatalf("ask reply %s", got)
 	}
-	p.send(t, 2, MethodCursorCreatePlan, reportPlanParams)
-	if got := string(p.readWithin(t, 3*time.Second, "the plan reply").Result); got != `{"outcome":{"outcome":"accepted"}}` {
+	p.send(t, 2, MethodGrokExitPlanMode, grokPlanParams)
+	if got := string(p.readWithin(t, 3*time.Second, "the plan reply").Result); got != `{"outcome":"approved"}` {
 		t.Fatalf("plan reply %s", got)
 	}
 	p.send(t, 3, MethodRequestPermission, reportPermParams)

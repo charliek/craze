@@ -53,18 +53,18 @@ func psFixture(t *testing.T, home string) protocol.HubSessionsListResult {
 	long := strings.Repeat("a very long title that goes on ", 5)
 	idle := protocol.ActivityIdle
 	return protocol.HubSessionsListResult{Epoch: "0a1b2c3d4e5f", Cursor: 9, Sessions: []protocol.RosterRow{
-		psRosterRow(t, 6, "0192f0aa-6666-7000-8000-00000000f006", protocol.RosterUnreachable, "cursor", "/srv/f",
+		psRosterRow(t, 6, "0192f0aa-6666-7000-8000-00000000f006", protocol.RosterUnreachable, "grok", "/srv/f",
 			&protocol.SessionRow{Activity: idle, Title: "gone quiet", Since: psNow.Add(-90 * time.Minute), Model: "composer"}),
-		psRosterRow(t, 5, "0192f0aa-5555-7000-8000-00000000e005", protocol.RosterReachable, "cursor", home+"/older",
+		psRosterRow(t, 5, "0192f0aa-5555-7000-8000-00000000e005", protocol.RosterReachable, "grok", home+"/older",
 			&protocol.SessionRow{Activity: idle}),
 		psRosterRow(t, 4, "0192f0aa-4444-7000-8000-00000000d004", protocol.RosterReachable, "grok", "/srv/d",
 			&protocol.SessionRow{Activity: idle, Title: "a\x1b[31m red\nline", Since: psNow.Add(-6 * 24 * time.Hour),
 				LastTurn: &protocol.LastTurn{Outcome: protocol.TurnFailed, Err: "boom"}}),
-		psRosterRow(t, 3, "0192f0aa-3333-7000-8000-00000000c003", protocol.RosterConnecting, "cursor", home, nil),
-		psRosterRow(t, 2, "0192f0aa-2222-7000-8000-00000000b002", protocol.RosterReachable, "cursor", "/srv/b",
+		psRosterRow(t, 3, "0192f0aa-3333-7000-8000-00000000c003", protocol.RosterConnecting, "grok", home, nil),
+		psRosterRow(t, 2, "0192f0aa-2222-7000-8000-00000000b002", protocol.RosterReachable, "grok", "/srv/b",
 			&protocol.SessionRow{SessionInfo: protocol.SessionInfo{Provider: protocol.Provider{Name: "grok"}, Workspace: "/srv/b2"},
 				Activity: idle, ForeignTurn: true, Title: long, Since: psNow.Add(-42 * time.Second), Model: "grok-4.7"}),
-		psRosterRow(t, 1, "0192f0aa-1111-7000-8000-00000000a001", protocol.RosterReachable, "cursor", home+"/proj-a",
+		psRosterRow(t, 1, "0192f0aa-1111-7000-8000-00000000a001", protocol.RosterReachable, "grok", home+"/proj-a",
 			&protocol.SessionRow{Activity: protocol.ActivityWorking, PendingAsks: 1, Title: "fix the flaky test",
 				Since: psNow.Add(-2 * time.Minute), Model: "sonnet-4.6"}),
 		psRosterRow(t, 7, "0192f0aa-7777-7000-8000-00000000e007", protocol.RosterReachable, "native", home+"/newer",
@@ -85,13 +85,13 @@ func TestPsTable(t *testing.T) {
 	got := psTable(psRows(psFixture(t, home), home, titles, psNow), 0)
 	want := "" +
 		"SESSION   STATE        PROVIDER  MODEL       DIR       SINCE  TITLE\n" +
-		"0000a001  needs you    cursor    sonnet-4.6  ~/proj-a  2m     fix the flaky test\n" +
+		"0000a001  needs you    grok      sonnet-4.6  ~/proj-a  2m     fix the flaky test\n" +
 		"0000b002  working      grok      grok-4.7    /srv/b2   42s    " + strings.Repeat("a very long title that goes on ", 3) + "a very…\n" +
-		"0000c003  starting     cursor    -           ~         3h     the index's title\n" +
+		"0000c003  starting     grok      -           ~         3h     the index's title\n" +
 		"0000d004  failed       grok      -           /srv/d    6d     a red line\n" +
 		"0000e007  idle         native    glm-5.3     ~/newer   5m     -\n" +
-		"0000e005  idle         cursor    -           ~/older   -      -\n" +
-		"0000f006  unreachable  cursor    composer    /srv/f    1h     gone quiet\n"
+		"0000e005  idle         grok      -           ~/older   -      -\n" +
+		"0000f006  unreachable  grok      composer    /srv/f    1h     gone quiet\n"
 	if got != want {
 		t.Fatalf("craze ps's table:\n%s\nwant:\n%s", got, want)
 	}
@@ -114,7 +114,7 @@ func TestPsFitsTheTerminal(t *testing.T) {
 	res := psFixture(t, home)
 	plain := psRows(res, home, nil, psNow)
 	res.Sessions = append(res.Sessions, psRosterRow(t, 8, "0192f0aa-8888-7000-8000-00000000e008", protocol.RosterReachable,
-		"cursor", "/srv/a/very/long/workspace/path", &protocol.SessionRow{Activity: protocol.ActivityIdle, Title: "deep",
+		"grok", "/srv/a/very/long/workspace/path", &protocol.SessionRow{Activity: protocol.ActivityIdle, Title: "deep",
 			Since: psNow.Add(-time.Minute)}))
 	deep := psRows(res, home, nil, psNow)
 	for _, rows := range [][]psRow{plain, deep, nil} {
@@ -134,14 +134,14 @@ func TestPsFitsTheTerminal(t *testing.T) {
 	}
 	want := "" +
 		"SESSION   STATE        PROVIDER  MODEL       DIR               SINCE  TITLE\n" +
-		"0000a001  needs you    cursor    sonnet-4.6  ~/proj-a          2m     fix the f…\n" +
+		"0000a001  needs you    grok      sonnet-4.6  ~/proj-a          2m     fix the f…\n" +
 		"0000b002  working      grok      grok-4.7    /srv/b2           42s    a very lo…\n" +
-		"0000c003  starting     cursor    -           ~                 3h     -\n" +
+		"0000c003  starting     grok      -           ~                 3h     -\n" +
 		"0000d004  failed       grok      -           /srv/d            6d     a red line\n" +
-		"0000e008  idle         cursor    -           …/workspace/path  1m     deep\n" +
+		"0000e008  idle         grok      -           …/workspace/path  1m     deep\n" +
 		"0000e007  idle         native    glm-5.3     ~/newer           5m     -\n" +
-		"0000e005  idle         cursor    -           ~/older           -      -\n" +
-		"0000f006  unreachable  cursor    composer    /srv/f            1h     gone quiet\n"
+		"0000e005  idle         grok      -           ~/older           -      -\n" +
+		"0000f006  unreachable  grok      composer    /srv/f            1h     gone quiet\n"
 	if got := psTable(deep, 80); got != want {
 		t.Fatalf("at 80 cells:\n%s\nwant:\n%s", got, want)
 	}
@@ -162,9 +162,9 @@ func TestPsCapsTheModel(t *testing.T) {
 	atCap := strings.Repeat("m", psModelCells)
 	idle := protocol.ActivityIdle
 	res := protocol.HubSessionsListResult{Epoch: "0a1b2c3d4e5f", Sessions: []protocol.RosterRow{
-		psRosterRow(t, 1, "0192f0aa-1111-7000-8000-00000000a001", protocol.RosterReachable, "cursor", "/srv/a",
+		psRosterRow(t, 1, "0192f0aa-1111-7000-8000-00000000a001", protocol.RosterReachable, "grok", "/srv/a",
 			&protocol.SessionRow{Activity: idle, Model: atCap}),
-		psRosterRow(t, 2, "0192f0aa-2222-7000-8000-00000000b002", protocol.RosterReachable, "cursor", "/srv/b",
+		psRosterRow(t, 2, "0192f0aa-2222-7000-8000-00000000b002", protocol.RosterReachable, "grok", "/srv/b",
 			&protocol.SessionRow{Activity: idle, Model: "openrouter/anthropic/claude-sonnet-4.6-thinking-high"}),
 		psRosterRow(t, 3, "0192f0aa-3333-7000-8000-00000000c003", protocol.RosterReachable, "grok", "/srv/c",
 			&protocol.SessionRow{Activity: idle, Model: "grok\x1b[31m-4.7\nfast"}),

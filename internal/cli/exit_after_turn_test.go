@@ -784,7 +784,7 @@ func TestAStopRacingTheHostsExit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env, ws, _ := unattendedHome(t)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-			stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "cursor", "-C", ws, "go"})
+			stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "grok", "-C", ws, "go"})
 			if code != 0 {
 				t.Fatalf("craze new --wait: exit %d, %s, %s", code, stdout, stderr)
 			}
@@ -847,7 +847,7 @@ func TestASignalBeforeThePromptTakesTheFileWithIt(t *testing.T) {
 		waitFor(t, "the signal to be relayed", func() bool { return len(r.relayed) == 1 })
 	}
 	t.Cleanup(func() { promptSpawned, newWaitHostKnown = prev, prevKnown })
-	stdout, _, code := goCraze("new", "--wait", "--json", "--session-file", file, "--provider", "cursor", "-C", ws, "never sent").wait(t)
+	stdout, _, code := goCraze("new", "--wait", "--json", "--session-file", file, "--provider", "grok", "-C", ws, "never sent").wait(t)
 	if m := decodeResult(t, stdout); code != 3 || m["status"] != "cancelled" {
 		t.Fatalf("exit %d, %v", code, m)
 	}

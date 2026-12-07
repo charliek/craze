@@ -132,10 +132,9 @@ func (c ClaudeCompat) sources(src contentSources) contentSources {
 		src.Layout.Commands, src.Layout.UserCommands = "", ""
 	}
 	if c.NoPlugins {
-		// The zero scan is "this provider needs no plugin scan" (PluginScan),
-		// which is how every provider that reads no plugin already says so.
-		// It takes the plugins' personas with it: their pass runs inside the
-		// plugin scan (rootEntries).
+		// The zero scan reads no plugin source (PluginScan). It takes the
+		// plugins' personas with it: their pass runs inside the plugin scan
+		// (rootEntries).
 		src.Plugins = PluginScan{}
 	}
 	if c.NoAgents {
@@ -186,7 +185,7 @@ func loadNativeContent(src contentSources, c ClaudeCompat, keys []string, warn f
 	// taken is the one command native advertises, /compact (plan 028 §3.12;
 	// ResolvePluginNames adds craze's builtins itself), and provisional is
 	// false because there is no catalog still to arrive that could rename a
-	// row — and therefore no catalog wait (§3.2).
+	// row (§3.2).
 	content.rows = ResolvePluginNames(content.entries, nativeCommandNames(), false)
 	// The key gate, once, over the resolved list and before either projection
 	// is taken from it.
@@ -317,9 +316,8 @@ func dropKeyBearing(entries []PluginEntry, rows []PluginCommand, keys []string, 
 // between. §3.4 words that rule as "a frontmatter description": the test here
 // is a description at all, because a skill without one is given one from its
 // own first heading (parsePluginSkill) and nothing on a PluginEntry records
-// which of the two it was. Telling them apart would mean a new field written
-// by cursor's shared parsers, whose bytes PR 1 deliberately froze, to drop a
-// row that does say what it is for.
+// which of the two it was. Telling them apart would mean a new PluginEntry
+// field just to drop a row that does say what it is for.
 //
 // Root is filled for a plugin's entries alone: it is what a plugin's own file
 // expands ${CLAUDE_PLUGIN_ROOT} to, and the pseudo ids' roots — this

@@ -48,6 +48,10 @@ func TestMain(m *testing.M) {
 	// session offered the web tools whose test reads the process environment
 	// gets a refused connection instead of reaching Exa.
 	_ = os.Unsetenv(modeltable.ExaKeyEnv)
+	// Every ACP fake script speaks grok (plan 060), whose sign-in an xAI key
+	// in the developer's shell would change.
+	_ = os.Unsetenv("XAI_API_KEY")
+	_ = os.Unsetenv("GROK_CODE_XAI_API_KEY")
 	_ = os.Setenv(websearch.TestEndpointEnv, "http://127.0.0.1:9/mcp")
 	// The claude overage guard's trip record (plan 052 § D3) is the package's
 	// own, in a directory of its own: no test reads or writes the user's.

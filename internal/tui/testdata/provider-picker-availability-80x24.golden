@@ -4,11 +4,11 @@
                                                                                 
              ╭────────────────────────────────────────────────────╮             
              │provider                                            │             
-             │> cursor                       unavailable · default│             
-             │  grok                                              │             
+             │> grok                         unavailable · default│             
+             │  claude                                            │             
              │  native                                 needs setup│             
-             │cursor-agent not found on PATH                      │             
-             │install cursor-agent, or set [agents].cursor in     │             
+             │grok not found on PATH                              │             
+             │install grok, or set [agents].grok in               │             
              │~/.craze/config.toml                                │             
              │↑↓ · tab · enter starts · esc uses default          │             
              ╰────────────────────────────────────────────────────╯             

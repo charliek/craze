@@ -27,11 +27,10 @@ const replayedPrompt = "List the files in the current working directory in one l
 // is left to the caller: half of these tests are about what it refuses.
 func newLoadSession(t *testing.T, script string, mutate func(*Options)) *session {
 	t.Helper()
-	grok := strings.HasPrefix(script, "grok-")
-	if grok {
-		t.Setenv("XAI_API_KEY", "")
-		t.Setenv("GROK_CODE_XAI_API_KEY", "")
-	}
+	// Every ACP fake script is grok's (plan 060): an API key in the
+	// environment would change the sign-in it is offered.
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	opts := Options{
 		Binary:        fakeAgentPath(t),
 		ExtraArgs:     []string{"-script=" + script},
@@ -40,10 +39,8 @@ func newLoadSession(t *testing.T, script string, mutate func(*Options)) *session
 		Stderr:        io.Discard,
 		LoadSessionID: loadSessionID,
 	}
-	if grok {
-		p := GrokProvider()
-		opts.Provider = &p
-	}
+	p := GrokProvider()
+	opts.Provider = &p
 	if mutate != nil {
 		mutate(&opts)
 	}
@@ -117,47 +114,6 @@ func sessionInfoNotification(title string) acp.SessionNotification {
 	}
 }
 
-// TestLoadReplayIsBracketedAndStamped is the whole shape of a cursor replay:
-// the brackets, one user block for the two chunks the agent split the prompt
-// into, and Replayed on everything between them and on neither bracket.
-func TestLoadReplayIsBracketedAndStamped(t *testing.T) {
-	s := newLoadSession(t, "load", nil)
-	if err := s.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	evs := drainBuffered(s)
-	// The meta before the end bracket is the install: the restored snapshot,
-	// said in the stream in the section that installed it, flushed before
-	// EventReplay{end} so it precedes the boundary that means "the restored
-	// snapshot is in place" (r23 finding 2). It is stamped replayed like
-	// everything else inside the bracket, which the loop below checks.
-	want := []string{"replay:start", "user", "thought", "tool", "text", "meta", "replay:end"}
-	if got := eventShape(evs); !equalStrings(got, want) {
-		t.Fatalf("replay shape %v, want %v\n%s", got, want, formatEvents(evs))
-	}
-	var users []Event
-	for _, ev := range evs {
-		if ev.Type == EventUser {
-			users = append(users, ev)
-		}
-		if ev.Type == EventReplay && ev.Replayed {
-			t.Fatalf("a bracket must not be marked replayed: %+v", ev.Replay)
-		}
-		if ev.Type != EventReplay && !ev.Replayed {
-			t.Fatalf("event %s inside the bracket is not marked replayed: %+v", ev.Type, ev)
-		}
-	}
-	if len(users) != 1 {
-		t.Fatalf("two replayed chunks must be one user block, got %d:\n%s", len(users), formatEvents(evs))
-	}
-	if users[0].Text != replayedPrompt {
-		t.Fatalf("coalesced prompt %q, want %q", users[0].Text, replayedPrompt)
-	}
-	if got := s.Snapshot().SessionID; got != loadSessionID {
-		t.Fatalf("snapshot session id %q, want %q", got, loadSessionID)
-	}
-}
-
 // TestGrokLoadReplayIsBracketedAndStamped is the same over grok's replay
 // (grok-load): every notification tagged _meta.isReplay, the tool already
 // completed, a sub-agent's lifecycle and a turn_completed among them. The
@@ -208,7 +164,7 @@ func TestGrokLoadReplayIsBracketedAndStamped(t *testing.T) {
 func TestLoadRequiresTheCapability(t *testing.T) {
 	s := newLoadSession(t, "echo", nil)
 	err := s.Start(t.Context())
-	want := "agent: " + CursorProvider().Name() + " does not support session/load"
+	want := "agent: " + DefaultProvider().Name() + " does not support session/load"
 	if err == nil || err.Error() != want {
 		t.Fatalf("start error %v, want %q", err, want)
 	}

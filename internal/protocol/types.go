@@ -322,7 +322,7 @@ var permissionModes = []PermissionMode{PermissionBypass, PermissionPrompt}
 // PermissionModes is every permission mode, bypass first.
 func PermissionModes() []PermissionMode { return slices.Clone(permissionModes) }
 
-// Provider is the session's provider: its id ("cursor", "grok",
+// Provider is the session's provider: its id ("grok", "claude",
 // "native") and the label a client shows.
 type Provider struct {
 	Name  string `json:"name"`
@@ -418,9 +418,9 @@ type CatalogMode struct {
 // session.aside and session.aside.cancel for the session — side questions
 // (/btw) its agent answers from the session's context: a native session, and
 // a grok one — detached or TUI-hosted. It is omitted when false, as
-// modelsRefresh is: absent is cursor, or an older host, which answers the
-// methods unsupported (aside_unsupported, or unknown_method from a host from
-// before them), and a client then offers no side questions.
+// modelsRefresh is: absent is any other provider's session, or an older host,
+// which answers the methods unsupported (aside_unsupported, or unknown_method
+// from a host from before them), and a client then offers no side questions.
 //
 // SlashCatalog is the session's own too (plan 043 P2, D5): true where the
 // session publishes the slash catalog — the state delta's and the snapshot's
@@ -799,7 +799,7 @@ type ConnectParams struct {
 // CreateParams is session.create's params (plan 032 §3.10, P5): a new
 // session in Cwd, started in a host the hub spawns, given Prompt as its first
 // prompt when there is one. Cwd is an absolute path to an existing directory.
-// Provider is a provider id ("cursor", "grok", "native"), absent for
+// Provider is a provider id ("grok", "claude", "native"), absent for
 // the hub's configured default — none configured is bad_request. Model,
 // Effort and Fast are the session's start settings, each absent for the
 // provider's own default (the host's --model, --effort, --fast/--no-fast);
@@ -935,8 +935,7 @@ const (
 	// craze auth login (or the TUI's /connect) funds.
 	ProviderNeedsSetup ProviderState = "needs_setup"
 	// ProviderUnavailable: it cannot start, and nothing in craze can make it
-	// — its binary is not there, cursor runs outside the macOS login
-	// session, native's model files cannot be read.
+	// — its binary is not there, or native's model files cannot be read.
 	ProviderUnavailable ProviderState = "unavailable"
 )
 

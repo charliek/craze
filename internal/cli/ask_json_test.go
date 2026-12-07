@@ -29,25 +29,6 @@ var askJSONStreams = map[string]struct {
 	flags    []string
 	lines    []string
 }{
-	// A non-interactive question: one Auto opening carrying the answers craze
-	// sent, then the agent's reply to that answer, then the turn's ending.
-	"ask": {
-		script: "ask", text: "q",
-		lines: []string{
-			`{"answers":{"q1":["opt-a"],"q2":["opt-x"]},"auto":true,"id":"ask-1","title":"Question","type":"question"}`,
-			`{"text":"asked:answered:q1=opt-a;q2=opt-x","type":"text"}`,
-			`{"stopReason":"end_turn","type":"done"}`,
-		},
-	},
-	// A non-interactive plan: the same shape, accepted.
-	"plan": {
-		script: "plan", text: "go",
-		lines: []string{
-			`{"accepted":true,"auto":true,"id":"plan-1","name":"Fake Plan","type":"plan"}`,
-			`{"text":"planned:accepted","type":"text"}`,
-			`{"stopReason":"end_turn","type":"done"}`,
-		},
-	},
 	// grok's own ask dialect, which answers by prompt text rather than by
 	// option id.
 	"grok-ask": {
