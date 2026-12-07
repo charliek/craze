@@ -176,3 +176,117 @@ func TestEffortVocabularyNamesNone(t *testing.T) {
 		}
 	}
 }
+
+func TestGrokOptInTargetAndCallerParity(t *testing.T) {
+	cfg := Defaults()
+	// Default roles stay unchanged: grok is strictly opt-in.
+	if !slices.Equal(cfg.Roles["review"].Candidates, []string{"sol", "astra", "opus", "neon"}) {
+		t.Fatalf("review role changed: %v", cfg.Roles["review"].Candidates)
+	}
+	if !slices.Equal(cfg.Roles["adversarial-review"].Candidates, []string{"astra", "fable", "opus"}) {
+		t.Fatalf("adversarial-review role changed: %v", cfg.Roles["adversarial-review"].Candidates)
+	}
+	if !slices.Equal(cfg.Roles["panel"].Seats, []string{"opus", "neon", "sol"}) {
+		t.Fatalf("panel role changed: %v", cfg.Roles["panel"].Seats)
+	}
+
+	probe := func(string, string) Facts { return Facts{} }
+
+	// Built-in --target grok and versioned --target grok@4.6.
+	res, ok, err := cfg.Resolve(Request{Target: "grok"}, probe)
+	if err != nil || !ok || res.Kind != "target" || res.CapSeconds != 1200 || res.Effort != "high" ||
+		len(res.Routes) != 1 || res.Routes[0].Provider != "grok" || res.Routes[0].Model != "grok-4.7" ||
+		res.Routes[0].Version == nil || *res.Routes[0].Version != "4.7" || res.Routes[0].Billing != Subscription {
+		t.Fatalf("--target grok: ok=%v err=%v res=%+v", ok, err, res)
+	}
+	res, ok, err = cfg.Resolve(Request{Target: "grok@4.6"}, probe)
+	if err != nil || !ok || len(res.Routes) != 1 || res.Routes[0].Model != "grok-4.6" ||
+		res.Routes[0].Version == nil || *res.Routes[0].Version != "4.6" {
+		t.Fatalf("--target grok@4.6: ok=%v err=%v res=%+v", ok, err, res)
+	}
+
+	// Custom role + panel with grok: test GROK_AGENT=1 and CRAZE_SESSION_PROVIDER=grok independently.
+	customCfg, err := loadText(t, `
+[roles.review]
+candidates = ["grok", "opus"]
+[roles.panel]
+seats = ["opus", "neon", "sol", "grok"]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		env       map[string]string
+		immediate string
+	}{
+		{"GROK_AGENT=1", map[string]string{"GROK_AGENT": "1"}, "grok"},
+		{"CRAZE_SESSION_PROVIDER=grok", map[string]string{"CRAZE_SESSION_PROVIDER": "grok"}, "grok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller, err := DetectCaller(func(k string) string { return tc.env[k] }, tc.immediate, "")
+			if err != nil || !slices.Equal(caller.Providers, []string{"grok"}) || caller.Immediate != "grok" {
+				t.Fatalf("DetectCaller: %+v %v", caller, err)
+			}
+			// same_maker skips grok in a role.
+			r, ok, err := customCfg.Resolve(Request{Role: "review", Caller: caller}, probe)
+			if err != nil || !ok || len(r.Routes) != 1 || r.Routes[0].Target != "opus" ||
+				!slices.Contains(r.Skipped, Skip{Target: "grok", Reason: SameMaker}) {
+				t.Fatalf("role same_maker: ok=%v err=%v res=%+v", ok, err, r)
+			}
+			// Custom panel marks grok seat as native_subagent for grok caller.
+			r, ok, err = customCfg.Resolve(Request{Role: "panel", Caller: caller}, probe)
+			if err != nil || !ok || len(r.Seats) != 4 || r.Seats[3].Target != "grok" ||
+				r.Seats[3].Mode != "native_subagent" || r.Seats[3].Status != "resolved" ||
+				r.Seats[0].Mode != "craze_review" {
+				t.Fatalf("panel native_subagent: ok=%v err=%v res=%+v", ok, err, r)
+			}
+			// Explicit --target grok from grok caller refuses with self_delegation unless AllowSame.
+			r, ok, err = customCfg.Resolve(Request{Target: "grok", Caller: caller}, probe)
+			if err != nil || ok || len(r.Routes) != 0 || len(r.Skipped) != 1 || r.Skipped[0].Reason != SelfDelegation {
+				t.Fatalf("self_delegation: ok=%v err=%v res=%+v", ok, err, r)
+			}
+			r, ok, err = customCfg.Resolve(Request{Target: "grok", Caller: caller, AllowSame: true}, probe)
+			if err != nil || !ok || len(r.Routes) != 1 || r.Routes[0].Provider != "grok" {
+				t.Fatalf("AllowSame: ok=%v err=%v res=%+v", ok, err, r)
+			}
+		})
+	}
+
+	// Non-grok caller gets craze_review for grok seat in custom panel.
+	r, ok, err := customCfg.Resolve(Request{Role: "panel", Caller: Caller{Providers: []string{"claude"}, Immediate: "claude"}}, probe)
+	if err != nil || !ok || r.Seats[0].Mode != "native_subagent" || r.Seats[3].Mode != "craze_review" {
+		t.Fatalf("claude caller custom panel: ok=%v err=%v res=%+v", ok, err, r)
+	}
+
+	// Load() overlay compatibility with a legacy user [targets.grok] stanza specifying maker = "grok".
+	legacyCfg, err := loadText(t, `
+[targets.grok]
+maker = "grok"
+cap = "15m"
+[[targets.grok.routes]]
+provider = "grok"
+model = "grok-4.6"
+billing = "subscription"
+[roles.review]
+candidates = ["grok", "opus"]
+[roles.panel]
+seats = ["opus", "grok"]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacyCfg.Targets["grok"].Cap != "15m" || legacyCfg.Targets["grok"].Version != "4.7" || legacyCfg.Targets["grok"].Routes[0].Model != "grok-4.6" {
+		t.Fatalf("legacy overlay fields: %+v", legacyCfg.Targets["grok"])
+	}
+	grokCaller := Caller{Providers: []string{"grok"}, Immediate: "grok"}
+	r, ok, err = legacyCfg.Resolve(Request{Role: "review", Caller: grokCaller}, probe)
+	if err != nil || !ok || len(r.Routes) != 1 || r.Routes[0].Target != "opus" ||
+		!slices.Contains(r.Skipped, Skip{Target: "grok", Reason: SameMaker}) {
+		t.Fatalf("legacy maker=grok same_maker: ok=%v err=%v res=%+v", ok, err, r)
+	}
+	r, ok, err = legacyCfg.Resolve(Request{Role: "panel", Caller: grokCaller}, probe)
+	if err != nil || !ok || r.Seats[1].Mode != "native_subagent" {
+		t.Fatalf("legacy maker=grok panel: ok=%v err=%v res=%+v", ok, err, r)
+	}
+}

@@ -26,6 +26,9 @@ import (
 )
 
 var reviewFallbackFloor = 45 * time.Second
+var reviewAttempt = runUnattendedAttempt
+var reviewRouteProbe = offlineRouteProbe
+var reviewNativePoolLookup = loadNativePoolLookup
 
 type reviewFlags struct {
 	routingFlags
@@ -52,6 +55,7 @@ type reviewResultJSON struct {
 	MessageCut      bool                `json:"messageCut,omitempty"`
 	Route           *routing.Choice     `json:"route,omitempty"`
 	Attempts        []reviewAttemptJSON `json:"attempts"`
+	Skipped         []routing.Skip      `json:"skipped,omitempty"`
 	OutPath         string              `json:"outPath,omitempty"`
 	DirtyFiles      []string            `json:"dirtyFiles"`
 	IncompleteCheck bool                `json:"incompleteCheck,omitempty"`
@@ -142,7 +146,7 @@ func (f reviewFlags) routes() (routing.Result, bool, error) {
 		return routing.Result{}, paid, usagef("craze review: use craze resolve --role %s for a panel", req.Role)
 	}
 	// The probe reads the workspace the review's agent is launched in (-C).
-	res, ok, err := cfg.Resolve(req, offlineRouteProbe(f.dir))
+	res, ok, err := cfg.Resolve(req, reviewRouteProbe(f.dir))
 	if err != nil {
 		return res, paid, usageKindf(errkind.Config, "craze review: %s", err)
 	}
@@ -315,20 +319,72 @@ func (f reviewFlags) run(cmd *cobra.Command, words []string, output *reviewOutpu
 			fmt.Fprintln(cmd.ErrOrStderr(), "craze review: outside a Git worktree, skipping integrity check")
 		}
 	}
+	exhaustedPools := map[string]bool{}
+	verifiedCodexBilling := ""
+	nativeLoader := reviewNativePoolLookup
+	var nativeLookupReady bool
+	var nativeLookupFn nativePoolLookup
+	getNativeLookup := func() nativePoolLookup {
+		if nativeLookupReady {
+			return nativeLookupFn
+		}
+		if nativeLoader == nil || reviewContextErr(ctx) != nil {
+			return nil
+		}
+		ch := make(chan nativePoolLookup, 1)
+		go func() { ch <- nativeLoader() }()
+		select {
+		case <-ctx.Done():
+			return nil
+		case fn := <-ch:
+			nativeLookupFn = fn
+			nativeLookupReady = true
+			return fn
+		}
+	}
+	attemptNum := 0
 	for i, route := range routes.Routes {
 		if reviewContextErr(ctx) != nil {
 			return render()
 		}
+		if len(exhaustedPools) > 0 {
+			if candidate, known := pendingRouteForPool(route, verifiedCodexBilling, paid); known {
+				if candidate.Provider != "native" || mayMatchExhaustedNativePool(candidate.Billing, exhaustedPools) {
+					if pool := quotaPool(candidate, getNativeLookup); pool != "" && exhaustedPools[pool] {
+						fmt.Fprintf(cmd.ErrOrStderr(), "craze review: skipped %s %s %s\n", route.Target, route.Provider, routing.QuotaPoolExhausted)
+						res.Skipped = append(res.Skipped, routing.Skip{
+							Target:   route.Target,
+							Provider: route.Provider,
+							Model:    route.Model,
+							Reason:   routing.QuotaPoolExhausted,
+						})
+						continue
+					}
+				}
+			}
+		}
+		if reviewContextErr(ctx) != nil {
+			return render()
+		}
+		if attemptNum > 0 {
+			if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < reviewFallbackFloor {
+				break
+			}
+		}
+		attemptNum++
 		start := time.Now()
-		fmt.Fprintf(cmd.ErrOrStderr(), "craze review: attempt %d %s/%s\n", i+1, route.Provider, sanitizeLine(route.Model))
+		fmt.Fprintf(cmd.ErrOrStderr(), "craze review: attempt %d %s/%s\n", attemptNum, route.Provider, sanitizeLine(route.Model))
 		if route.Provider == "antigravity" {
 			fmt.Fprintln(cmd.ErrOrStderr(), "craze review: Antigravity can edit files and run commands without prompting under --no-force. Git checks cover the review worktree only")
 		}
-		a := runUnattendedAttempt(ctx, dir, prompt, route, paid, f.stall)
+		a := reviewAttempt(ctx, dir, prompt, route, paid, f.stall)
 		t := a.turn
 		if a.billing != "" {
 			route.Billing = a.billing
 			route.Provisional, route.Note = a.billing == "unknown", ""
+			if route.Provider == "codex" {
+				verifiedCodexBilling = a.billing
+			}
 		} else if !paid && route.Provisional && t.Status == statusCompleted {
 			route.Provisional, route.Note = false, ""
 		}
@@ -395,9 +451,10 @@ func (f reviewFlags) run(cmd *cobra.Command, words []string, output *reviewOutpu
 		if i+1 == len(routes.Routes) || !mayRetry(a) {
 			break
 		}
-		deadline, _ := ctx.Deadline()
-		if time.Until(deadline) < reviewFallbackFloor {
-			break
+		if isPoolExhaustedQuota(a, route) {
+			if pool := quotaPool(route, getNativeLookup); pool != "" {
+				exhaustedPools[pool] = true
+			}
 		}
 	}
 	return render()
@@ -416,6 +473,161 @@ func mayRetry(a attemptResult) bool {
 		return !a.startFailure && a.turn.Error.Retryable
 	}
 	return false
+}
+
+// poolExhaustedQuotaCodes are provider error codes that indicate account- or
+// plan-level quota/billing exhaustion rather than per-session budgets
+// (sessionBudgetExceeded) or transient rate limits (rateLimitExceeded).
+var poolExhaustedQuotaCodes = map[string]bool{
+	"usagelimitexceeded":                        true,
+	"insufficient_quota":                        true,
+	"credit_balance_exhausted":                  true,
+	"project_spend_limit_exceeded":              true,
+	"organization_spend_limit_exceeded":         true,
+	"organization_usage_limit_exceeded":         true,
+	"apikeyspendlimitexceeded":                  true,
+	"billing_error":                             true,
+	"subscription_sharing_usage_limit_exceeded": true,
+}
+
+// isPoolExhaustedQuota reports whether a failed attempt proved account- or
+// plan-level quota exhaustion on route's verified billing pool.
+func isPoolExhaustedQuota(a attemptResult, route routing.Choice) bool {
+	if a.cleanupErr != nil || a.turn == nil || a.turn.Status != statusFailed || a.turn.Error == nil || a.turn.MessageCut {
+		return false
+	}
+	if a.turn.Error.Kind != errkind.Quota {
+		return false
+	}
+	// Never poison a pool on an unverified Codex startup quota before runtime
+	// billing is observed (e.g., under --allow-paid-fallback).
+	if route.Provider == "codex" && route.Provisional {
+		return false
+	}
+	d := a.turn.Error.Detail
+	if d == nil {
+		return false
+	}
+	if d.Status == 402 {
+		return true
+	}
+	return poolExhaustedQuotaCodes[strings.ToLower(strings.TrimSpace(d.ProviderCode))]
+}
+
+// pendingRouteForPool resolves a pending route's effective billing class before
+// checking exhaustedPools. For provisional Codex routes, once an earlier Codex
+// attempt in the same run observed runtime billing, reuse that verified billing
+// class; otherwise under --allow-paid-fallback fail open so a saved Codex API
+// key is not skipped due to ChatGPT subscription exhaustion.
+func pendingRouteForPool(route routing.Choice, verifiedCodexBilling string, paid bool) (routing.Choice, bool) {
+	if route.Provider != "codex" || !route.Provisional {
+		return route, true
+	}
+	if verifiedCodexBilling != "" {
+		route.Billing = verifiedCodexBilling
+		route.Provisional = verifiedCodexBilling == "unknown"
+		return route, !route.Provisional
+	}
+	return route, !paid
+}
+
+// mayMatchExhaustedNativePool reports whether any exhausted pool could match a
+// native route with the given billing class, avoiding a model-table load when
+// no match is possible.
+func mayMatchExhaustedNativePool(billing string, exhausted map[string]bool) bool {
+	switch billing {
+	case routing.Subscription:
+		return exhausted["chatgpt_subscription"]
+	case routing.APIKey:
+		return exhausted["native_openai_api_key"] || exhausted["anthropic_api_key"]
+	case routing.Metered:
+		return exhausted["openrouter_metered"]
+	}
+	return false
+}
+
+type nativePoolLookup func(model string) (driver, provider string, customEndpoint bool)
+
+func loadNativePoolLookup() nativePoolLookup {
+	dir := paths.NativeDir()
+	cat, err := modelsCatalog()
+	if err != nil {
+		return nil
+	}
+	t, err := modeltable.LoadReadOnly(dir, cat)
+	if err != nil {
+		return nil
+	}
+	return func(alias string) (driver, provider string, customEndpoint bool) {
+		m, exists := t.Models[alias]
+		pname := m.Provider
+		if !exists {
+			var ok bool
+			pname, _, ok = strings.Cut(alias, "/")
+			if !ok {
+				return "", "", true
+			}
+		}
+		p, ok := t.Providers[pname]
+		if !ok {
+			return "", "", true
+		}
+		shipped, shippedOK := cat.Providers[pname]
+		if !shippedOK {
+			return p.Driver, pname, true
+		}
+		custom := !modeltable.SameEndpoint(p.BaseURL, shipped.BaseURL)
+		return p.Driver, pname, custom
+	}
+}
+
+// quotaPool maps a route to its shared account quota pool, or "" when unpooled
+// (fail-open: custom endpoints, ambiguous credentials, unknown billing).
+func quotaPool(c routing.Choice, lookup func() nativePoolLookup) string {
+	switch c.Provider {
+	case "codex":
+		switch c.Billing {
+		case routing.Subscription:
+			return "chatgpt_subscription"
+		case routing.APIKey:
+			return "codex_api_key"
+		}
+	case "claude":
+		if c.Billing == routing.Subscription {
+			return "anthropic_subscription"
+		}
+	case "antigravity":
+		if c.Billing == routing.Subscription {
+			return "google_subscription"
+		}
+	case "grok":
+		if c.Billing == routing.Subscription {
+			return "grok_subscription"
+		}
+	case "native":
+		if lookup == nil {
+			return ""
+		}
+		fn := lookup()
+		if fn == nil {
+			return ""
+		}
+		driver, provider, customEndpoint := fn(c.Model)
+		if customEndpoint {
+			return ""
+		}
+		switch {
+		case c.Billing == routing.Subscription && driver == modeltable.DriverChatGPT:
+			return "chatgpt_subscription"
+		case c.Billing == routing.APIKey && provider == modeltable.OpenAIProvider && (driver == modeltable.DriverOpenAIResponses || driver == modeltable.DriverOpenAICompat):
+			return "native_openai_api_key"
+		case c.Billing == routing.APIKey && provider == modeltable.AnthropicProvider && driver == modeltable.DriverAnthropic:
+			return "anthropic_api_key"
+		case c.Billing == routing.Metered && driver == modeltable.DriverOpenRouter:
+			return "openrouter_metered"
+		}
+	}
+	return ""
 }
 
 func (f reviewFlags) render(ctx context.Context, cmd *cobra.Command, r reviewResultJSON) error {

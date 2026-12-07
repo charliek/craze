@@ -172,7 +172,7 @@ func ClassifyTurnError(te *TurnError) errkind.Info {
 		info.Status = status
 		info.ProviderCode = kind
 		return info
-	case status == 429 ||
+	case status == 402 || status == 429 ||
 		kind == "usagelimitexceeded" ||
 		kind == "apikeyspendlimitexceeded" ||
 		kind == "ratelimitexceeded" ||

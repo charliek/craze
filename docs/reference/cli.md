@@ -409,7 +409,7 @@ tested version is `codex-cli` 0.172.0.
 | `codex` is not signed in (no ChatGPT login or `codex login --with-api-key`, and `requiresOpenaiAuth: true`) | `auth` | ``codex is not signed in (run `codex login`, or `codex login --with-api-key` for API-key auth)`` |
 | Unsupported `--effort` on unattended `craze new --wait --provider codex` | `config` | `--effort "<value>" is not supported by <model> (supported: …)` |
 | Context window exceeded (`contextWindowExceeded`) | `context_too_large` | Codex's turn error message |
-| Usage/plan limit exceeded (`usageLimitExceeded`) | `quota` | Codex's turn error message |
+| Usage/plan limit exceeded (`usageLimitExceeded`) or HTTP `402` payment required | `quota` | Codex's turn error message |
 
 Under the default `--force`, `agent` mode runs with `approvalPolicy: "never"`;
 under `--no-force`, `agent` mode runs with `approvalPolicy: "on-request"` and
@@ -3396,13 +3396,32 @@ EOF when no prompt file or positional words were supplied.
 
 Craze attempts a fallback after a start refusal or a qualifying provider
 failure if the previous host and its children have stopped, the worktree
-check passed and at least 45 seconds remain. The result records `schema`,
-`status`, `message`, the selected `route` and `attempts`. Each attempt
-records its route, `effectiveModel`, `effectiveEffort` when reported, `durationMs`,
-and a sanitized `error`, `kind` or `reason` on failure. `outPath` and
-`bundleFile` identify retained files. `dirtyFiles` also names changed Git
-metadata. `incompleteCheck` indicates bounded checks on large or numerous
-files. Integrity checks require a Git worktree. Submodule bundles show gitlink
+check passed and at least 45 seconds remain. When a failed attempt proves
+account- or plan-level quota exhaustion on a verified billing pool (for example
+`usageLimitExceeded`, `apiKeySpendLimitExceeded`, `insufficient_quota`,
+`credit_balance_exhausted`, `project_spend_limit_exceeded`,
+`organization_spend_limit_exceeded`, `organization_usage_limit_exceeded`,
+`billing_error`, `subscription_sharing_usage_limit_exceeded`, or
+HTTP `402`), Craze skips remaining routes in the same quota pool for the rest
+of that `craze review` invocation without launching them, prints `craze review:
+skipped <target> <provider> quota_pool_exhausted` on stderr, and records each
+runtime skip in `skipped`. Per-session limits (`sessionBudgetExceeded`),
+transient rate limits (`rateLimitExceeded`), unverified provisional Codex
+startup failures, and `auth` refusals do not poison a pool; separate API-key
+pools (`codex` vs native `openai`) and custom native endpoints never
+cross-suppress. The `chatgpt_subscription` pool covers both `codex`
+subscription routes (`sol` and `astra`) and native `chatgpt/*` routes under the
+assumption that both sign-ins use the same ChatGPT account. Quota-pool state is
+kept strictly in memory for a single invocation (no on-disk cooldown).
+
+The result records `schema`, `status`, `message`, the selected `route`,
+`attempts`, and (when runtime quota-pool skipping fires) `skipped` (omitted
+when empty; offline preflight skips stay on stderr). Each attempt records its
+route, `effectiveModel`, `effectiveEffort` when reported, `durationMs`, and a
+sanitized `error`, `kind` or `reason` on failure. `outPath` and `bundleFile`
+identify retained files. `dirtyFiles` also names changed Git metadata.
+`incompleteCheck` indicates bounded checks on large or numerous files.
+Integrity checks require a Git worktree. Submodule bundles show gitlink
 changes. The integrity check also scans submodule worktree files within the
 same bounds and excludes their private Git metadata. It reports changes and
 leaves them on disk.
@@ -3534,6 +3553,7 @@ billing it declares. Inspect `warnings` for effort changes and `skipped` for eac
 | `no_version_template` | The route cannot honor a version pin. |
 | `same_maker` | The role excludes an active caller's maker. |
 | `self_delegation` | The route uses the immediate caller's provider. |
+| `quota_pool_exhausted` | Runtime `craze review` only (never emitted offline by `craze resolve`): an earlier attempt in the same run proved account-level quota exhaustion on this route's billing pool. |
 
 Exit 0 means a target is eligible, an overview has at least one eligible
 target, or every panel seat resolved. Exit 1 means a selection lacks an

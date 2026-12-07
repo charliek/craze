@@ -231,6 +231,21 @@ func (st *grokState) set(id, value string) (string, bool) {
 	return "Unknown model config option: " + id, false
 }
 
+// newGrokSessionState returns a fresh unified grok state for s.script without
+// mutating the shared 4-model grokUnifiedModels slice.
+func (s *server) newGrokSessionState() *grokState {
+	st := newGrokState()
+	if s.script == "grok-target" {
+		st.models = append(st.models,
+			grokModel{id: "grok-4.7", name: "Grok 4.7", defaultEffort: "high",
+				efforts: []grokEffort{grokLow, grokMedium, grokHigh, grokXHigh}},
+			grokModel{id: "grok-4.6", name: "Grok 4.6", defaultEffort: "high",
+				efforts: []grokEffort{grokLow, grokMedium, grokHigh, grokXHigh}},
+		)
+	}
+	return st
+}
+
 // grokSession is session id's unified state, made afresh when fresh is set
 // or when there is none yet. The caller holds s.mu.
 func (s *server) grokSession(id string, fresh bool) *grokState {
@@ -239,7 +254,7 @@ func (s *server) grokSession(id string, fresh bool) *grokState {
 	}
 	st := s.grok[id]
 	if st == nil || fresh {
-		st = newGrokState()
+		st = s.newGrokSessionState()
 		s.grok[id] = st
 	}
 	return st
@@ -254,7 +269,7 @@ func (s *server) grokModels(id string, fresh bool) map[string]any {
 		return grokLegacyModels()
 	}
 	if id == "" {
-		return newGrokState().modelsBlock()
+		return s.newGrokSessionState().modelsBlock()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

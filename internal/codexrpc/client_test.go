@@ -247,6 +247,12 @@ func TestPolymorphicCodexErrorInfoAndClassification(t *testing.T) {
 			wantKind: errkind.Quota,
 			wantHTTP: 429,
 		},
+		{
+			name:     "externally tagged 402 payment required",
+			raw:      `{"message":"Payment Required","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":402}}}`,
+			wantKind: errkind.Quota,
+			wantHTTP: 402,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

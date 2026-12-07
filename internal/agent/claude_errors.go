@@ -39,7 +39,7 @@ func ClaudeErrorInfo(code int, data json.RawMessage, message string) (errkind.In
 	}
 	switch kind {
 	case "billing_error":
-		return errkind.New(errkind.Quota), true
+		return errkind.Info{Kind: errkind.Quota, ProviderCode: "billing_error"}, true
 	case "rate_limit":
 		if rl != nil && rl.Status == "rejected" {
 			return errkind.New(errkind.Quota), true

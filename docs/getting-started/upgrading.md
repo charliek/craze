@@ -45,6 +45,53 @@ end `it exits when idle`.
 
 ## Since v0.6.1
 
+### Built-in opt-in `grok` routing target
+
+`craze resolve` and `craze review` now ship a built-in `grok` target (`maker =
+"xai"`, `effort = "high"`, `cap = "20m"`, `version = "4.7"`, route `grok` /
+`grok-4.7`, `version_template = "grok-{v}"`, `billing = "subscription"`). It is
+strictly opt-in: the default `review`, `adversarial-review` and `panel` roles
+are unchanged. Use `--target grok` (or `--target grok@4.6`), or opt in via
+`config.toml` (array fields replace the default list):
+
+```toml
+[roles.panel]
+seats = ["opus", "neon", "sol", "grok"]
+```
+
+From a `grok` caller (`GROK_AGENT=1` or `CRAZE_SESSION_PROVIDER=grok`), roles
+skip `grok` with `same_maker` and custom panels resolve a `grok` seat as
+`native_subagent`. When `grok` is the detected immediate caller (for example
+`CRAZE_SESSION_PROVIDER=grok`, or `GROK_AGENT=1` with no other provider marker
+set), `--target grok` refuses with `self_delegation` (exit `2`) unless
+`--allow-same-provider` is passed.
+
+If your `config.toml` already defines a custom `[targets.grok]` stanza, omitted
+fields now inherit the built-in defaults (including `version = "4.7"`, which
+expands any route `version_template` unless `version = ""` or another version is
+set). A legacy custom stanza with `maker = "grok"` continues to match a `grok`
+caller for `same_maker` and panel `native_subagent`; switching it to `maker =
+"xai"` (or removing the custom stanza) aligns with the built-in default.
+
+### Per-run quota-pool skipping in `craze review`
+
+When an attempt during `craze review` fails with verified account- or
+plan-level quota exhaustion (for example Codex `usageLimitExceeded` on a
+confirmed subscription account, or `insufficient_quota` / `billing_error` /
+HTTP `402`), `craze review` now skips remaining sibling routes that share the
+same billing pool for the rest of that run, logging `quota_pool_exhausted` on
+stderr and recording the skipped routes in `--json`'s `skipped` field (omitted
+when empty). For example, `craze review --target sol` fast-fails with exit `3`
+instead of trying `native/chatgpt/gpt-6.2-sol`, and `craze review --role
+review` jumps straight from `sol` to `opus`/`neon` on `attempt 2`. Skipping is
+strictly in-memory per invocation (no cooldown files on disk), never triggers
+on `sessionBudgetExceeded`, transient `rateLimitExceeded`, `auth` refusals, or
+unverified Codex startup errors, keeps `codex` API keys and native `openai`
+API keys in separate pools, and leaves custom native endpoints unpooled (they
+do not participate in pool skipping). Codex turn errors carrying HTTP `402` now
+also classify as `quota` (previously `agent`) across Codex sessions, making
+them eligible for fallback and quota-pool skipping in `craze review`.
+
 ### grok on the unified build
 
 Cursor's installer now switches `cursor-agent`, `agent` and `grok` to one
