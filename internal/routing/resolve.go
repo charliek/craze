@@ -91,9 +91,18 @@ func callerMaker(p string) string {
 		return "openai"
 	case "antigravity":
 		return "google"
+	case "grok":
+		return "xai"
 	default:
 		return p
 	}
+}
+
+// matchesMaker reports whether caller provider p belongs to targetMaker's family.
+// A legacy custom [targets.grok] stanza may still declare maker = "grok" from
+// before the built-in target standardized on "xai".
+func matchesMaker(p, targetMaker string) bool {
+	return callerMaker(p) == targetMaker || (p == "grok" && targetMaker == "grok")
 }
 
 type Request struct {
@@ -193,7 +202,7 @@ func (cfg Config) Resolve(req Request, probe Probe) (Result, bool, error) {
 	ready := 0
 	for _, id := range names {
 		t := cfg.Targets[id]
-		sameMaker := slices.ContainsFunc(req.Caller.Providers, func(p string) bool { return callerMaker(p) == t.Maker })
+		sameMaker := slices.ContainsFunc(req.Caller.Providers, func(p string) bool { return matchesMaker(p, t.Maker) })
 		if res.Kind == "role" && sameMaker {
 			res.Skipped = append(res.Skipped, Skip{Target: id, Reason: SameMaker})
 			continue
@@ -201,7 +210,7 @@ func (cfg Config) Resolve(req Request, probe Probe) (Result, bool, error) {
 		d, _ := time.ParseDuration(t.Cap)
 		seat := Selection{Target: id, CapSeconds: d.Seconds(), Effort: cmp.Or(req.Effort, t.Effort), Status: "unresolvable", Routes: []Choice{}, Skipped: []Skip{}}
 		subagent := res.Kind == "panel" && slices.ContainsFunc(req.Caller.Providers, func(p string) bool {
-			return (p == "claude" || p == "antigravity" || p == "codex") && callerMaker(p) == t.Maker
+			return (p == "claude" || p == "antigravity" || p == "codex" || p == "grok") && matchesMaker(p, t.Maker)
 		})
 		if subagent {
 			seat.Mode, seat.Status = "native_subagent", "resolved"

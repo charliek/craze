@@ -3236,8 +3236,20 @@ on `PATH`: grok for `grok` only ([Agent binaries](#agent-binaries)).
 ## Cross-provider routing
 
 `craze resolve` reads `routing`, `targets` and `roles` from config.toml.
-Built-in targets are sol, astra, neon, opus and fable. Each target has a
-`maker`, an `effort` (one of `none`, `minimal`, `low`, `medium`, `high`,
+Built-in targets are `sol`, `astra`, `neon`, `opus`, `fable` and opt-in `grok`
+(`maker = "xai"`, `effort = "high"`, `cap = "20m"`, `version = "4.7"`, route
+`grok` / `grok-4.7` with `version_template = "grok-{v}"` and `billing =
+"subscription"`). `grok` is strictly opt-in and is not included in the default
+`review`, `adversarial-review` or `panel` roles; invoke it directly with
+`--target grok` (or `--target grok@4.6`) or opt in by overriding a role in
+`config.toml` (writing an array replaces the entire default array):
+
+```toml
+[roles.panel]
+seats = ["opus", "neon", "sol", "grok"]
+```
+
+Each target has a `maker`, an `effort` (one of `none`, `minimal`, `low`, `medium`, `high`,
 `xhigh` and `max`, lowest first; `none` runs a model that lists it without
 reasoning), a positive duration `cap`, an optional numeric `version`, and
 ordered `routes`. An omitted field inherits its default.

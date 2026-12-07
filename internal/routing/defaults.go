@@ -32,6 +32,15 @@ func Defaults() Config {
 			{"claude", name, Subscription, tpl}, {"native", "anthropic/claude-" + name + "-" + strings.ReplaceAll(version, ".", "-"), APIKey, "anthropic/" + tpl},
 		}}
 	}
+	targets["grok"] = Target{
+		Maker:   "xai",
+		Effort:  "high",
+		Cap:     "20m",
+		Version: "4.7",
+		Routes: []Route{
+			{Provider: "grok", Model: "grok-4.7", Billing: Subscription, VersionTemplate: "grok-{v}"},
+		},
+	}
 	return Config{Targets: targets, Roles: map[string]Role{
 		"review":             {Candidates: []string{"sol", "astra", "opus", "neon"}},
 		"adversarial-review": {Candidates: []string{"astra", "fable", "opus"}},

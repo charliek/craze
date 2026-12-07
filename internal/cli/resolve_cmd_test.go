@@ -22,10 +22,10 @@ func TestResolveOffline(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
 	t.Setenv("CRAZE_AGENT_BIN", "/missing/ignore-me")
-	for _, k := range []string{"CODEX_THREAD_ID", "CODEX_API_KEY", "CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT"} {
+	for _, k := range []string{"CODEX_THREAD_ID", "CODEX_API_KEY", "CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "GROK_AGENT"} {
 		t.Setenv(k, "")
 	}
-	for _, name := range []string{"codex", "claude", "claude-agent-acp"} {
+	for _, name := range []string{"codex", "claude", "claude-agent-acp", "grok"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -51,8 +51,14 @@ func TestResolveOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	var res resolveResultJSON
-	if err := json.Unmarshal(buf.Bytes(), &res); err != nil || res.Kind != "overview" || len(res.Targets) != 5 {
+	if err := json.Unmarshal(buf.Bytes(), &res); err != nil || res.Kind != "overview" || len(res.Targets) != 6 {
 		t.Fatalf("%s %v", buf.String(), err)
+	}
+	idx := slices.IndexFunc(res.Targets, func(s routing.Selection) bool { return s.Target == "grok" })
+	if idx < 0 || res.Targets[idx].Status != "resolved" || len(res.Targets[idx].Routes) != 1 ||
+		res.Targets[idx].Routes[0].Provider != "grok" || res.Targets[idx].Routes[0].Model != "grok-4.7" ||
+		res.Targets[idx].Routes[0].Billing != routing.Subscription {
+		t.Fatalf("grok overview entry: %+v", res.Targets)
 	}
 	probe := offlineRouteProbe("")
 	if f := probe("codex", "x"); !f.Provisional || f.Reason != "" {
@@ -104,7 +110,7 @@ func TestResolveReportsSkipsAndRejectsEmptySelectors(t *testing.T) {
 	t.Setenv("CRAZE_HOME", dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
-	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"} {
+	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "GROK_AGENT", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("CODEX_THREAD_ID", "1")
@@ -279,7 +285,7 @@ func TestGrokBillingProbeReadsTheLaunchWorkspace(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
 	t.Setenv("CRAZE_AGENT_BIN", "")
-	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID"} {
+	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "GROK_AGENT", "CODEX_THREAD_ID"} {
 		t.Setenv(k, "")
 	}
 	if err := os.WriteFile(filepath.Join(home, "grok"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
@@ -314,6 +320,56 @@ func TestGrokBillingProbeReadsTheLaunchWorkspace(t *testing.T) {
 			paidBlocked := slices.ContainsFunc(res.Skipped, func(s routing.Skip) bool { return s.Reason == routing.PaidBlocked })
 			if paidBlocked != (tc.want == routing.APIKey) {
 				t.Fatalf("review routing: paid-blocked %v, want %v: %+v", paidBlocked, tc.want == routing.APIKey, res)
+			}
+		})
+	}
+}
+
+func TestResolveGrokTargetAndSelfDelegation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CRAZE_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("CRAZE_AGENT_BIN", "")
+	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "GROK_AGENT", "CODEX_THREAD_ID"} {
+		t.Setenv(k, "")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "grok"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	out, stderr, code := executeErr([]string{"resolve", "--target", "grok", "--json"})
+	var doc routing.Result
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || doc.Kind != "target" || doc.CapSeconds != 1200 ||
+		len(doc.Routes) != 1 || doc.Routes[0].Provider != "grok" || doc.Routes[0].Model != "grok-4.7" ||
+		doc.Routes[0].Version == nil || *doc.Routes[0].Version != "4.7" || doc.Routes[0].Billing != routing.Subscription {
+		t.Fatalf("--target grok: exit %d out=%s stderr=%s", code, out, stderr)
+	}
+
+	out, stderr, code = executeErr([]string{"resolve", "--target", "grok@4.6", "--json"})
+	doc = routing.Result{}
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Routes) != 1 ||
+		doc.Routes[0].Model != "grok-4.6" || doc.Routes[0].Version == nil || *doc.Routes[0].Version != "4.6" {
+		t.Fatalf("--target grok@4.6: exit %d out=%s stderr=%s", code, out, stderr)
+	}
+
+	for _, marker := range []struct{ key, val string }{
+		{"GROK_AGENT", "1"},
+		{"CRAZE_SESSION_PROVIDER", "grok"},
+	} {
+		t.Run(marker.key, func(t *testing.T) {
+			t.Setenv(marker.key, marker.val)
+			out, stderr, code := executeErr([]string{"resolve", "--target", "grok", "--json"})
+			var doc routing.Result
+			if code != 2 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Routes) != 0 ||
+				len(doc.Skipped) != 1 || doc.Skipped[0].Reason != routing.SelfDelegation || doc.Caller.Immediate != "grok" {
+				t.Fatalf("refusal: exit %d out=%s stderr=%s", code, out, stderr)
+			}
+			out, stderr, code = executeErr([]string{"resolve", "--target", "grok", "--allow-same-provider", "--json"})
+			doc = routing.Result{}
+			if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Routes) != 1 ||
+				doc.Routes[0].Provider != "grok" || doc.Routes[0].Model != "grok-4.7" {
+				t.Fatalf("allow-same-provider: exit %d out=%s stderr=%s", code, out, stderr)
 			}
 		})
 	}
