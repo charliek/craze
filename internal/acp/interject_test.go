@@ -335,7 +335,8 @@ func TestMalformedQueueNotificationsAreCounted(t *testing.T) {
 }
 
 // queueFixtures are the sanitized live captures of the queue extension.
-var queueFixtures = []string{"fallback.jsonl", "interject.jsonl", "queue-changed.jsonl"}
+// unified-interject.jsonl is grok 2.0.13 [unified]'s (grok_unified_test.go).
+var queueFixtures = []string{"fallback.jsonl", "interject.jsonl", "queue-changed.jsonl", "unified-interject.jsonl"}
 
 func queueFixtureLines(t *testing.T, name string) []string {
 	t.Helper()

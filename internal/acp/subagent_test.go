@@ -589,7 +589,8 @@ func TestNoChildEventsWithoutAllowlist(t *testing.T) {
 // mechanism in JSONL, so the two cancel orders are told apart by name:
 // cancel-late is cancel2.out (finished 400 ms after prompt_complete) and
 // cancel-early is cancel.out (the child finished completed before it).
-var subagentFixtures = []string{"subagent.jsonl", "two.jsonl", "cancel-late.jsonl", "cancel-early.jsonl"}
+// unified.jsonl is grok 2.0.13 [unified]'s (grok_unified_test.go).
+var subagentFixtures = []string{"subagent.jsonl", "two.jsonl", "cancel-late.jsonl", "cancel-early.jsonl", "unified.jsonl"}
 
 // fixtureParent and fixtureChild are the sanitized session ids the fixtures
 // use in place of the live uuids.
