@@ -465,6 +465,17 @@ func TestGrokAgentMarksTheCaller(t *testing.T) {
 	if _, stderr, code := guardRun(t, "--provider", "native", "-C", ws, "hi"); code != 1 || !noHub.MatchString(stderr) {
 		t.Fatalf("--provider native from grok: exit %d %q, want the hub's failure", code, stderr)
 	}
+	// craze resolve's overview exits 1 when no route is eligible, which
+	// would make its exit status a fact of the developer's PATH (codex,
+	// claude, agy installed or not): a PATH of stub agents only, as
+	// TestResolveOffline's, makes the routes' binaries present everywhere.
+	stubs := t.TempDir()
+	for _, name := range []string{"codex", "claude", "claude-agent-acp", "agy"} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte("#!/bin/sh\nexit 99\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", stubs)
 	for _, tc := range []struct {
 		name, grokAgent, cursorAgent, want string
 	}{
