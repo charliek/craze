@@ -986,4 +986,58 @@ candidates = ["sol", "astra", "opus"]
 			t.Fatalf("verified codex api_key sibling skip: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
 		}
 	})
+
+	t.Run("avoids native pool lookup on last attempt and when no exhausted pool matches native", func(t *testing.T) {
+		// Case 1: single native route fails with quota; no remaining route, so loader is never called.
+		var loads int
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, _ routing.Choice, _ bool, _ time.Duration) attemptResult {
+			return quotaErr("", "subscription_sharing_usage_limit_exceeded")
+		})
+		reviewNativePoolLookup = func() nativePoolLookup {
+			loads++
+			return nil
+		}
+		writeCrazeConfig(t, `
+[targets.only]
+maker = "openai"
+[[targets.only.routes]]
+provider = "native"
+model = "chatgpt/gpt-6.2-sol"
+billing = "subscription"
+`)
+		_, diag, code := executeIn([]string{"review", "--target", "only", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		if code != 3 || loads != 0 {
+			t.Fatalf("last-attempt native quota: code=%d loads=%d diag=%s", code, loads, diag)
+		}
+
+		// Case 2: claude fails with billing_error (anthropic_subscription), next route is native/openai;
+		// no exhausted pool can match a native route, so loader is never called.
+		loads = 0
+		ws = setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			if route.Provider == "claude" {
+				return quotaErr("", "billing_error")
+			}
+			return okAttempt("native ok", "")
+		})
+		reviewNativePoolLookup = func() nativePoolLookup {
+			loads++
+			return nil
+		}
+		writeCrazeConfig(t, `
+[targets.mix]
+maker = "anthropic"
+[[targets.mix.routes]]
+provider = "claude"
+model = "opus"
+billing = "subscription"
+[[targets.mix.routes]]
+provider = "native"
+model = "openai/gpt-6.2-sol"
+billing = "api_key"
+`)
+		_, diag, code = executeIn([]string{"review", "--target", "mix", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		if code != 0 || loads != 0 {
+			t.Fatalf("non-matching native pool skip: code=%d loads=%d diag=%s", code, loads, diag)
+		}
+	})
 }

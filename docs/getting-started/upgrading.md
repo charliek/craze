@@ -86,11 +86,11 @@ instead of trying `native/chatgpt/gpt-6.2-sol`, and `craze review --role
 review` jumps straight from `sol` to `opus`/`neon` on `attempt 2`. Skipping is
 strictly in-memory per invocation (no cooldown files on disk), never triggers
 on `sessionBudgetExceeded`, transient `rateLimitExceeded`, `auth` refusals, or
-unverified Codex startup errors, and keeps `codex` API keys, native `openai`
-API keys, and custom native endpoints in separate pools. Codex turn errors
-carrying HTTP `402` now also classify as `quota` (previously `agent`) across
-Codex sessions, making them eligible for fallback and quota-pool skipping in
-`craze review`.
+unverified Codex startup errors, keeps `codex` API keys and native `openai`
+API keys in separate pools, and leaves custom native endpoints unpooled (they
+do not participate in pool skipping). Codex turn errors carrying HTTP `402` now
+also classify as `quota` (previously `agent`) across Codex sessions, making
+them eligible for fallback and quota-pool skipping in `craze review`.
 
 ### grok on the unified build
 

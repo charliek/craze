@@ -343,21 +343,23 @@ func (f reviewFlags) run(cmd *cobra.Command, words []string, output *reviewOutpu
 		}
 	}
 	attemptNum := 0
-	for _, route := range routes.Routes {
+	for i, route := range routes.Routes {
 		if reviewContextErr(ctx) != nil {
 			return render()
 		}
 		if len(exhaustedPools) > 0 {
 			if candidate, known := pendingRouteForPool(route, verifiedCodexBilling, paid); known {
-				if pool := quotaPool(candidate, getNativeLookup); pool != "" && exhaustedPools[pool] {
-					fmt.Fprintf(cmd.ErrOrStderr(), "craze review: skipped %s %s %s\n", route.Target, route.Provider, routing.QuotaPoolExhausted)
-					res.Skipped = append(res.Skipped, routing.Skip{
-						Target:   route.Target,
-						Provider: route.Provider,
-						Model:    route.Model,
-						Reason:   routing.QuotaPoolExhausted,
-					})
-					continue
+				if candidate.Provider != "native" || mayMatchExhaustedNativePool(candidate.Billing, exhaustedPools) {
+					if pool := quotaPool(candidate, getNativeLookup); pool != "" && exhaustedPools[pool] {
+						fmt.Fprintf(cmd.ErrOrStderr(), "craze review: skipped %s %s %s\n", route.Target, route.Provider, routing.QuotaPoolExhausted)
+						res.Skipped = append(res.Skipped, routing.Skip{
+							Target:   route.Target,
+							Provider: route.Provider,
+							Model:    route.Model,
+							Reason:   routing.QuotaPoolExhausted,
+						})
+						continue
+					}
 				}
 			}
 		}
@@ -446,7 +448,7 @@ func (f reviewFlags) run(cmd *cobra.Command, words []string, output *reviewOutpu
 		if a.startFailure && rec.Kind == errkind.Internal {
 			return kindf(rec.Kind, "craze review: %s", rec.Error.Message)
 		}
-		if !mayRetry(a) {
+		if i+1 == len(routes.Routes) || !mayRetry(a) {
 			break
 		}
 		if isPoolExhaustedQuota(a, route) {
@@ -527,6 +529,21 @@ func pendingRouteForPool(route routing.Choice, verifiedCodexBilling string, paid
 		return route, !route.Provisional
 	}
 	return route, !paid
+}
+
+// mayMatchExhaustedNativePool reports whether any exhausted pool could match a
+// native route with the given billing class, avoiding a model-table load when
+// no match is possible.
+func mayMatchExhaustedNativePool(billing string, exhausted map[string]bool) bool {
+	switch billing {
+	case routing.Subscription:
+		return exhausted["chatgpt_subscription"]
+	case routing.APIKey:
+		return exhausted["native_openai_api_key"] || exhausted["anthropic_api_key"]
+	case routing.Metered:
+		return exhausted["openrouter_metered"]
+	}
+	return false
 }
 
 type nativePoolLookup func(model string) (driver, provider string, customEndpoint bool)
