@@ -228,7 +228,7 @@ func (s *codexServer) handleIncoming(msg codexFrame) {
 				"account":            nil,
 				"requiresOpenaiAuth": true,
 			})
-		case "codex-apikey", "codex-subscription-refused":
+		case "codex-apikey", "codex-apikey-quota", "codex-subscription-refused":
 			s.reply(msg.ID, map[string]any{
 				"account":            map[string]any{"type": "apiKey"},
 				"requiresOpenaiAuth": true,
@@ -258,7 +258,7 @@ func (s *codexServer) handleIncoming(msg codexFrame) {
 			// Deliberately never reply to test independent rate-limit startup deadline.
 			return
 		}
-		if s.script == "codex-apikey" || s.script == "codex-custom-provider" || s.script == "codex-loggedout" {
+		if s.script == "codex-apikey" || s.script == "codex-apikey-quota" || s.script == "codex-custom-provider" || s.script == "codex-loggedout" {
 			s.replyErr(msg.ID, -32600, "codex account authentication required to read rate limits")
 			return
 		}
@@ -786,13 +786,16 @@ func (s *codexServer) runTurn(threadID, turnID, cwd, promptText string, skills, 
 		})
 		return
 
-	case "codex-quota", "codex-dirty-quota":
+	case "codex-quota", "codex-dirty-quota", "codex-apikey-quota":
 		if s.script == "codex-dirty-quota" {
 			if err := os.WriteFile(filepath.Join(cwd, "review-mutation.txt"), []byte("changed\n"), 0600); err != nil {
 				panic(err)
 			}
 		}
 		s.notify("turn/completed", map[string]any{"threadId": threadID, "turn": map[string]any{"id": turnID, "status": "failed", "error": map[string]any{"message": "account quota", "codexErrorInfo": "usageLimitExceeded"}}})
+		return
+	case "codex-session-budget":
+		s.notify("turn/completed", map[string]any{"threadId": threadID, "turn": map[string]any{"id": turnID, "status": "failed", "error": map[string]any{"message": "session budget exceeded", "codexErrorInfo": "sessionBudgetExceeded"}}})
 		return
 	case "codex-retry-usagelimit":
 		s.notify("error", map[string]any{

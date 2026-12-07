@@ -41,7 +41,7 @@ import (
 // grokNative are the scripts that are grok's own, named in full: their
 // behaviour is the script itself.
 var grokNative = map[string]bool{
-	"grok-echo": true, "grok-ask": true, "grok-ask-wrapped": true, "grok-plan": true,
+	"grok-echo": true, "grok-target": true, "grok-ask": true, "grok-ask-wrapped": true, "grok-plan": true,
 	"grok-edits": true, "grok-load": true, "grok-long-turn": true, "grok-long-turn-fallback": true,
 	"grok-prompt-dump": true, "grok-reject-image": true,
 	"grok-btw": true, "grok-btw-missing": true, "grok-btw-escape": true,

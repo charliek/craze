@@ -646,3 +646,247 @@ def test_infrastructure_json_waits_for_slow_reader(craze_bin, fake_agent_bin, tm
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+def _seed_chatgpt_native_plan(home: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+    import tomllib
+
+    native = home / "native"
+    auth = native / "auth"
+    auth.mkdir(parents=True, exist_ok=True)
+
+    def write(path: Path, obj: dict) -> None:
+        path.write_text(json.dumps(obj))
+        path.chmod(0o600)
+
+    client, subject = "app_review_fixture", "review-subject"
+    now = datetime.now(UTC)
+    catalog = (
+        Path(__file__).resolve().parents[2] / "internal/harness/modeltable/catalog.toml"
+    )
+    version = tomllib.loads(catalog.read_text())["chatgpt_defaults"][
+        "models_client_version"
+    ]
+    write(
+        auth / "chatgpt-client.json",
+        dict(client_id=client, subject=subject, plan_usage=True, notice_shown=True),
+    )
+    write(
+        auth / "chatgpt.json",
+        dict(
+            version=1,
+            client_id=client,
+            subject=subject,
+            issuer="https://auth.openai.com",
+            scopes=["openid", "offline_access", "chatgpt.tokens.use.direct"],
+            access_token="fixture-access",
+            refresh_token="fixture-refresh",
+            id_token="fixture-id",
+            access_expires_at=(now + timedelta(hours=1)).isoformat(),
+            incarnation="review-1",
+            generation=1,
+        ),
+    )
+    write(
+        native / "chatgpt-models.json",
+        dict(
+            version=1,
+            client_id=client,
+            subject=subject,
+            client_version=version,
+            fetched_at=now.isoformat(),
+            models=[
+                dict(
+                    slug="gpt-6.2-sol",
+                    display_name="Fixture Sol",
+                    context_window=200000,
+                    efforts=["low"],
+                    default_effort="low",
+                )
+            ],
+        ),
+    )
+
+
+def test_codex_quota_skips_native_chatgpt_and_is_stateless(
+    craze_bin, fake_agent_bin, tmp_path
+):
+    from sse_fixture import SSEFixture, answer
+
+    work = tmp_path / "work"
+    configure(work, fake_agent_bin, "codex-quota")
+    home = Path(os.environ["CRAZE_HOME"])
+    _seed_chatgpt_native_plan(home)
+    wrapper = home / "fake-codex"
+
+    server = SSEFixture().start()
+    try:
+        server.set_script([answer("native should not run")])
+        chatgpt_env = {
+            "CRAZE_TEST_CHATGPT_API": server.base_url,
+            "CRAZE_TEST_CHATGPT_ISSUER": server.base_url.removesuffix("/v1"),
+        }
+
+        # 1. ChatGPT-only target: codex-quota skips native/chatgpt/gpt-6.2-sol and exits 3.
+        (home / "config.toml").write_text(
+            f'[agents]\ncodex = "{wrapper}"\ngrok = "{fake_agent_bin}"\n'
+            '[targets.test]\nmaker = "openai"\neffort = "low"\n'
+            '[[targets.test.routes]]\nprovider = "codex"\nmodel = "gpt-6.2-sol"\nbilling = "subscription"\n'
+            '[[targets.test.routes]]\nprovider = "native"\nmodel = "chatgpt/gpt-6.2-sol"\nbilling = "subscription"\n'
+        )
+        # Prove native/chatgpt/gpt-6.2-sol was eligible preflight before runtime skip.
+        res_proc = subprocess.run(
+            [str(craze_bin), "resolve", "--target", "test", "--allow-same-provider", "--json"],
+            env={**os.environ, "CODEX_API_KEY": "", **chatgpt_env},
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+        )
+        assert res_proc.returncode == 0, res_proc.stderr
+        resolved = json.loads(res_proc.stdout)
+        assert [r["provider"] for r in resolved["routes"]] == ["codex", "native"], resolved
+
+        proc, doc = review(
+            craze_bin, work, "--target", "test", "--allow-same-provider", "inspect",
+            env=chatgpt_env,
+        )
+        assert proc.returncode == 3, (doc, proc.stderr)
+        assert [a["provider"] for a in doc["attempts"]] == ["codex"], doc
+        assert doc["error"]["kind"] == "quota", doc
+        assert doc["skipped"] == [
+            {
+                "target": "test",
+                "provider": "native",
+                "model": "chatgpt/gpt-6.2-sol",
+                "reason": "quota_pool_exhausted",
+            }
+        ], doc
+        assert b"craze review: skipped test native quota_pool_exhausted" in proc.stderr, proc.stderr
+        assert not server.requests
+
+        # 2. Stateless per-run: a second invocation tries codex first again.
+        proc2, doc2 = review(
+            craze_bin, work, "--target", "test", "--allow-same-provider", "inspect",
+            env=chatgpt_env,
+        )
+        assert proc2.returncode == 3 and [a["provider"] for a in doc2["attempts"]] == ["codex"], doc2
+        assert doc2["skipped"] == doc["skipped"], doc2
+        assert not server.requests
+
+        # 3. With a distinct-pool grok route after native/chatgpt, jumps straight to grok attempt 2.
+        (home / "config.toml").write_text(
+            f'[agents]\ncodex = "{wrapper}"\ngrok = "{fake_agent_bin}"\n'
+            '[targets.test]\nmaker = "openai"\neffort = "low"\n'
+            '[[targets.test.routes]]\nprovider = "codex"\nmodel = "gpt-6.2-sol"\nbilling = "subscription"\n'
+            '[[targets.test.routes]]\nprovider = "native"\nmodel = "chatgpt/gpt-6.2-sol"\nbilling = "subscription"\n'
+            '[[targets.test.routes]]\nprovider = "grok"\nmodel = "kimi-k3"\nbilling = "subscription"\n'
+        )
+        proc3, doc3 = review(
+            craze_bin, work, "--target", "test", "--allow-same-provider", "inspect",
+            env=chatgpt_env,
+        )
+        assert proc3.returncode == 0, (doc3, proc3.stderr)
+        assert [a["provider"] for a in doc3["attempts"]] == ["codex", "grok"], doc3
+        assert doc3["skipped"] == doc["skipped"], doc3
+        assert b"craze review: attempt 2 grok/kimi-k3" in proc3.stderr, proc3.stderr
+        assert not server.requests
+
+        # 4. sessionBudgetExceeded does NOT poison pool: native/chatgpt still runs.
+        wrapper.write_text(
+            f"#!/bin/sh\nexec {shlex.quote(str(fake_agent_bin))} -script codex-session-budget \"$@\"\n"
+        )
+        wrapper.chmod(0o700)
+        server.set_script([answer("native after session budget")])
+        proc4, doc4 = review(
+            craze_bin, work, "--target", "test", "--allow-same-provider", "inspect",
+            env=chatgpt_env,
+        )
+        assert proc4.returncode == 0, (doc4, proc4.stderr)
+        assert [a["provider"] for a in doc4["attempts"]] == ["codex", "native"], doc4
+        assert "skipped" not in doc4, doc4
+        assert len(server.requests) == 1
+
+        # 5. codex-apikey-quota under --allow-paid-fallback does NOT poison chatgpt_subscription.
+        wrapper.write_text(
+            f"#!/bin/sh\nexec {shlex.quote(str(fake_agent_bin))} -script codex-apikey-quota \"$@\"\n"
+        )
+        wrapper.chmod(0o700)
+        server.set_script([answer("native after codex api key quota")])
+        proc5, doc5 = review(
+            craze_bin, work, "--target", "test", "--allow-same-provider", "--allow-paid-fallback", "inspect",
+            env=chatgpt_env,
+        )
+        assert proc5.returncode == 0, (doc5, proc5.stderr)
+        assert [a["provider"] for a in doc5["attempts"]] == ["codex", "native"], doc5
+        assert doc5["attempts"][0]["billing"] == "api_key", doc5
+        assert "skipped" not in doc5, doc5
+        assert len(server.requests) == 2
+    finally:
+        server.close()
+
+
+def test_builtin_grok_target_resolve_and_review(craze_bin, fake_agent_bin, tmp_path):
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "--quiet", work], check=True)
+    home = Path(os.environ["CRAZE_HOME"])
+    home.mkdir(parents=True, exist_ok=True)
+    grok_wrap = home / "fake-grok-target"
+    grok_wrap.write_text(
+        f"#!/bin/sh\nexec {shlex.quote(str(fake_agent_bin))} -script grok-target \"$@\"\n"
+    )
+    grok_wrap.chmod(0o700)
+    # No [targets.grok] stanza: uses the built-in opt-in grok target.
+    (home / "config.toml").write_text(f'[agents]\ngrok = "{grok_wrap}"\n')
+
+    env = {
+        **os.environ,
+        "CRAZE_SESSION_PROVIDER": "",
+        "GROK_AGENT": "",
+        "CURSOR_API_KEY": "",
+        "XAI_API_KEY": "",
+        "GROK_CODE_XAI_API_KEY": "",
+    }
+    res_proc = subprocess.run(
+        [str(craze_bin), "resolve", "--target", "grok", "--json"],
+        env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+    )
+    assert res_proc.returncode == 0, res_proc.stderr
+    resolved = json.loads(res_proc.stdout)
+    assert resolved["kind"] == "target" and resolved["capSeconds"] == 1200, resolved
+    assert resolved["routes"][0]["provider"] == "grok", resolved
+    assert resolved["routes"][0]["model"] == "grok-4.7", resolved
+    assert resolved["routes"][0]["version"] == "4.7", resolved
+    assert resolved["routes"][0]["billing"] == "subscription", resolved
+    assert resolved["routes"][0]["effort"] == "high", resolved
+
+    res46 = subprocess.run(
+        [str(craze_bin), "resolve", "--target", "grok@4.6", "--json"],
+        env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+    )
+    assert res46.returncode == 0, res46.stderr
+    resolved46 = json.loads(res46.stdout)
+    assert resolved46["routes"][0]["model"] == "grok-4.6", resolved46
+    assert resolved46["routes"][0]["version"] == "4.6", resolved46
+
+    argv_dump = tmp_path / "grok-argv.txt"
+    calls_dump = tmp_path / "grok-calls.txt"
+    proc, doc = review(
+        craze_bin,
+        work,
+        "--target",
+        "grok",
+        "--allow-same-provider",
+        "inspect",
+        env={
+            **env,
+            "CRAZE_FAKE_DUMP_ARGV": str(argv_dump),
+            "CRAZE_FAKE_DUMP_CALLS": str(calls_dump),
+        },
+    )
+    assert proc.returncode == 0, (doc, proc.stderr)
+    assert doc["status"] == "completed", doc
+    assert doc["route"]["provider"] == "grok" and doc["route"]["model"] == "grok-4.7", doc
+    assert doc["attempts"][0]["effectiveModel"] == "grok-4.7", doc
+    assert doc["dirtyFiles"] == [] and "skipped" not in doc, doc
+    argv_lines = argv_dump.read_text().splitlines()
+    assert "--always-approve" not in argv_lines and "--yolo" not in argv_lines, argv_lines
+    assert "session/set_mode" in calls_dump.read_text(), calls_dump.read_text()

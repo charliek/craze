@@ -910,6 +910,10 @@ func writesOtherEndpoint(written *string, shipped string) bool {
 // env_keys an unfunded driver change is told to add (unfundedDriver).
 func sameEndpoint(a, b string) bool { return normalEndpoint(a) == normalEndpoint(b) }
 
+// SameEndpoint reports whether base URLs a and b address the same endpoint
+// after normalizing scheme/host case, default ports, and trailing slashes.
+func SameEndpoint(a, b string) bool { return sameEndpoint(a, b) }
+
 // normalEndpoint is base URL u with what does not change where a request goes
 // taken out: the scheme and the host in lower case, the scheme's default port
 // (443 for https, 80 for http) elided, and a trailing slash on the path

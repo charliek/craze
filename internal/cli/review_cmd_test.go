@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,8 +20,11 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/charliek/craze/internal/agent"
+	"github.com/charliek/craze/internal/chatgptauth"
 	"github.com/charliek/craze/internal/errkind"
+	"github.com/charliek/craze/internal/harness/modeltable"
 	"github.com/charliek/craze/internal/hostspawn"
+	"github.com/charliek/craze/internal/routing"
 	"github.com/charliek/craze/internal/rundir"
 )
 
@@ -483,4 +487,503 @@ routes=[]
 	if code != 0 || doc.Status != statusCompleted || doc.Route == nil || doc.Route.Target != "opus" || doc.Route.Provider != "grok" || len(doc.Attempts) != 2 || doc.Attempts[0].Target != "sol" || doc.Attempts[0].Kind != errkind.Quota || doc.Attempts[1].Target != "opus" {
 		t.Fatalf("exit %d: %+v, %s", code, doc, diag)
 	}
+}
+
+func TestIsPoolExhaustedQuota(t *testing.T) {
+	verifiedCodex := routing.Choice{Target: "sol", Provider: "codex", Model: "gpt-6.2-sol", Billing: routing.Subscription, Provisional: false}
+	provisionalCodex := routing.Choice{Target: "sol", Provider: "codex", Model: "gpt-6.2-sol", Billing: routing.Subscription, Provisional: true}
+	nativeRoute := routing.Choice{Target: "sol", Provider: "native", Model: "chatgpt/gpt-6.2-sol", Billing: routing.Subscription}
+
+	makeQuota := func(status int, code string) attemptResult {
+		return attemptResult{
+			turn: &turnResult{
+				Status: statusFailed,
+				Error:  newResultError("quota failure", errkind.Info{Kind: errkind.Quota, Status: status, ProviderCode: code}),
+			},
+		}
+	}
+
+	for _, code := range []string{
+		"usagelimitexceeded",
+		"insufficient_quota",
+		"credit_balance_exhausted",
+		"project_spend_limit_exceeded",
+		"organization_spend_limit_exceeded",
+		"organization_usage_limit_exceeded",
+		"apikeyspendlimitexceeded",
+		"billing_error",
+		"subscription_sharing_usage_limit_exceeded",
+	} {
+		if !isPoolExhaustedQuota(makeQuota(429, code), verifiedCodex) {
+			t.Errorf("code %q: want true", code)
+		}
+	}
+	// Case-insensitive match even if a caller constructs Detail directly.
+	upper := attemptResult{turn: &turnResult{Status: statusFailed, Error: &resultError{Kind: errkind.Quota, Detail: &errorDetail{ProviderCode: "UsageLimitExceeded"}}}}
+	if !isPoolExhaustedQuota(upper, verifiedCodex) {
+		t.Error("mixed-case UsageLimitExceeded: want true")
+	}
+	// HTTP 402 without a provider code.
+	if !isPoolExhaustedQuota(makeQuota(402, ""), nativeRoute) {
+		t.Error("HTTP 402: want true")
+	}
+	// chatgptauth.ErrUsageLimited carries ProviderCode subscription_sharing_usage_limit_exceeded through agent.ErrorInfo.
+	errInfo := agent.ErrorInfo(chatgptauth.ErrUsageLimited)
+	usageLimitAttempt := attemptResult{turn: &turnResult{Status: statusFailed, Error: newResultError("plan limit", errInfo)}}
+	if !isPoolExhaustedQuota(usageLimitAttempt, nativeRoute) {
+		t.Errorf("chatgptauth.ErrUsageLimited (info=%+v): want true", errInfo)
+	}
+	// Claude adapter billing_error preserves ProviderCode "billing_error" for pool exhaustion.
+	claudeInfo, ok := agent.ClaudeErrorInfo(-32603, []byte(`{"errorKind":"billing_error"}`), "credit exhausted")
+	claudeRoute := routing.Choice{Target: "fable", Provider: "claude", Model: "fable", Billing: routing.Subscription}
+	claudeBillingAttempt := attemptResult{turn: &turnResult{Status: statusFailed, Error: newResultError("billing error", claudeInfo)}}
+	if !ok || !isPoolExhaustedQuota(claudeBillingAttempt, claudeRoute) {
+		t.Errorf("ClaudeErrorInfo billing_error (ok=%v info=%+v): want true", ok, claudeInfo)
+	}
+
+	// Non-account / excluded failures must NOT poison pools.
+	for _, tc := range []struct {
+		name    string
+		attempt attemptResult
+		route   routing.Choice
+	}{
+		{"sessionBudgetExceeded", makeQuota(0, "sessionbudgetexceeded"), verifiedCodex},
+		{"rateLimitExceeded", makeQuota(429, "ratelimitexceeded"), verifiedCodex},
+		{"unstructured 429", makeQuota(429, ""), verifiedCodex},
+		{"nil detail", attemptFailure(errkind.Quota, "rate limited", false), verifiedCodex},
+		{"auth failure", attemptFailure(errkind.Auth, "not signed in", true), verifiedCodex},
+		{"provisional codex startup quota", makeQuota(0, "usagelimitexceeded"), provisionalCodex},
+		{"message cut", func() attemptResult { a := makeQuota(0, "usagelimitexceeded"); a.turn.MessageCut = true; return a }(), verifiedCodex},
+		{"cleanup error", func() attemptResult {
+			a := makeQuota(0, "usagelimitexceeded")
+			a.cleanupErr = errors.New("orphan")
+			return a
+		}(), verifiedCodex},
+	} {
+		if isPoolExhaustedQuota(tc.attempt, tc.route) {
+			t.Errorf("%s: want false", tc.name)
+		}
+	}
+}
+
+func TestQuotaPool(t *testing.T) {
+	stubLookup := func(model string) (driver, provider string, customEndpoint bool) {
+		switch model {
+		case "chatgpt/gpt-6.2-sol", "my-chatgpt-alias":
+			return modeltable.DriverChatGPT, modeltable.ChatGPTProvider, false
+		case "openai/gpt-6.2-sol":
+			return modeltable.DriverOpenAIResponses, modeltable.OpenAIProvider, false
+		case "openai/compat-model":
+			return modeltable.DriverOpenAICompat, modeltable.OpenAIProvider, false
+		case "anthropic/claude-opus-5-5":
+			return modeltable.DriverAnthropic, modeltable.AnthropicProvider, false
+		case "openrouter/gpt-sol-latest":
+			return modeltable.DriverOpenRouter, "openrouter", false
+		case "proxy/gpt-6.2-sol":
+			return modeltable.DriverOpenAIResponses, modeltable.OpenAIProvider, true
+		default:
+			return "", "", true
+		}
+	}
+	lookupFn := func() nativePoolLookup { return stubLookup }
+
+	for _, tc := range []struct {
+		choice routing.Choice
+		want   string
+	}{
+		{routing.Choice{Provider: "codex", Model: "gpt-6.2-sol", Billing: routing.Subscription}, "chatgpt_subscription"},
+		{routing.Choice{Provider: "codex", Model: "gpt-6.2-astra", Billing: routing.Subscription}, "chatgpt_subscription"},
+		{routing.Choice{Provider: "native", Model: "chatgpt/gpt-6.2-sol", Billing: routing.Subscription}, "chatgpt_subscription"},
+		{routing.Choice{Provider: "native", Model: "my-chatgpt-alias", Billing: routing.Subscription}, "chatgpt_subscription"},
+		{routing.Choice{Provider: "codex", Model: "gpt-6.2-sol", Billing: routing.APIKey}, "codex_api_key"},
+		{routing.Choice{Provider: "native", Model: "openai/gpt-6.2-sol", Billing: routing.APIKey}, "native_openai_api_key"},
+		{routing.Choice{Provider: "native", Model: "openai/compat-model", Billing: routing.APIKey}, "native_openai_api_key"},
+		{routing.Choice{Provider: "claude", Model: "opus", Billing: routing.Subscription}, "anthropic_subscription"},
+		{routing.Choice{Provider: "native", Model: "anthropic/claude-opus-5-5", Billing: routing.APIKey}, "anthropic_api_key"},
+		{routing.Choice{Provider: "antigravity", Model: "gemini-4-neon", Billing: routing.Subscription}, "google_subscription"},
+		{routing.Choice{Provider: "grok", Model: "grok-4.7", Billing: routing.Subscription}, "grok_subscription"},
+		{routing.Choice{Provider: "native", Model: "openrouter/gpt-sol-latest", Billing: routing.Metered}, "openrouter_metered"},
+		// Unpooled fail-open cases:
+		{routing.Choice{Provider: "native", Model: "proxy/gpt-6.2-sol", Billing: routing.APIKey}, ""},
+		{routing.Choice{Provider: "native", Model: "unknown/model", Billing: routing.APIKey}, ""},
+		{routing.Choice{Provider: "grok", Model: "grok-4.7", Billing: routing.APIKey}, ""},
+		{routing.Choice{Provider: "codex", Model: "gpt-6.2-sol", Billing: routing.Metered}, ""},
+		{routing.Choice{Provider: "codex", Model: "gpt-6.2-sol", Billing: "unknown"}, ""},
+		{routing.Choice{Provider: "claude", Model: "opus", Billing: routing.APIKey}, ""},
+	} {
+		if got := quotaPool(tc.choice, lookupFn); got != tc.want {
+			t.Errorf("quotaPool(%+v) = %q, want %q", tc.choice, got, tc.want)
+		}
+	}
+	if got := quotaPool(routing.Choice{Provider: "native", Model: "chatgpt/gpt-6.2-sol", Billing: routing.Subscription}, nil); got != "" {
+		t.Errorf("nil lookup = %q, want empty", got)
+	}
+
+	// Verify real loadNativePoolLookup detects custom aliases by driver/provider
+	// and treats overridden OpenAI base_url as a custom endpoint (unpooled "").
+	home := t.TempDir()
+	t.Setenv("CRAZE_HOME", home)
+	nativeDir := filepath.Join(home, "native")
+	if err := os.MkdirAll(nativeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nativeDir, modeltable.ProvidersFile), []byte(`version = 1
+[providers.openai]
+base_url = "https://proxy.example.test/v1"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nativeDir, modeltable.ModelsFile), []byte(`version = 1
+[models."my-sol"]
+provider = "chatgpt"
+wire_model = "gpt-6.2-sol"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	realLookup := loadNativePoolLookup()
+	if realLookup == nil {
+		t.Fatal("loadNativePoolLookup returned nil")
+	}
+	if got := quotaPool(routing.Choice{Provider: "native", Model: "my-sol", Billing: routing.Subscription}, func() nativePoolLookup { return realLookup }); got != "chatgpt_subscription" {
+		t.Fatalf("custom chatgpt alias pool = %q, want chatgpt_subscription", got)
+	}
+	if got := quotaPool(routing.Choice{Provider: "native", Model: "openai/gpt-6.2-sol", Billing: routing.APIKey}, func() nativePoolLookup { return realLookup }); got != "" {
+		t.Fatalf("overridden openai base_url pool = %q, want empty", got)
+	}
+	if got := quotaPool(routing.Choice{Provider: "native", Model: "anthropic/claude-opus-5-5", Billing: routing.APIKey}, func() nativePoolLookup { return realLookup }); got != "anthropic_api_key" {
+		t.Fatalf("shipped anthropic pool = %q, want anthropic_api_key", got)
+	}
+	// Equivalent normalized OpenAI endpoint (explicit :443 port) remains pooled.
+	if err := os.WriteFile(filepath.Join(nativeDir, modeltable.ProvidersFile), []byte(`version = 1
+[providers.openai]
+base_url = "https://API.OPENAI.COM:443/v1/"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	normLookup := loadNativePoolLookup()
+	if got := quotaPool(routing.Choice{Provider: "native", Model: "openai/gpt-6.2-sol", Billing: routing.APIKey}, func() nativePoolLookup { return normLookup }); got != "native_openai_api_key" {
+		t.Fatalf("equivalent normalized openai base_url pool = %q, want native_openai_api_key", got)
+	}
+}
+
+func TestReviewQuotaPoolSkippingLoop(t *testing.T) {
+	setupSeams := func(t *testing.T, probe routing.Probe, attemptFn func(context.Context, string, string, routing.Choice, bool, time.Duration) attemptResult) string {
+		t.Helper()
+		home := t.TempDir()
+		ws := t.TempDir()
+		initReviewRepo(t, ws)
+		t.Setenv("CRAZE_HOME", home)
+		t.Setenv("HOME", home)
+		for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "GROK_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID", "CODEX_API_KEY"} {
+			t.Setenv(k, "")
+		}
+		origAttempt, origProbe, origLookup := reviewAttempt, reviewRouteProbe, reviewNativePoolLookup
+		reviewAttempt = attemptFn
+		reviewRouteProbe = func(string) routing.Probe { return probe }
+		reviewNativePoolLookup = func() nativePoolLookup {
+			return func(model string) (string, string, bool) {
+				switch {
+				case strings.HasPrefix(model, "chatgpt/"):
+					return modeltable.DriverChatGPT, modeltable.ChatGPTProvider, false
+				case strings.HasPrefix(model, "openai/"):
+					return modeltable.DriverOpenAIResponses, modeltable.OpenAIProvider, false
+				case strings.HasPrefix(model, "anthropic/"):
+					return modeltable.DriverAnthropic, modeltable.AnthropicProvider, false
+				case strings.HasPrefix(model, "openrouter/"):
+					return modeltable.DriverOpenRouter, "openrouter", false
+				default:
+					return "", "", true
+				}
+			}
+		}
+		t.Cleanup(func() {
+			reviewAttempt = origAttempt
+			reviewRouteProbe = origProbe
+			reviewNativePoolLookup = origLookup
+		})
+		return ws
+	}
+
+	allReady := func(provider, _ string) routing.Facts {
+		if provider == "codex" {
+			return routing.Facts{Provisional: true, Note: "verified at start via account/read"}
+		}
+		return routing.Facts{}
+	}
+	quotaErr := func(billing, code string) attemptResult {
+		return attemptResult{
+			billing: billing,
+			turn: &turnResult{
+				Status: statusFailed,
+				Error:  newResultError("account quota", errkind.Info{Kind: errkind.Quota, ProviderCode: code}),
+			},
+		}
+	}
+	okAttempt := func(msg, billing string) attemptResult {
+		return attemptResult{
+			billing: billing,
+			turn:    &turnResult{Status: statusCompleted, Message: &msg},
+		}
+	}
+
+	t.Run("target sol skips native chatgpt and exits 3", func(t *testing.T) {
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Provider+"/"+route.Model)
+			return quotaErr(routing.Subscription, "usagelimitexceeded")
+		})
+		out, diag, code := executeIn([]string{"review", "--target", "sol", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 3 || !slices.Equal(launched, []string{"codex/gpt-6.2-sol"}) || len(doc.Attempts) != 1 ||
+			len(doc.Skipped) != 1 || doc.Skipped[0] != (routing.Skip{Target: "sol", Provider: "native", Model: "chatgpt/gpt-6.2-sol", Reason: routing.QuotaPoolExhausted}) ||
+			doc.Error == nil || doc.Error.Kind != errkind.Quota ||
+			!strings.Contains(diag, "craze review: skipped sol native quota_pool_exhausted") {
+			t.Fatalf("code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
+
+	t.Run("role review skips shared chatgpt pool across sol and astra and lands on opus attempt 2", func(t *testing.T) {
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Target+":"+route.Provider+"/"+route.Model)
+			if route.Provider == "codex" {
+				return quotaErr(routing.Subscription, "usagelimitexceeded")
+			}
+			return okAttempt("opus review ok", "")
+		})
+		out, diag, code := executeIn([]string{"review", "--role", "review", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		wantLaunched := []string{"sol:codex/gpt-6.2-sol", "opus:claude/opus"}
+		wantSkipped := []routing.Skip{
+			{Target: "sol", Provider: "native", Model: "chatgpt/gpt-6.2-sol", Reason: routing.QuotaPoolExhausted},
+			{Target: "astra", Provider: "codex", Model: "gpt-6.2-astra", Reason: routing.QuotaPoolExhausted},
+			{Target: "astra", Provider: "native", Model: "chatgpt/gpt-6.2-astra", Reason: routing.QuotaPoolExhausted},
+		}
+		if code != 0 || !slices.Equal(launched, wantLaunched) || !slices.Equal(doc.Skipped, wantSkipped) ||
+			len(doc.Attempts) != 2 || !strings.Contains(diag, "craze review: attempt 2 claude/opus") {
+			t.Fatalf("code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
+
+	t.Run("sessionBudgetExceeded, rateLimitExceeded, and Auth do not poison pool", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			fail attemptResult
+		}{
+			{"sessionBudgetExceeded", quotaErr(routing.Subscription, "sessionbudgetexceeded")},
+			{"rateLimitExceeded", quotaErr(routing.Subscription, "ratelimitexceeded")},
+			{"auth", attemptFailure(errkind.Auth, "codex not signed in", true)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var launched []string
+				ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+					launched = append(launched, route.Provider)
+					if route.Provider == "codex" {
+						return tc.fail
+					}
+					return okAttempt("native ok", "")
+				})
+				out, diag, code := executeIn([]string{"review", "--target", "sol", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+				var doc reviewResultJSON
+				if err := json.Unmarshal([]byte(out), &doc); err != nil {
+					t.Fatal(out, diag, err)
+				}
+				if code != 0 || !slices.Equal(launched, []string{"codex", "native"}) || len(doc.Skipped) != 0 || strings.Contains(out, `"skipped"`) {
+					t.Fatalf("code=%d launched=%v out=%s diag=%s", code, launched, out, diag)
+				}
+			})
+		}
+	})
+
+	t.Run("separate API-key pools never cross-suppress", func(t *testing.T) {
+		// Case 1: codex runtime api_key quota does not suppress native/chatgpt or native/openai.
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Provider+"/"+route.Model)
+			if route.Provider == "codex" {
+				return quotaErr(routing.APIKey, "usagelimitexceeded")
+			}
+			if route.Model == "chatgpt/gpt-6.2-sol" {
+				return quotaErr("", "ratelimitexceeded")
+			}
+			return okAttempt("openai api ok", "")
+		})
+		out, diag, code := executeIn([]string{"review", "--target", "sol", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"codex/gpt-6.2-sol", "native/chatgpt/gpt-6.2-sol", "native/openai/gpt-6.2-sol"}) || len(doc.Skipped) != 0 {
+			t.Fatalf("apikey codex: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+
+		// Case 2: codex subscription quota under --allow-paid-fallback skips native/chatgpt but runs native/openai.
+		launched = nil
+		ws = setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Provider+"/"+route.Model)
+			if route.Provider == "codex" {
+				return quotaErr(routing.Subscription, "usagelimitexceeded")
+			}
+			return okAttempt("openai paid ok", "")
+		})
+		out, diag, code = executeIn([]string{"review", "--target", "sol", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		doc = reviewResultJSON{}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"codex/gpt-6.2-sol", "native/openai/gpt-6.2-sol"}) ||
+			len(doc.Skipped) != 1 || doc.Skipped[0].Model != "chatgpt/gpt-6.2-sol" ||
+			!strings.Contains(diag, "craze review: attempt 2 native/openai/gpt-6.2-sol") {
+			t.Fatalf("sub codex paid fallback: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
+
+	t.Run("provisional startup quota, dirty workspace, and fallback floor ordering", func(t *testing.T) {
+		// Provisional codex startup quota (a.billing == "") does NOT poison chatgpt_subscription.
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Provider)
+			if route.Provider == "codex" {
+				return quotaErr("", "usagelimitexceeded")
+			}
+			return okAttempt("native ok", "")
+		})
+		out, diag, code := executeIn([]string{"review", "--target", "sol", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"codex", "native"}) || len(doc.Skipped) != 0 {
+			t.Fatalf("provisional startup quota: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+
+		// Dirty workspace mutation during quota failure emits no skipped entries.
+		launched = nil
+		ws = setupSeams(t, allReady, func(_ context.Context, dir, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Provider)
+			if err := os.WriteFile(filepath.Join(dir, "mutated.txt"), []byte("dirty"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return quotaErr(routing.Subscription, "usagelimitexceeded")
+		})
+		out, diag, code = executeIn([]string{"review", "--target", "sol", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		doc = reviewResultJSON{}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 3 || !slices.Equal(launched, []string{"codex"}) || len(doc.Skipped) != 0 || doc.Error == nil || doc.Error.Kind != errkind.DirtyTree {
+			t.Fatalf("dirty quota: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+
+		// <45s fallback floor still records skipped ChatGPT siblings before stopping ahead of opus.
+		launched = nil
+		ws = setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Target+":"+route.Provider)
+			return quotaErr(routing.Subscription, "usagelimitexceeded")
+		})
+		shorten(t, &reviewFallbackFloor, time.Hour)
+		out, diag, code = executeIn([]string{"review", "--role", "review", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		doc = reviewResultJSON{}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 3 || !slices.Equal(launched, []string{"sol:codex"}) || len(doc.Attempts) != 1 || len(doc.Skipped) != 3 || doc.Error == nil || doc.Error.Kind != errkind.Quota {
+			t.Fatalf("floor ordering: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
+
+	t.Run("non-ChatGPT pool anthropic_subscription skips sibling on billing_error", func(t *testing.T) {
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Target+":"+route.Provider)
+			if route.Provider == "claude" {
+				return quotaErr("", "billing_error")
+			}
+			return okAttempt("neon ok", "")
+		})
+		writeCrazeConfig(t, "[roles.custom]\ncandidates = ['fable', 'opus', 'neon']\n")
+		out, diag, code := executeIn([]string{"review", "--role", "custom", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"fable:claude", "neon:antigravity"}) ||
+			len(doc.Skipped) != 1 || doc.Skipped[0] != (routing.Skip{Target: "opus", Provider: "claude", Model: "opus", Reason: routing.QuotaPoolExhausted}) ||
+			!strings.Contains(diag, "craze review: attempt 2 antigravity/gemini-4-neon") {
+			t.Fatalf("anthropic pool: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
+
+	t.Run("provisional codex skip uses verified runtime billing and fails open before verification under paid fallback", func(t *testing.T) {
+		// Case 1: native/chatgpt exhausts chatgpt_subscription first under --allow-paid-fallback;
+		// an unverified provisional codex route (which may use a saved API key) is NOT skipped.
+		var launched []string
+		ws := setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Target+":"+route.Provider)
+			if route.Provider == "native" {
+				return quotaErr("", "subscription_sharing_usage_limit_exceeded")
+			}
+			return okAttempt("codex api key ok", routing.APIKey)
+		})
+		writeCrazeConfig(t, `
+[targets.first]
+maker = "openai"
+[[targets.first.routes]]
+provider = "native"
+model = "chatgpt/gpt-6.2-sol"
+billing = "subscription"
+[[targets.first.routes]]
+provider = "codex"
+model = "gpt-6.2-sol"
+billing = "subscription"
+`)
+		out, diag, code := executeIn([]string{"review", "--target", "first", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		var doc reviewResultJSON
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"first:native", "first:codex"}) || len(doc.Skipped) != 0 {
+			t.Fatalf("unverified codex after native quota: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+
+		// Case 2: codex/sol fails with verified api_key quota under --allow-paid-fallback;
+		// later provisional codex/astra inherits verified api_key billing and IS skipped.
+		launched = nil
+		ws = setupSeams(t, allReady, func(_ context.Context, _, _ string, route routing.Choice, _ bool, _ time.Duration) attemptResult {
+			launched = append(launched, route.Target+":"+route.Provider)
+			if route.Provider == "codex" {
+				return quotaErr(routing.APIKey, "usagelimitexceeded")
+			}
+			return okAttempt("opus ok", "")
+		})
+		writeCrazeConfig(t, `
+[targets.sol]
+[[targets.sol.routes]]
+provider = "codex"
+model = "gpt-6.2-sol"
+billing = "subscription"
+[targets.astra]
+[[targets.astra.routes]]
+provider = "codex"
+model = "gpt-6.2-astra"
+billing = "subscription"
+[roles.custom]
+candidates = ["sol", "astra", "opus"]
+`)
+		out, diag, code = executeIn([]string{"review", "--role", "custom", "--allow-paid-fallback", "--json", "-C", ws, "inspect"}, strings.NewReader(""))
+		doc = reviewResultJSON{}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(out, diag, err)
+		}
+		if code != 0 || !slices.Equal(launched, []string{"sol:codex", "opus:claude"}) ||
+			len(doc.Skipped) != 1 || doc.Skipped[0] != (routing.Skip{Target: "astra", Provider: "codex", Model: "gpt-6.2-astra", Reason: routing.QuotaPoolExhausted}) {
+			t.Fatalf("verified codex api_key sibling skip: code=%d launched=%v doc=%+v diag=%s", code, launched, doc, diag)
+		}
+	})
 }

@@ -23,6 +23,7 @@ const (
 	NoVersionTemplate   Reason = "no_version_template"
 	SameMaker           Reason = "same_maker"
 	SelfDelegation      Reason = "self_delegation"
+	QuotaPoolExhausted  Reason = "quota_pool_exhausted"
 )
 
 // Facts are read offline for the expanded route. Billing, when present, is

@@ -98,6 +98,7 @@ Flags:
                       JSON-RPC error (-32000 "the turn failed")
           noauth      initialize with empty authMethods; reject authenticate
           grok-echo   grok initialize/auth; echo; x.ai/session/prompt_complete
+          grok-target grok-echo with grok-4.7 and grok-4.6 in its unified catalog
           grok-ask    x.ai/ask_user_question then complete
           grok-plan   x.ai/exit_plan_mode then complete
           grok-ask-wrapped wrapped _x.ai/ask_user_question then complete
@@ -360,7 +361,7 @@ func main() {
 	}
 	if strings.HasPrefix(script, "codex-") {
 		switch script {
-		case "codex-basic", "codex-dirty-quota", "codex-quota", "codex-subscription-refused", "codex-paid-endpoint", "codex-loggedout", "codex-apikey", "codex-custom-provider",
+		case "codex-basic", "codex-dirty-quota", "codex-quota", "codex-session-budget", "codex-apikey-quota", "codex-subscription-refused", "codex-paid-endpoint", "codex-loggedout", "codex-apikey", "codex-custom-provider",
 			"codex-approval", "codex-filechange-approval", "codex-ask", "codex-ask-secret",
 			"codex-ask-freetext", "codex-hang", "codex-hang-interrupt", "codex-steer",
 			"codex-resume", "codex-resume-missing", "codex-child-thread", "codex-foreign",

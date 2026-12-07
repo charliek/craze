@@ -22,7 +22,7 @@ var errInfoSentinels = []struct {
 	sentinel error
 	info     errkind.Info
 }{
-	{chatgptauth.ErrUsageLimited, errkind.New(errkind.Quota)},
+	{chatgptauth.ErrUsageLimited, errkind.Info{Kind: errkind.Quota, ProviderCode: harness.CodeUsageLimit}},
 	{chatgptauth.ErrSignedOut, errkind.New(errkind.Auth)},
 	{chatgptauth.ErrSignInAgain, errkind.New(errkind.Auth)},
 	{chatgptauth.ErrPlanUsageDisabled, errkind.New(errkind.Config)},

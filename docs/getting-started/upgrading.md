@@ -73,6 +73,25 @@ set). A legacy custom stanza with `maker = "grok"` continues to match a `grok`
 caller for `same_maker` and panel `native_subagent`; switching it to `maker =
 "xai"` (or removing the custom stanza) aligns with the built-in default.
 
+### Per-run quota-pool skipping in `craze review`
+
+When an attempt during `craze review` fails with verified account- or
+plan-level quota exhaustion (for example Codex `usageLimitExceeded` on a
+confirmed subscription account, or `insufficient_quota` / `billing_error` /
+HTTP `402`), `craze review` now skips remaining sibling routes that share the
+same billing pool for the rest of that run, logging `quota_pool_exhausted` on
+stderr and recording the skipped routes in `--json`'s `skipped` field (omitted
+when empty). For example, `craze review --target sol` fast-fails with exit `3`
+instead of trying `native/chatgpt/gpt-6.2-sol`, and `craze review --role
+review` jumps straight from `sol` to `opus`/`neon` on `attempt 2`. Skipping is
+strictly in-memory per invocation (no cooldown files on disk), never triggers
+on `sessionBudgetExceeded`, transient `rateLimitExceeded`, `auth` refusals, or
+unverified Codex startup errors, and keeps `codex` API keys, native `openai`
+API keys, and custom native endpoints in separate pools. Codex turn errors
+carrying HTTP `402` now also classify as `quota` (previously `agent`) across
+Codex sessions, making them eligible for fallback and quota-pool skipping in
+`craze review`.
+
 ### grok on the unified build
 
 Cursor's installer now switches `cursor-agent`, `agent` and `grok` to one
