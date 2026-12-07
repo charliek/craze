@@ -67,7 +67,7 @@ terminal: `craze ps` lists them, `craze attach` and `craze -c` rejoin one,
   refuses a model, effort or `--fast` a native model cannot take before it starts
   a session ([model checks](reference/cli.md#model-checks)).
 - **Claude Code sub-agents.** A plugin hands a task to a craze session on a
-  native, Grok, Cursor, Antigravity (Gemini) or Codex model, and returns the result ([Claude Code](getting-started/claude-code.md)).
+  native, Grok (Cursor's models included), Antigravity (Gemini) or Codex model, and returns the result ([Claude Code](getting-started/claude-code.md)).
 - **Side questions.** `/btw <question>` asks a quick question without adding to
   the session ([TUI reference](reference/tui.md#side-questions-btw)).
 - **Effort and speed.** `--effort` and `--fast`/`--no-fast` start a model at a

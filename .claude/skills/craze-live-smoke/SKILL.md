@@ -1,6 +1,6 @@
 ---
 name: craze-live-smoke
-description: Drive the real craze TUI live in a dedicated tmux server to verify a change by eye — a live smoke, tmux smoke, mac-mini smoke, ssh/256-colour colour check (decoding SGR codes), input-burst or typing check, or a layout check against the fake agent — with scratch HOME/CRAZE_HOME, bracketed-paste typing, bounded waits, and no paid turn beyond the owner's budget. Use when a change must be seen working against real cursor-agent, grok, claude or native, on Linux or the mac-mini.
+description: Drive the real craze TUI live in a dedicated tmux server to verify a change by eye — a live smoke, tmux smoke, mac-mini smoke, ssh/256-colour colour check (decoding SGR codes), input-burst or typing check, or a layout check against the fake agent — with scratch HOME/CRAZE_HOME, bracketed-paste typing, bounded waits, and no paid turn beyond the owner's budget. Use when a change must be seen working against real grok, claude or native, on Linux or the mac-mini.
 ---
 
 # craze live smoke
@@ -46,13 +46,16 @@ from `locale -a`), which the panes inherit: under `C`, tmux draws every non-ASCI
    that exits non-zero means the smoke may still be running: look, do not assume it ended. Smokes that share
    a `CRAZE_SMOKE_SOCK` share one server, so stopping any of them ends them all: leave it unset to keep
    smokes independent.
-2. **A scratch environment.** (A claude smoke keeps the real `HOME`: [below](#a-claude-smoke-the-real-home).)
+2. **A scratch environment.** (A claude smoke keeps the real `HOME`: [below](#a-claude-smoke-the-real-home); a
+   grok smoke reaches its sign-in through `GROK_HOME`: [below](#a-grok-smoke-grok_home).)
    Scratch `HOME`, `CRAZE_HOME` and `XDG_RUNTIME_DIR` (`mkdir -m 0700`), plus a
    short `CRAZE_RUNTIME_DIR` (`mktemp -d /tmp/czr.XXXX`): craze refuses a control socket path over 100 bytes
    (`internal/rundir`), and a scratch `XDG_RUNTIME_DIR` too long for one is passed over silently for the
    owner's own `/run/user/<uid>/craze`, while an unusable `CRAZE_RUNTIME_DIR` is an error. A scratch
    workspace, given to `smoke.sh start -c <dir>`: without it the pane starts in your own directory, and a
-   craze started there works in it (the owner's checkout included). A smoke is $0 by default: a dummy key
+   craze started there works in it (the owner's checkout included). Unset the driving shell's terminal-host
+   variables in the pane's `env` (`env -u` each `ROOST_*` one): a pane that inherits them can try to claim the
+   owner's terminal tab. A smoke is $0 by default: a dummy key
    such as `fw_dummy_0000…` when a provider needs one, and the fake model for a native turn (below). Never
    the owner's `~/.craze`, with one exception: a smoke that needs a real native turn (rule 5) funds it by
    copying `~/.craze/native/providers.toml` into the scratch `CRAZE_HOME/native/` (`cp`, then `chmod 0600`)
@@ -71,9 +74,9 @@ from `locale -a`), which the panes inherit: under `C`, tmux draws every non-ASCI
    the same token.
 4. **Waits.** Poll with `smoke.sh wait <name> <regex> <secs>`, always with a ceiling (at least `<secs>`;
    whole seconds, rounded up, on a bash older than 5). The composer is ready when its status row shows the
-   mode hint: wait on `'shift\+tab'`, not `bypass permissions`, which an error screen shows too. Against
-   cursor, wait about 12 s after the composer appears before typing a slash token: its command catalog
-   arrives seconds after `session/new`.
+   mode hint: wait on `'shift\+tab'`, not `bypass permissions`, which an error screen shows too. An ACP
+   agent's command catalog can arrive after `session/new`: before typing a slash token that needs one of
+   its commands, wait for the slash menu to list it rather than for a fixed time.
 5. **Never press an Enter that submits a prompt unless the smoke is meant to send.** A real model turn (funded
    only as rule 2 says) is allowed only within the owner's budget — a couple of dollars per run unless a fix
    needs more — and the report must say when one was spent (what, which model, roughly what it cost). Prefer
@@ -118,14 +121,27 @@ Its turns are real and land on the owner's Claude plan (plan 052's run settings)
   `isUsingOverage` true.
 - The report says how many turns were spent, on which models, and the utilization before and after.
 
+## A grok smoke: `GROK_HOME`
+
+grok keeps its sign-in in its home, `~/.grok` (`auth.json`; the unified build signs in through Cursor), which a
+scratch `HOME` hides. A grok smoke keeps rule 2's scratch `HOME`, `CRAZE_HOME`, `CRAZE_RUNTIME_DIR`,
+`XDG_RUNTIME_DIR` and workspace, adds `GROK_HOME=<the owner's home>/.grok` (an absolute path) to the pane's `env`,
+and leaves `PATH` alone so the owner's `grok` is found. Never print, copy or read anything under `~/.grok`, and
+never sign in yourself: if `grok` is not signed in, stop and ask the owner. Record `grok --version` (`[unified]` or
+not) in the report. Its turns are real and land on the owner's plan (unpriced): spend only the turns the owner's
+budget allows (rule 5), and say in the report how many were spent and on which models. grok also keeps its own
+session records under that home, so a smoke's grok sessions stay in the owner's `~/.grok` after the scratch
+directories are removed: that is expected (a scratch grok home would need a copy of the sign-in, which is not
+allowed); say so in the report and leave them, never delete anything under `~/.grok`.
+
 ## The mac-mini
 
 Read `~/.claude/plans/craze/mac-mini/README.md` first; `~/.claude/plans/craze/mac-mini/mac-health.sh` must print
 `MAC_HEALTH_OK` before any mac smoke. `smoke.sh --host mac` drives the smoke server through
-`~/.claude/plans/craze/mac-mini/mac-tmux.sh` (its panes belong to the GUI login session, so cursor-agent can
-reach the login keychain; over plain ssh it cannot). That `~` is the owner's home from the password database, not
-`$HOME`, so a scratch `HOME` exported around `smoke.sh` does not move it; `CRAZE_SMOKE_MAC_DIR` names another
-folder. Build a committed sha there with `mac-build.sh` from the
+`~/.claude/plans/craze/mac-mini/mac-tmux.sh` (its panes belong to the GUI login session, so an agent whose sign-in
+is in the login keychain, as `claude`'s is, can reach it; over plain ssh it may not). That `~` is the owner's home
+from the password database, not `$HOME`, so a scratch `HOME` exported around `smoke.sh` does not move it;
+`CRAZE_SMOKE_MAC_DIR` names another folder. Build a committed sha there with `mac-build.sh` from the
 same folder. Every remote tmux call must be bounded (`smoke.sh` bounds each at 20 s, as above, and refuses to run
 without a bounded runner): a tmux server blocked on a macOS privacy prompt hangs its clients for ever — see the
 runbook's "privacy-prompt trap". If the runbook or its scripts are missing, `smoke.sh --host mac` exits 3: ask

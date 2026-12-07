@@ -238,11 +238,12 @@ func (s *server) writeFakeStderr() {
 // rule all have a golden to stand on, and `nocommands` sends nothing at all.
 func (s *server) advertiseCommands() {
 	if silentCatalogScript(s.behaviour) {
-		// An agent that never advertises a catalog. Plugin rows stay
-		// provisional for the whole session then (plan 010 §3.2), which is the
-		// one state a golden cannot otherwise reach: the update lands the
-		// instant session/new is answered, so "before the catalog" is a race
-		// against the reader goroutine rather than a frame anyone can capture.
+		// An agent that never advertises a catalog: the session learns no
+		// agent commands, and no catalog update asks for a skill rescan, so
+		// every rescan a test sees is one it caused. Otherwise the update
+		// lands the instant session/new is answered, and "before the
+		// catalog" is a race against the reader goroutine rather than a
+		// state a test can hold.
 		return
 	}
 	if os.Getenv("CRAZE_FAKE_LATE_CATALOG") == "1" {
@@ -324,8 +325,8 @@ func (s *server) releaseLateCatalog() {
 }
 
 // silentCatalogScript names the scripts whose session/new advertises no
-// commands at all, so craze's own plugin rows stay provisionally qualified for
-// the whole session — the state the catalog wait of plan 010 §3.3 exists for.
+// commands at all (a SET-COMMANDS directive aside), so the session never
+// learns an agent command.
 func silentCatalogScript(script string) bool {
 	return script == "nocommands" || script == "callorder"
 }

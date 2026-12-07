@@ -1,8 +1,8 @@
 # Claude Code sub-agents
 
 This repository is a Claude Code plugin. It adds sub-agents that hand a task to
-a craze session — on craze's own **native** provider, **Grok**, **Cursor**,
-**Antigravity** or **Codex** — and return the session's result to Claude Code, the way a native Claude Code
+a craze session — on craze's own **native** provider, **Grok** (Cursor's models
+included), **Antigravity** or **Codex** — and return the session's result to Claude Code, the way a native Claude Code
 sub-agent returns its own. Use it to put another model on a task, to get a
 second opinion, or to run several models side by side.
 
@@ -56,15 +56,16 @@ Code's Agent tool, and another agent may load them or not.
 |-------|---------|
 | Cursor | `agent plugin marketplace add https://github.com/charliek/craze`, then install `craze` from that marketplace in Cursor |
 | Grok | `grok plugin install charliek/craze` (`grok plugin validate` accepts the plugin as it is) |
-| Antigravity | `agy plugin install <directory>` on a checkout: `git clone --depth 1 https://github.com/charliek/craze <dir>`. `agy` converts a Claude Code plugin as it installs it (the skill and the eight agents, into `~/.gemini/config/plugins/craze`); it copies the whole directory and refuses a symlink that points outside it, so install from a fresh clone rather than a working checkout |
+| Antigravity | `agy plugin install <directory>` on a checkout: `git clone --depth 1 https://github.com/charliek/craze <dir>`. `agy` converts a Claude Code plugin as it installs it (the skill and the seven agents, into `~/.gemini/config/plugins/craze`); it copies the whole directory and refuses a symlink that points outside it, so install from a fresh clone rather than a working checkout |
 
 A craze **native** session needs nothing: it reads the plugins Claude Code has
 enabled ([Claude content](../reference/configuration.md#claude-content-compatclaude)).
 craze still refuses each agent its own provider where it can tell who is
 calling ([Don't call yourself](#dont-call-yourself)). Where it cannot, the rule
-is the skill's alone: from Grok, which sets no marker craze trusts, and when two
-caller markers are set with no `CRAZE_SESSION_PROVIDER` (`CLAUDECODE=1` and
-`ANTIGRAVITY_AGENT`, say), which leaves the caller ambiguous.
+is the skill's alone: from Cursor's editor, whose `CURSOR_AGENT` craze does not
+read; from Grok on a craze 0.6.1 or older, which does not read `GROK_AGENT`;
+and when two caller markers are set with no `CRAZE_SESSION_PROVIDER`
+(`CLAUDECODE=1` and `ANTIGRAVITY_AGENT`, say), which leaves the caller ambiguous.
 
 ## The agents
 
@@ -80,7 +81,6 @@ as the prompt.
 | `craze:wonder` | native `muse-wonder-1.0`, effort high | hard tasks, at about three times Spark's price per token |
 | `craze:grok` | grok `grok-4.7`, effort high | Grok's own agent |
 | `craze:neon` | antigravity `gemini-4-neon`, effort high | Antigravity's agent (Gemini 4 Neon); no `mode=ask` |
-| `craze:cursor` | cursor `composer-2.5` | Cursor's agent |
 
 `craze:delegate` reads a first line naming the target, then the task:
 
@@ -89,17 +89,30 @@ target: native chatgpt/gpt-6.2-sol effort=high mode=plan
 Review internal/cache/evict.go for races. Report each one with the line and a fix.
 ```
 
-The provider is `native`, `cursor`, `grok`, `claude`, `antigravity` or `codex`
+The provider is `native`, `grok`, `claude`, `antigravity` or `codex`
 (`codex` needs a craze newer than 0.5.0; `claude` and
 `antigravity` take no `mode=ask`, and craze refuses `claude` from Claude Code itself:
 [below](#dont-call-yourself));
-the model, effort (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and mode (`plan` or
-`ask`) are optional. The
+the model, effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and mode (`plan` or
+`ask`) are optional. An effort counts only where the model offers that level
+(`none`, no reasoning, is one some of grok's GPT models list); [`--effort`](../reference/cli.md#flags)
+says what happens to one it does not. The
 native presets take the task alone, or an optional first line of `mode=plan` or
-`mode=ask` and `web=on` or `web=off`, in either order; `craze:grok` and `craze:cursor` take
+`mode=ask` and `web=on` or `web=off`, in either order; `craze:grok` takes
 `mode=` only, and `craze:neon` takes `mode=plan` only: it answers `mode=ask` with a refusal and
 runs nothing. An Antigravity session's asynchronous sub-agents may still be running when the
 turn ends, and their results are not in that turn's result.
+
+There is no cursor target and no cursor preset any more: Cursor's models run on
+grok's unified build, so name one through `craze:delegate`:
+
+```text
+target: grok composer-2.5 mode=plan
+Review internal/cache/evict.go for races. Report each one with the line and a fix.
+```
+
+A `target: cursor` line is answered with `delegate: invalid target line: cursor is
+retired; Cursor's models run on grok: target: grok composer-2.5`, and nothing runs.
 
 `web=on` (native only, `target:` line included: `target: native … web=on`) gives the session
 web search and page fetch, for information newer than the model's training or not in the
@@ -183,7 +196,7 @@ does that better:
 | Caller | Its provider | Use instead of craze |
 |--------|--------------|----------------------|
 | Claude Code | `claude` | the Agent tool |
-| Cursor | `cursor` | Cursor's own sub-agents |
+| Cursor | `grok` (Cursor's models run there) | Cursor's own sub-agents |
 | Grok | `grok` | Grok's own sub-agents |
 | Antigravity (`agy`) | `antigravity` | agy's own sub-agents |
 | Codex | `codex` | Codex's own sub-agents |
@@ -196,17 +209,20 @@ the caller's own provider, exit 2: `craze: this agent already runs on claude;
 use your own sub-agent tool for claude work, not craze (--allow-same-provider
 overrides)`. It knows a craze session by `CRAZE_SESSION_PROVIDER` (craze sets
 it for every agent it starts, native's shell included), Claude Code by
-`CLAUDECODE=1`, a standalone `cursor-agent` by `CURSOR_AGENT`, a standalone
+`CLAUDECODE=1`, a standalone `grok` by `GROK_AGENT=1` (a craze newer than 0.6.1;
+grok sets it in every shell command it runs, the unified build's Cursor CLI
+included, and only the value `1` counts), a standalone
 `agy` by `ANTIGRAVITY_AGENT` and a standalone `codex` by `CODEX_THREAD_ID`. With two or more of those and no
 `CRAZE_SESSION_PROVIDER`, one started the other and the caller is
-unknown, so craze does not refuse. Grok sets no marker craze
-trusts, so from Grok the rule is the text alone. The agents return the
+unknown, so craze does not refuse. craze does not read `CURSOR_AGENT`, which
+Cursor's editor may set without being the grok binary, so from Cursor's editor
+the rule is the text alone. The agents return the
 refusal as it is and do not retry; `--allow-same-provider` is for a person who
 means it.
 
 ## Claude as a target
 
-An agent that does not run on Claude — Cursor, Grok, Antigravity, Codex, or a native, cursor,
+An agent that does not run on Claude — Cursor, Grok, Antigravity, Codex, or a native,
 grok, antigravity or codex craze session — reaches [Claude on your plan](claude.md) through the
 skill's direct commands (it needs a craze newer than 0.3.0):
 
@@ -244,7 +260,7 @@ removes the shell (or sandboxes it read-only on `codex`).
 ## Permissions
 
 Claude Code's permission rules and hooks apply to Claude Code's own tools. A
-native, Grok, Cursor, Antigravity or Codex session's tools run inside craze, so **they do not
+native, Grok, Antigravity or Codex session's tools run inside craze, so **they do not
 apply to them** (a claude session, reached from another agent, is your own
 Claude Code and runs under your own rules and hooks; a codex session runs under
 your own Codex settings, and on `codex` both `mode=ask` and `mode=plan` run in
@@ -282,14 +298,14 @@ Claude Code applies `Edit` rules to its Write tool, and `//` marks an absolute p
 | Dispatched with the Agent tool | yes | yes (`craze:<name>`) |
 | Works in the caller's directory | yes | yes |
 | Read, edit, search and shell tools | Claude Code's | the provider's own |
-| Reads `CLAUDE.md` and rules | yes | native yes; cursor and grok read their own |
+| Reads `CLAUDE.md` and rules | yes | native yes; grok reads its own |
 | Background run, completion notice | yes | yes |
 | The caller's context stays clean | yes | yes: the last message and a footer |
 | SendMessage continues with context | yes | yes, also after the host has exited |
 | TaskStop stops the work | yes | cancels its craze turn: TaskStop signals the waiting command, which cancels its own turn (should it say the cancel was not confirmed, `craze cancel <short>`); the session's host is not in that command's process tree, so the session stays, and SendMessage continues it. `craze stop <short>` ends the session |
 | Turn longer than ten minutes | yes | `running`, then `craze wait` |
 | Watch it live | transcript view | `craze attach --session <short>` |
-| Cost reported | yes | native (`unpriced` on a ChatGPT plan); claude: unpriced, on your Claude plan; codex: unpriced, on your ChatGPT or OpenAI account; cursor and grok report none |
+| Cost reported | yes | native (`unpriced` on a ChatGPT plan); claude: unpriced, on your Claude plan; codex: unpriced, on your ChatGPT or OpenAI account; grok reports none |
 | Claude Code permission rules and hooks | apply | **do not apply** |
 | Read-only | a `tools` allow-list | `mode=plan` or `mode=ask` (OS-enforced read-only sandbox on `codex`; not a sandbox on the other providers) |
 | Asks during the turn | Claude Code's own flow | answered by craze's policy; a permission is `needs_input` |

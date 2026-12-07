@@ -45,8 +45,10 @@ Flags:
           grok-subagent-cancel-early cancel after the child finished
           commands    echo, but session/new advertises 24 commands with long
                       descriptions (one of them multi-line) for the slash menu
-          nocommands  echo, but session/new advertises no commands at all, so
-                      craze's own plugin rows stay provisionally qualified
+          nocommands  echo, but no available_commands_update ever comes
+                      (a SET-COMMANDS directive aside): the session learns no
+                      agent commands, and no catalog arrives to set off a
+                      skill rescan
           callorder   nocommands, and every reply ends with a receipt naming
                       each session/prompt and session/cancel read so far, in
                       arrival order

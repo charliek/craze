@@ -209,9 +209,11 @@ codex, native. Nothing that names cursor breaks silently:
   run](#upgrading-while-sessions-run)). Only where the old craze is still
   installed at the hub's path, beside the new one, does that hub start
   cursor, which then fails at its sign-in, as the old provider does on the
-  unified build (`agent: no supported auth method`). Either way, stop that hub
-  with `kill <pid>` (no session ends; `pgrep -fl 'craze hub'` finds it), and
-  the next command that needs a hub starts the new craze's.
+  unified build (``agent: no supported auth method (run `agent login`)``); that
+  line names no hub pid. Either way, stop that hub with `kill <pid>` (no
+  session ends; `pgrep -af 'craze hub'` on Linux, `pgrep -fl 'craze hub'` on
+  macOS, lists it with its binary's path), and the next command that needs a
+  hub starts the new craze's.
 - **Cursor sessions still running** keep running in their old host until they
   end. The new craze lists them (`craze ps`, the session list) and opens them
   under their own provider's name, but lends them nothing of grok's: they
@@ -231,6 +233,13 @@ codex, native. Nothing that names cursor breaks silently:
   start here: …`. A detached host whose agent exits at its start, outside the
   login session, still ends its error with the hint to start it from a
   terminal in the Mac's login session; the hint no longer names cursor.
+- **The `craze:cursor` preset is gone** from the Claude Code plugin, with no
+  replacement. Cursor's models run on grok: hand them to `craze:delegate`
+  with the first line `target: grok composer-2.5` (or another of Cursor's
+  models); for grok's own model, the `craze:grok` preset runs grok-4.7
+  ([Claude Code sub-agents](claude-code.md)). `craze:delegate` answers a
+  `target: cursor` line with `delegate: invalid target line: cursor is retired;
+  Cursor's models run on grok: target: grok composer-2.5`, and runs nothing.
 
 ## Since v0.6.0
 
