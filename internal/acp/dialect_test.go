@@ -8,24 +8,24 @@ import (
 	"testing"
 )
 
-// TestDialDefaultsToCursor pins the U1 contract: Dial speaks cursor, and
-// Spawn without a dialect does too.
-func TestDialDefaultsToCursor(t *testing.T) {
-	clientR, serverW := io.Pipe()
-	serverR, clientW := io.Pipe()
-	t.Cleanup(func() {
-		_ = clientR.Close()
-		_ = clientW.Close()
-		_ = serverR.Close()
-		_ = serverW.Close()
-	})
-	c := Dial(clientR, clientW)
-	t.Cleanup(func() { _ = c.Close() })
-	if c.Dialect() != DialectCursor {
-		t.Fatalf("dialect %q", c.Dialect())
-	}
-	if DialWithDialect(clientR, clientW, DialectGrok).Dialect() != DialectGrok {
-		t.Fatal("explicit dialect must stick")
+// TestDialWithDialectKeepsItsDialect: a client speaks the dialect it was
+// dialled with. There is no default dialect (plan 060): every caller names
+// the one it speaks.
+func TestDialWithDialectKeepsItsDialect(t *testing.T) {
+	for _, d := range []DialectID{DialectGrok, DialectClaude, DialectAntigravity} {
+		clientR, serverW := io.Pipe()
+		serverR, clientW := io.Pipe()
+		t.Cleanup(func() {
+			_ = clientR.Close()
+			_ = clientW.Close()
+			_ = serverR.Close()
+			_ = serverW.Close()
+		})
+		c := DialWithDialect(clientR, clientW, d)
+		t.Cleanup(func() { _ = c.Close() })
+		if c.Dialect() != d {
+			t.Fatalf("dialled %q, speaks %q", d, c.Dialect())
+		}
 	}
 }
 
@@ -44,22 +44,13 @@ func TestResolveBinaryCandidates(t *testing.T) {
 	if got, err := ResolveBinaryCandidates("", []string{"grok"}); err != nil || got != filepath.Join(dir, "grok") {
 		t.Fatalf("grok = %q, %v", got, err)
 	}
-	// The legacy default still finds cursor-agent first and agent second.
-	cursorDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(cursorDir, "agent"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", cursorDir)
-	if got, err := ResolveBinary(""); err != nil || got != filepath.Join(cursorDir, "agent") {
-		t.Fatalf("default = %q, %v", got, err)
-	}
 	explicit := filepath.Join(dir, "agent")
 	if got, err := ResolveBinaryCandidates(explicit, []string{"grok"}); err != nil || got != explicit {
 		t.Fatalf("explicit = %q, %v", got, err)
 	}
 	withEnv := filepath.Join(dir, "grok")
 	t.Setenv("CRAZE_AGENT_BIN", withEnv)
-	if got, err := ResolveBinaryCandidates("", []string{"cursor-agent", "agent"}); err != nil || got != withEnv {
+	if got, err := ResolveBinaryCandidates("", []string{"claude-agent-acp", "agent"}); err != nil || got != withEnv {
 		t.Fatalf("env override = %q, %v", got, err)
 	}
 	t.Setenv("CRAZE_AGENT_BIN", "")
@@ -82,7 +73,7 @@ func TestLookupBinaryNamesWhatItLookedFor(t *testing.T) {
 		candidates []string
 		want       string
 	}{
-		{"", []string{"cursor-agent", "agent"}, "agent binary not found: cursor-agent is not on PATH (also tried agent)"},
+		{"", []string{"grok", "agent"}, "agent binary not found: grok is not on PATH (also tried agent)"},
 		{"", []string{"a", "b", "c"}, "agent binary not found: a is not on PATH (also tried b, c)"},
 		{"", []string{"grok"}, "agent binary not found: grok is not on PATH"},
 		{missing, []string{"grok"}, "agent binary not found: " + missing},
@@ -94,15 +85,15 @@ func TestLookupBinaryNamesWhatItLookedFor(t *testing.T) {
 	}
 }
 
-// TestAuthenticateSendsMethodAndMeta pins the U1 auth shape: cursor sends
-// cursor_login with no _meta, grok sends its method with headless meta.
+// TestAuthenticateSendsMethodAndMeta pins the U1 auth shape: grok sends its
+// method with headless meta, and a call given no meta sends no _meta.
 func TestAuthenticateSendsMethodAndMeta(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		method string
 		meta   map[string]any
 	}{
-		{"cursor", AuthCursorLogin, nil},
+		{"no-meta", AuthCachedToken, nil},
 		{"grok-key", AuthXAIAPIKey, map[string]any{"headless": true}},
 		{"grok-token", AuthCachedToken, map[string]any{"headless": true}},
 	} {
@@ -115,7 +106,7 @@ func TestAuthenticateSendsMethodAndMeta(t *testing.T) {
 				_ = serverR.Close()
 				_ = serverW.Close()
 			})
-			client := Dial(clientR, clientW)
+			client := DialWithDialect(clientR, clientW, DialectGrok)
 			t.Cleanup(func() { _ = client.Close() })
 			srv := NewConn(serverR, serverW)
 			got := make(chan json.RawMessage, 1)
@@ -139,7 +130,7 @@ func TestAuthenticateSendsMethodAndMeta(t *testing.T) {
 				t.Fatalf("methodId %q", params.MethodID)
 			}
 			if tc.meta == nil && params.Meta != nil {
-				t.Fatalf("cursor must send no _meta: %v", params.Meta)
+				t.Fatalf("a call given no meta must send no _meta: %v", params.Meta)
 			}
 			if tc.meta != nil && params.Meta["headless"] != true {
 				t.Fatalf("meta %v", params.Meta)

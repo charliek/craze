@@ -114,9 +114,9 @@ func TestASetGateHoldsAWriterWhileItWaits(t *testing.T) {
 
 // sigintHoldSecondPrompt runs the sigint-hold script over a pipe, answers turn
 // 1 (echo: end_turn with no wait), and returns with turn 2's prompt on the wire.
-func sigintHoldSecondPrompt(t *testing.T) (*pmWire, json.RawMessage) {
+func sigintHoldSecondPrompt(t *testing.T) (*fakeWire, json.RawMessage) {
 	t.Helper()
-	w := dialPermodel(t, "sigint-hold")
+	w := dialFake(t, "sigint-hold")
 	w.ok(acp.MethodInitialize, map[string]any{"protocolVersion": acp.ProtocolVersion})
 	w.ok(acp.MethodSessionNew, map[string]any{"cwd": t.TempDir(), "mcpServers": []any{}})
 	resp, _ := w.call(acp.MethodSessionPrompt, map[string]any{
@@ -149,7 +149,7 @@ func stopReason(t *testing.T, m *acp.Message) string {
 
 // answerTo reads frames until the answer to id. With quiet > 0 it instead
 // requires that no answer arrives within quiet, and returns nil.
-func (w *pmWire) answerTo(id json.RawMessage, quiet time.Duration) *acp.Message {
+func (w *fakeWire) answerTo(id json.RawMessage, quiet time.Duration) *acp.Message {
 	w.t.Helper()
 	var timeout <-chan time.Time
 	if quiet > 0 {
@@ -169,8 +169,8 @@ func (w *pmWire) answerTo(id json.RawMessage, quiet time.Duration) *acp.Message 
 			}
 		case <-timeout:
 			return nil
-		case <-time.After(pmWait):
-			w.t.Fatalf("no answer within %v", pmWait)
+		case <-time.After(wireWait):
+			w.t.Fatalf("no answer within %v", wireWait)
 		}
 	}
 }
@@ -217,7 +217,7 @@ func TestSigintHoldTurnTwoEndsOnTheGate(t *testing.T) {
 // shared reader owns the FIFO, so the cancelled turn has no reader left to take
 // the byte meant for the turn after it. The gate writer stays open throughout:
 // opening it completes once the first held turn's reader has the FIFO open,
-// and every wait is bounded by pmWait.
+// and every wait is bounded by wireWait.
 func TestSigintHoldCancelledTurnDoesNotTakeTheNextGateByte(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "gate")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {

@@ -192,14 +192,14 @@ def _wait_entry_gone(home: Path, entry: dict, timeout: float = WAIT) -> None:
 
 
 def _seed_saved(home: Path, workspace: Path, title: str) -> None:
-    """A past run's row in HOME's index: a cursor session with a craze id,
+    """A past run's row in HOME's index: a grok session with a craze id,
     that ran in workspace -- saved, and running nowhere."""
     workspace.mkdir(exist_ok=True)
     index = home / ".craze" / "sessions.jsonl"
     index.parent.mkdir(parents=True, exist_ok=True)
     row = {
         "sessionId": "saved-1",
-        "provider": "cursor",
+        "provider": "grok",
         "cwd": str(workspace.resolve()),
         "title": title,
         "pinned": False,
@@ -268,8 +268,8 @@ def test_the_list_groups_regroups_cancels_and_closes(craze_bin: Path, fake_agent
         _tui(craze_bin, fake_agent_bin, home, home / "alpha") as a,
         _tui(craze_bin, fake_agent_bin, home, home / "bravo", script="hang-ack") as b,
     ):
-        a.wait_contains("cursor", timeout=WAIT)
-        b.wait_contains("cursor", timeout=WAIT)
+        a.wait_contains("grok", timeout=WAIT)
+        b.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         # bravo's turn runs until it is cancelled, and a second prompt waits
         # in its queue behind it.
@@ -389,8 +389,8 @@ def test_enter_opens_a_session_in_place_and_ctrl_d_leaves_them_running(
         _tui(craze_bin, fake_agent_bin, home, home / "alpha") as a,
         _tui(craze_bin, fake_agent_bin, home, home / "bravo") as b,
     ):
-        a.wait_contains("cursor", timeout=WAIT)
-        b.wait_contains("cursor", timeout=WAIT)
+        a.wait_contains("grok", timeout=WAIT)
+        b.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         _prompt(b, "bravo one")
         alpha, bravo = _entry(home, home / "alpha"), _entry(home, home / "bravo")
@@ -400,7 +400,7 @@ def test_enter_opens_a_session_in_place_and_ctrl_d_leaves_them_running(
         _select(a, sa, "bravo's row", lambda r: "bravo one" in r)
         a.write(ENTER)
         rows = _wait_screen(
-            sa, "bravo's session opened here", lambda rows: rows[0].startswith("─ bravo one · cursor · bravo ")
+            sa, "bravo's session opened here", lambda rows: rows[0].startswith("─ bravo one · grok · bravo ")
         )
         assert rows[0].endswith("← sessions ─"), sa.dump()
         # Its transcript comes with its first restore, and the status row
@@ -409,7 +409,7 @@ def test_enter_opens_a_session_in_place_and_ctrl_d_leaves_them_running(
             sa,
             "bravo's transcript, and bravo up",
             lambda rows: (
-                any("echo: bravo one" in r for r in rows) and any(r.startswith("bravo │ cursor") for r in rows)
+                any("echo: bravo one" in r for r in rows) and any(r.startswith("bravo │ grok") for r in rows)
             ),
         )
         mark = b.mark()
@@ -440,8 +440,8 @@ def test_an_unreachable_host_shows_a_question_mark(craze_bin: Path, fake_agent_b
         _tui(craze_bin, fake_agent_bin, home, home / "alpha") as a,
         _tui(craze_bin, fake_agent_bin, home, home / "bravo") as b,
     ):
-        a.wait_contains("cursor", timeout=WAIT)
-        b.wait_contains("cursor", timeout=WAIT)
+        a.wait_contains("grok", timeout=WAIT)
+        b.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         _prompt(b, "bravo one")
         bravo = _entry(home, home / "bravo")
@@ -481,9 +481,20 @@ def test_a_saved_session_resumes_in_place(craze_bin: Path, fake_agent_bin: Path,
     this terminal left runs on."""
     home = tmp_path
     _seed_saved(home, home / "charlie", "the saved one")
-    # permodel: a fake cursor that answers session/new and session/load both.
-    with _tui(craze_bin, fake_agent_bin, home, home / "alpha", script="permodel") as a:
-        a.wait_contains("cursor", timeout=WAIT)
+    # No one grok script answers both session/new and session/load (grok-load
+    # refuses session/new), so the agent is the fake behind a wrapper that
+    # picks by the directory it runs in: grok-load in charlie, where the saved
+    # session is loaded, grok-echo everywhere else.
+    by_dir = home / "fake-by-dir"
+    by_dir.write_text(
+        "#!/bin/sh\n"
+        'case "$(pwd -P)" in */charlie) CRAZE_FAKE_SCRIPT=grok-load; export CRAZE_FAKE_SCRIPT ;; esac\n'
+        f'exec "{fake_agent_bin}" "$@"\n',
+        encoding="utf-8",
+    )
+    by_dir.chmod(0o755)
+    with _tui(craze_bin, by_dir, home, home / "alpha", script="grok-echo") as a:
+        a.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         alpha = _entry(home, home / "alpha")
 
@@ -496,7 +507,7 @@ def test_a_saved_session_resumes_in_place(craze_bin: Path, fake_agent_bin: Path,
         _wait_screen(sa, "the saved group open", lambda rows: any("▾ saved · 1 not running" in r for r in rows))
         rows = _select(a, sa, "the saved row", lambda r: "the saved one" in r)
         row = rows[_selected(rows)]
-        assert _glyph(row) == SAVED and "cursor" in row and "charlie" in row, sa.dump()
+        assert _glyph(row) == SAVED and "grok" in row and "charlie" in row, sa.dump()
         assert "enter resume" in _hint(rows), sa.dump()
 
         a.write(ENTER)
@@ -505,8 +516,8 @@ def test_a_saved_session_resumes_in_place(craze_bin: Path, fake_agent_bin: Path,
             sa,
             "the saved session resumed here, and up",
             lambda rows: (
-                rows[0].startswith("─ the saved one · cursor · charlie ")
-                and any(r.startswith("charlie │ cursor") for r in rows)
+                rows[0].startswith("─ the saved one · grok · charlie ")
+                and any(r.startswith("charlie │ grok") for r in rows)
             ),
         )
         entry = _entry(home, home / "charlie")

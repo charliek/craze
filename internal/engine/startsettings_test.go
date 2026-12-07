@@ -104,10 +104,11 @@ func index(t *testing.T, calls []string, call string) int {
 	return at[0]
 }
 
-// TestAPromptCannotOvertakeTheStartSettings: with each set held on the wire,
-// Start has not returned and a prompt is refused, not queued behind it; once
-// both are answered and Start has returned the prompt is admitted, and the
-// agent read it after both sets. The negative control is the same record of a
+// TestAPromptCannotOvertakeTheStartSettings: with each set held on the wire —
+// the start model, then its effort and fast (grok's gpt-6.2-sol, a model that
+// offers both) — Start has not returned and a prompt is refused, not queued
+// behind it; once all are answered and Start has returned the prompt is
+// admitted, and the agent read it after every set. The negative control is the same record of a
 // setting made after Start — by a client's Set, once a prompt is on the wire:
 // the record shows that prompt first, so it does show a prompt overtaking a
 // setting when one does.
@@ -121,7 +122,7 @@ func TestAPromptCannotOvertakeTheStartSettings(t *testing.T) {
 		on := true
 		sess := agent.New(agent.Options{
 			Binary: fakeAgentBin(t), ExtraArgs: []string{"-script=effort"},
-			Workspace: t.TempDir(), Stderr: io.Discard, Effort: "low", Fast: &on,
+			Workspace: t.TempDir(), Stderr: io.Discard, Model: "gpt-6.2-sol", Effort: "low", Fast: &on,
 		})
 		e, err := engine.New(sess, engine.Options{})
 		if err != nil {
@@ -131,7 +132,7 @@ func TestAPromptCannotOvertakeTheStartSettings(t *testing.T) {
 		p := readPrimary(t, e, false)
 		started := make(chan error, 1)
 		go func() { started <- e.Start(ctx) }()
-		for _, set := range []string{"effort=low", "fast=true"} {
+		for _, set := range []string{"model=gpt-6.2-sol", "reasoning_effort=low", "fast=true"} {
 			waitCall(t, calls, "session/set_config_option "+set)
 			if res, err := e.Submit(engine.Command{}, "first", engine.SubmitQueue, ""); !errors.Is(err, engine.ErrNotAccepting) {
 				t.Fatalf("a prompt while %s is on the wire: %+v, %v; want refused", set, res, err)
@@ -149,7 +150,7 @@ func TestAPromptCannotOvertakeTheStartSettings(t *testing.T) {
 				t.Fatalf("Start: %v", err)
 			}
 		case <-ctx.Done():
-			t.Fatal("Start did not return once both sets were answered")
+			t.Fatal("Start did not return once every set was answered")
 		}
 		res, err := e.Submit(engine.Command{}, "first", engine.SubmitQueue, "")
 		if err != nil || res.Turn == "" {
@@ -158,14 +159,14 @@ func TestAPromptCannotOvertakeTheStartSettings(t *testing.T) {
 		p.waitFor(t, 0, endedTurn(res.Turn))
 		got := calls()
 		prompt := index(t, got, "session/prompt")
-		if index(t, got, "session/set_config_option effort=low") > prompt || index(t, got, "session/set_config_option fast=true") > prompt {
+		if index(t, got, "session/set_config_option reasoning_effort=low") > prompt || index(t, got, "session/set_config_option fast=true") > prompt {
 			t.Fatalf("the agent read the prompt before a start setting: %q", got)
 		}
 		cfg := map[string]string{}
 		for _, o := range e.State().Config {
 			cfg[o.ID] = o.Current
 		}
-		if cfg["effort"] != "low" || cfg["fast"] != "true" {
+		if cfg["reasoning_effort"] != "low" || cfg["fast"] != "true" {
 			t.Fatalf("the session is at %v", cfg)
 		}
 	})
@@ -197,17 +198,17 @@ func TestAPromptCannotOvertakeTheStartSettings(t *testing.T) {
 		waitCall(t, calls, "session/prompt")
 		set := make(chan error, 1)
 		go func() {
-			_, err := e.Set(ctx, engine.Command{}, engine.Setting{Kind: engine.SettingConfig, ID: "effort", Value: "low"})
+			_, err := e.Set(ctx, engine.Command{}, engine.Setting{Kind: engine.SettingConfig, ID: "reasoning_effort", Value: "low"})
 			set <- err
 		}()
-		waitCall(t, calls, "session/set_config_option effort=low")
+		waitCall(t, calls, "session/set_config_option reasoning_effort=low")
 		release()
 		if err := <-set; err != nil {
 			t.Fatalf("Set: %v", err)
 		}
 		p.waitFor(t, 0, endedTurn(res.Turn))
 		got := calls()
-		if index(t, got, "session/prompt") > index(t, got, "session/set_config_option effort=low") {
+		if index(t, got, "session/prompt") > index(t, got, "session/set_config_option reasoning_effort=low") {
 			t.Fatalf("the record does not show the prompt ahead of the late setting: %q", got)
 		}
 	})

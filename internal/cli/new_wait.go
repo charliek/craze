@@ -12,6 +12,7 @@ import (
 
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/errkind"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/tui"
 )
 
@@ -87,7 +88,13 @@ func runNewWait(cmd *cobra.Command, f *newFlags, args []string, sigs <-chan os.S
 	// does not carry.
 	configured := ""
 	if provider == "" {
-		configured = tui.ConfigProvider()
+		configured = strings.TrimSpace(tui.ConfigProvider())
+		// A retired default resolves to its successor, said on stderr (plan
+		// 060 A2): config.toml is left as it is, and nothing is persisted.
+		if r, ok := retired.Lookup(configured); ok {
+			warnRetiredProvider(cmd.ErrOrStderr(), configured, configSource)
+			configured = r.Successor
+		}
 	}
 	// The self-delegation guard (plan 052 § J2, R2-6), on the provider this
 	// starts — before the prompt is read, so a refused --remove-prompt-file
@@ -105,7 +112,7 @@ func runNewWait(cmd *cobra.Command, f *newFlags, args []string, sigs <-chan os.S
 	// before the prompt is read, so --prompt-file and --remove-prompt-file's
 	// file are left as they were, and ahead of the model check below, which
 	// it wins over (no model notice is said).
-	if err := newWaitWebCheck(f, provider); err != nil {
+	if err := newWaitWebCheck(f, cmp.Or(provider, configured)); err != nil {
 		return failJSON(stdout, r.out, err)
 	}
 	// Under --timeout and the signals, as the rest of the command (C3 review

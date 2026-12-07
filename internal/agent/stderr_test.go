@@ -397,7 +397,7 @@ func TestCrazesOwnNotesAreNotTheAgents(t *testing.T) {
 		Workspace:  t.TempDir(),
 		Force:      true,
 		Stderr:     &own,
-		PluginDirs: []string{filepath.Join(t.TempDir(), "not-there")},
+		Effort:     "no-such-level",
 		JournalDir: dir,
 	})
 	w := journalOf(t, s.log)
@@ -405,11 +405,11 @@ func TestCrazesOwnNotesAreNotTheAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeJournaled(t, s, w)
-	if !strings.Contains(own.String(), "plugin dir") {
+	if !strings.Contains(own.String(), "no-such-level") {
 		t.Fatalf("craze's own note never reached Options.Stderr: %q", own.String())
 	}
 	for _, n := range diags(fileLines(t, w), journal.DiagAgentStderr) {
-		if text, _ := n["text"].(string); strings.Contains(text, "plugin dir") {
+		if text, _ := n["text"].(string); strings.Contains(text, "no-such-level") {
 			t.Fatalf("craze's own note was journaled as the agent's stderr: %q", text)
 		}
 	}

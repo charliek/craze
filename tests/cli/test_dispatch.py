@@ -109,13 +109,13 @@ def test_a_prompt_starts_a_session_in_another_workspace(craze_bin: Path, fake_ag
     bravo = home / "bravo"
     bravo.mkdir()
     with _tab(craze_bin, fake_agent_bin, home, home / "alpha") as a:
-        a.wait_contains("cursor", timeout=WAIT)
+        a.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         sa = Screen(a)
         _open_list(a, sa, "alpha's own row", lambda rows: _group(rows, "idle") is not None)
 
         rows = _type(a, sa, "@~/bravo tidy the changelog")
-        assert "new session → ~/bravo · cursor" in _rule(rows), sa.dump()
+        assert "new session → ~/bravo · grok" in _rule(rows), sa.dump()
         a.write(ENTER)
         _wait_hint(sa, "the dispatch's outcome", "started in ~/bravo", timeout=SPAWN)
         entry = _entry(home, bravo, timeout=SPAWN)
@@ -144,7 +144,7 @@ def test_an_at_directory_alone_opens_an_unstarted_session(
     bravo = home / "bravo"
     bravo.mkdir()
     with _tab(craze_bin, fake_agent_bin, home, home / "alpha") as a:
-        a.wait_contains("cursor", timeout=WAIT)
+        a.wait_contains("grok", timeout=WAIT)
         _prompt(a, "alpha one")
         sa = Screen(a)
         _open_list(a, sa, "alpha's own row", lambda rows: _group(rows, "idle") is not None)
@@ -157,7 +157,7 @@ def test_an_at_directory_alone_opens_an_unstarted_session(
         _wait_screen(
             sa,
             "the pick written and bound",
-            lambda rows: _input(rows).startswith("❯ @~/bravo") and "new session → ~/bravo · cursor" in _rule(rows),
+            lambda rows: _input(rows).startswith("❯ @~/bravo") and "new session → ~/bravo · grok" in _rule(rows),
         )
         # One spawn so far -- this terminal's own session's -- and one log.
         logs = _host_logs(home)
@@ -166,7 +166,7 @@ def test_an_at_directory_alone_opens_an_unstarted_session(
         # The band drawn: the TUI has handled the enter, and nothing is
         # spawned for the session in its handling.
         _wait_screen(
-            sa, "the unstarted session in place", lambda rows: rows[0].startswith("─ new session · cursor · ~/bravo ")
+            sa, "the unstarted session in place", lambda rows: rows[0].startswith("─ new session · grok · ~/bravo ")
         )
         assert not _hosts_in(home, bravo), _entries(home)
 
@@ -174,7 +174,7 @@ def test_an_at_directory_alone_opens_an_unstarted_session(
         a.write(b"first words" + ENTER)
         a.wait_contains_since("echo: first words", mark, timeout=SPAWN)
         entry = _entry(home, bravo, timeout=WAIT)
-        _wait_screen(sa, "the session up in bravo", lambda rows: "· cursor · bravo " in rows[0])
+        _wait_screen(sa, "the session up in bravo", lambda rows: "· grok · bravo " in rows[0])
         row = _index_row(home, entry["crazeSessionId"])
         assert Path(row["cwd"]).resolve() == bravo.resolve(), row
         # And nothing else was spawned for it. This is the end-to-end
@@ -192,34 +192,36 @@ def test_an_at_directory_alone_opens_an_unstarted_session(
 
 
 def test_provider_and_model_change_the_next_dispatch(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path) -> None:
-    """AC11: the host of this terminal's cursor session records the catalog
+    """AC11: the host of this terminal's grok session records the catalog
     its agent installed (the catalog cache); `/model` lists it, its age in
-    the title, and a model chosen from it is the next dispatch's --model --
-    the catalog's own `default` model included (--model=default), which is
-    not the agent's own default listed above it (no --model at all).
+    the title, and a model chosen from it is the next dispatch's --model.
     `/effort high` and `/fast on` (plan 032 C17) are that dispatch's --effort
-    and --fast, and `default` clears both for the next one.
+    and --fast, and `default` clears both for the next one; the agent's own
+    default (listed above the catalog) is no --model at all.
     `/provider native` resets the model to native's default from its model
     table, and the next dispatch runs native on it -- no agent binary."""
     home = tmp_path
-    bravo, charlie, delta, echo = home / "bravo", home / "charlie", home / "delta", home / "echo"
-    for d in (bravo, charlie, delta, echo):
+    bravo, charlie, echo = home / "bravo", home / "charlie", home / "echo"
+    for d in (bravo, charlie, echo):
         d.mkdir()
     fixture = SSEFixture().start()
     try:
         write_native_config(home / ".craze" / "native", fixture.base_url)
         with _tab(craze_bin, fake_agent_bin, home, home / "alpha") as a:
-            a.wait_contains("cursor", timeout=WAIT)
+            a.wait_contains("grok", timeout=WAIT)
             _prompt(a, "alpha one")
-            catalog = home / ".cache" / "craze" / "catalogs" / "cursor.json"
+            catalog = home / ".cache" / "craze" / "catalogs" / "grok.json"
             deadline = time.monotonic() + WAIT
             while not catalog.exists() and time.monotonic() < deadline:
                 time.sleep(0.05)
             assert catalog.exists(), f"no catalog cache at {catalog} after {WAIT}s"
             cached = json.loads(catalog.read_text(encoding="utf-8"))
-            assert cached["provider"] == "cursor" and [m["id"] for m in cached["models"]] == ["default", "composer"], (
-                cached
-            )
+            assert cached["provider"] == "grok" and [m["id"] for m in cached["models"]] == [
+                "composer-2.5",
+                "gpt-6.2-sol",
+                "muse-spark-1.3",
+                "kimi-k3",
+            ], cached
 
             sa = Screen(a)
             _open_list(a, sa, "alpha's own row", lambda rows: _group(rows, "idle") is not None)
@@ -228,62 +230,38 @@ def test_provider_and_model_change_the_next_dispatch(craze_bin: Path, fake_agent
                 sa,
                 "/model comp",
                 lambda rows: (
-                    any("cursor models for new sessions · last seen" in r for r in rows)
-                    and any(r.startswith("❯ Composer") for r in rows[:-4])
+                    any("grok models for new sessions · last seen" in r for r in rows)
+                    and any(r.startswith("❯ Composer 2.5") for r in rows[:-4])
                 ),
             )
             a.write(ENTER)
-            rows = _wait_hint(sa, "the model chosen", "new sessions use cursor · Composer")
-            assert "· cursor · Composer ─" in _rule(rows), sa.dump()
+            rows = _wait_hint(sa, "the model chosen", "new sessions use grok · Composer 2.5")
+            assert "· grok · Composer 2.5 ─" in _rule(rows), sa.dump()
 
             # /effort and /fast, each revealed by its prefix and chosen from
-            # its values (C17): the fake agent offers neither, so its host
-            # notes them unmatched and starts the session anyway.
+            # its values (C17): passed to the dispatch as asked, whatever the
+            # model offers (its host notes a setting it does not offer).
             _type(a, sa, "/effort high", lambda rows: any(r.startswith("❯ high") for r in rows[:-4]))
             a.write(ENTER)
-            _wait_hint(sa, "the effort chosen", "new sessions use cursor · Composer · high")
+            _wait_hint(sa, "the effort chosen", "new sessions use grok · Composer 2.5 · high")
             _type(a, sa, "/fast on", lambda rows: any(r.startswith("❯ on") for r in rows[:-4]))
             a.write(ENTER)
-            rows = _wait_hint(sa, "fast mode chosen", "new sessions use cursor · Composer · high · fast")
-            assert "· cursor · Composer · high · fast ─" in _rule(rows), sa.dump()
+            rows = _wait_hint(sa, "fast mode chosen", "new sessions use grok · Composer 2.5 · high · fast")
+            assert "· grok · Composer 2.5 · high · fast ─" in _rule(rows), sa.dump()
 
             _type(a, sa, "@~/bravo on composer")
             a.write(ENTER)
             _wait_hint(sa, "the first dispatch's outcome", "started in ~/bravo", timeout=SPAWN)
             argv = _argv(_entry(home, bravo, timeout=SPAWN)["pid"])
-            assert "--provider=cursor" in argv and "--model=composer" in argv, argv
+            assert "--provider=grok" in argv and "--model=composer-2.5" in argv, argv
             assert "--effort=high" in argv and "--fast" in argv, argv
 
             for line in ("/effort default", "/fast default"):
                 _type(a, sa, line, lambda rows: any(r.startswith("❯ default") for r in rows[:-4]))
                 a.write(ENTER)
                 _wait_screen(sa, f"{line} applied", lambda rows: _input(rows).startswith("❯ type a prompt"))
-            rows = _wait_hint(sa, "both cleared", "new sessions use cursor · Composer")
-            assert "· cursor · Composer ─" in _rule(rows), sa.dump()
-
-            # The fake agent's catalog has a model whose id is `default`: it
-            # is listed as itself, under the agent's own default (C15r).
-            _type(
-                a,
-                sa,
-                "/model defa",
-                lambda rows: (
-                    any(r.startswith("❯ default") and "the agent's own choice" in r for r in rows[:-4])
-                    and any(r.startswith("  Default") for r in rows[:-4])
-                ),
-            )
-            a.write(DOWN)
-            _wait_screen(
-                sa, "the catalog's default highlighted", lambda rows: any(r.startswith("❯ Default") for r in rows[:-4])
-            )
-            a.write(ENTER)
-            _wait_hint(sa, "the catalog's default chosen", "new sessions use cursor · Default")
-            _type(a, sa, "@~/delta on the catalog's default")
-            a.write(ENTER)
-            _wait_hint(sa, "the catalog's default dispatch", "started in ~/delta", timeout=SPAWN)
-            argv = _argv(_entry(home, delta, timeout=SPAWN)["pid"])
-            assert "--model=default" in argv, argv
-            assert not any(arg.startswith(("--effort", "--fast", "--no-fast")) for arg in argv), argv
+            rows = _wait_hint(sa, "both cleared", "new sessions use grok · Composer 2.5")
+            assert "· grok · Composer 2.5 ─" in _rule(rows), sa.dump()
 
             _type(
                 a,
@@ -292,8 +270,8 @@ def test_provider_and_model_change_the_next_dispatch(craze_bin: Path, fake_agent
                 lambda rows: any(r.startswith("❯ default") and "the agent's own choice" in r for r in rows[:-4]),
             )
             a.write(ENTER)
-            rows = _wait_hint(sa, "the agent's own default chosen", "new sessions use cursor · default")
-            assert "· cursor · default ─" in _rule(rows), sa.dump()
+            rows = _wait_hint(sa, "the agent's own default chosen", "new sessions use grok · default")
+            assert "· grok · default ─" in _rule(rows), sa.dump()
             _type(a, sa, "@~/echo on the agent's own")
             a.write(ENTER)
             _wait_hint(sa, "the agent's own default dispatch", "started in ~/echo", timeout=SPAWN)

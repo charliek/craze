@@ -421,9 +421,11 @@ func TestServeReplaysALongLoadWithNoClient(t *testing.T) {
 	}{{"by craze id", false}, {"a legacy row by its key", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, ws := serveHome(t)
-			t.Setenv("CRAZE_FAKE_SCRIPT", "load-long")
-			row := sessions.Row{SessionID: "long-1", Provider: "cursor", CWD: absDir(ws), Title: "the long one"}
-			id := "cursor:long-1"
+			t.Setenv("CRAZE_FAKE_SCRIPT", "grok-load-long")
+			t.Setenv("XAI_API_KEY", "")
+			t.Setenv("GROK_CODE_XAI_API_KEY", "")
+			row := sessions.Row{SessionID: "long-1", Provider: "grok", CWD: absDir(ws), Title: "the long one"}
+			id := "grok:long-1"
 			if !tc.legacy {
 				row.CrazeID = "0199aaaa-bbbb-7ccc-8ddd-000000000001"
 				id = row.CrazeID
@@ -431,7 +433,7 @@ func TestServeReplaysALongLoadWithNoClient(t *testing.T) {
 			seedIndexRow(t, row)
 			r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--load", id)
 			e := r.waitServing(t, env, true)
-			stored, ok, err := (&sessions.Store{}).Find("cursor", "long-1")
+			stored, ok, err := (&sessions.Store{}).Find("grok", "long-1")
 			if err != nil || !ok {
 				t.Fatalf("the row: %v, %v", ok, err)
 			}
@@ -491,11 +493,11 @@ func holdLoaders(t *testing.T) (arrived <-chan sessions.Row, release func()) {
 func TestServeTwoLegacyLoadsAtOnceOneWins(t *testing.T) {
 	env, ws := serveHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
-	seedIndexRow(t, sessions.Row{SessionID: "legacy-1", Provider: "cursor", CWD: absDir(ws)})
+	seedIndexRow(t, sessions.Row{SessionID: "legacy-1", Provider: "grok", CWD: absDir(ws)})
 	fake := fakeAgentPath(t)
 	arrived, release := holdLoaders(t)
-	a := runServeIn(t, hostEnv{}, "--agent-bin", fake, "--load", "cursor:legacy-1")
-	b := runServeIn(t, hostEnv{}, "--agent-bin", fake, "--load", "cursor:legacy-1")
+	a := runServeIn(t, hostEnv{}, "--agent-bin", fake, "--load", "grok:legacy-1")
+	b := runServeIn(t, hostEnv{}, "--agent-bin", fake, "--load", "grok:legacy-1")
 	// Before runServeIn's own cleanups: a test that fails while a loader is
 	// held lets it go, so it can still return.
 	t.Cleanup(release)
@@ -532,7 +534,7 @@ func TestServeTwoLegacyLoadsAtOnceOneWins(t *testing.T) {
 	if e.CrazeSessionID != held.CrazeID {
 		t.Fatalf("the winner serves %s, the loser was refused %s", e.CrazeSessionID, held.CrazeID)
 	}
-	stored, _, _ := (&sessions.Store{}).Find("cursor", "legacy-1")
+	stored, _, _ := (&sessions.Store{}).Find("grok", "legacy-1")
 	if stored.CrazeID != held.CrazeID {
 		t.Fatalf("the row's id %q, the claim's %q", stored.CrazeID, held.CrazeID)
 	}
@@ -720,15 +722,14 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 		{
 			name: "a new session", script: "echo",
 			argv: func(ws string) []string {
-				return []string{"--agent-bin", fake, "--workspace", ws, "--provider", "cursor", "--model", "m-1",
+				return []string{"--agent-bin", fake, "--workspace", ws, "--provider", "grok", "--model", "gpt-6.2-sol",
 					"--effort", "low", "--no-fast",
-					"--ask", "--no-force", "--plugin-dir", "/p/one", "--plugin-dir", "/p/two"}
+					"--ask", "--no-force"}
 			},
 			check: func(t *testing.T, ws string, o agent.Options) {
-				if o.Binary != fake || o.Workspace != ws || o.Provider == nil || o.Provider.Name() != "cursor" ||
-					o.Model != "m-1" || o.Effort != "low" || o.Fast == nil || *o.Fast ||
-					o.Mode != "ask" || o.Force || !slices.Equal(o.PluginDirs, []string{"/p/one", "/p/two"}) ||
-					o.LoadSessionID != "" {
+				if o.Binary != fake || o.Workspace != ws || o.Provider == nil || o.Provider.Name() != "grok" ||
+					o.Model != "gpt-6.2-sol" || o.Effort != "low" || o.Fast == nil || *o.Fast ||
+					o.Mode != "ask" || o.Force || o.LoadSessionID != "" {
 					t.Fatalf("options %+v", o)
 				}
 				// A host's start failure says the agent's own words (plan
@@ -740,14 +741,15 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 			mode: protocol.PermissionPrompt,
 		},
 		{
-			// grok speaks its own dialect: the cursor-shaped echo script would
-			// fail its start on auth.
-			name: "plan, force, another provider", script: "grok-echo",
+			// antigravity speaks its own dialect (agy's auth methods and
+			// config-option catalog), which the fake's base (grok) echo
+			// script does not, so the case runs antigravity-basic.
+			name: "plan, force, another provider", script: "antigravity-basic",
 			argv: func(ws string) []string {
-				return []string{"--agent-bin", fake, "--workspace", ws, "--provider", "grok", "--plan", "--force"}
+				return []string{"--agent-bin", fake, "--workspace", ws, "--provider", "antigravity", "--plan", "--force"}
 			},
 			check: func(t *testing.T, ws string, o agent.Options) {
-				if o.Provider == nil || o.Provider.Name() != "grok" || o.Mode != "plan" || !o.Force || o.Model != "" ||
+				if o.Provider == nil || o.Provider.Name() != "antigravity" || o.Mode != "plan" || !o.Force || o.Model != "" ||
 					o.Effort != "" || o.Fast != nil {
 					t.Fatalf("options %+v", o)
 				}
@@ -758,8 +760,8 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 			name: "--continue", script: "load",
 			argv: func(ws string) []string { return []string{"--agent-bin", fake, "--workspace", ws, "-c"} },
 			load: &load{session: "newer", rows: []sessions.Row{
-				{SessionID: "older", Provider: "cursor", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000011", Title: "older"},
-				{SessionID: "newer", Provider: "cursor", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000012", Title: "newer"},
+				{SessionID: "older", Provider: "grok", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000011", Title: "older"},
+				{SessionID: "newer", Provider: "grok", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000012", Title: "newer"},
 			}},
 			check: func(t *testing.T, ws string, o agent.Options) {
 				if o.Workspace != ws || o.Title != "newer" {
@@ -774,7 +776,7 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 				return []string{"--agent-bin", fake, "--load", "0199aaaa-bbbb-7ccc-8ddd-000000000021"}
 			},
 			load: &load{session: "by-id", rows: []sessions.Row{
-				{SessionID: "by-id", Provider: "cursor", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000021", Title: "by id"},
+				{SessionID: "by-id", Provider: "grok", CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000021", Title: "by id"},
 			}},
 			check: func(t *testing.T, ws string, o agent.Options) {
 				if o.Workspace != absDir(ws) || o.Title != "by id" {
@@ -786,9 +788,9 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 		{
 			name: "--load a legacy row by its key", script: "load",
 			argv: func(ws string) []string {
-				return []string{"--agent-bin", fake, "--workspace", ws, "--load", "cursor:legacy-2"}
+				return []string{"--agent-bin", fake, "--workspace", ws, "--load", "grok:legacy-2"}
 			},
-			load: &load{session: "legacy-2", rows: []sessions.Row{{SessionID: "legacy-2", Provider: "cursor", Title: "legacy"}}},
+			load: &load{session: "legacy-2", rows: []sessions.Row{{SessionID: "legacy-2", Provider: "grok", Title: "legacy"}}},
 			check: func(t *testing.T, ws string, o agent.Options) {
 				if o.Workspace != absDir(ws) || o.Title != "legacy" {
 					t.Fatalf("options %+v", o)
@@ -827,7 +829,7 @@ func TestServeTakesEverySessionFlag(t *testing.T) {
 				if o.LoadSessionID != tc.load.session {
 					t.Fatalf("the agent is asked to load %q, want %q", o.LoadSessionID, tc.load.session)
 				}
-				stored, _, _ := (&sessions.Store{}).Find("cursor", tc.load.session)
+				stored, _, _ := (&sessions.Store{}).Find("grok", tc.load.session)
 				if stored.CrazeID == "" || e.CrazeSessionID != stored.CrazeID || (want.CrazeID != "" && want.CrazeID != stored.CrazeID) {
 					t.Fatalf("the host serves %q; the row's id is %q (was %q)", e.CrazeSessionID, stored.CrazeID, want.CrazeID)
 				}
@@ -855,7 +857,7 @@ func TestServeRefusesAsTheRootRefuses(t *testing.T) {
 	nativeWS := t.TempDir()
 	other := t.TempDir()
 	seedIndexRow(t, sessions.Row{SessionID: "n-1", Provider: "native", CWD: absDir(nativeWS), CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000031"})
-	seedIndexRow(t, sessions.Row{SessionID: "c-1", Provider: "cursor", CWD: absDir(ws), CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000032"})
+	seedIndexRow(t, sessions.Row{SessionID: "c-1", Provider: "claude", CWD: absDir(ws), CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000032"})
 	built := recordBuilt(t)
 
 	for _, argv := range [][]string{
@@ -886,9 +888,9 @@ func TestServeRefusesAsTheRootRefuses(t *testing.T) {
 		{[]string{"--load", ""}, 2, `craze serve: --load "" is neither a craze session id nor <provider>:<session id>`},
 		{[]string{"--load", "a b"}, 2, `craze serve: --load "a b" is neither a craze session id nor <provider>:<session id>`},
 		{[]string{"--load", "nope:x"}, 2, `craze serve: --load "nope:x": unknown provider "nope" (want ` + providerIDs + ")"},
-		{[]string{"--load", "cursor: "}, 2, `craze serve: --load "cursor: " names no session id`},
+		{[]string{"--load", "grok: "}, 2, `craze serve: --load "grok: " names no session id`},
 		{[]string{"--load", "0199aaaa-bbbb-7ccc-8ddd-0000000000ff"}, 1, "craze serve: no session 0199aaaa-bbbb-7ccc-8ddd-0000000000ff"},
-		{[]string{"--load", "cursor:c-1", "--provider", "grok"}, 1, "craze serve: no session cursor:c-1 for provider grok"},
+		{[]string{"--load", "claude:c-1", "--provider", "grok"}, 1, "craze serve: no session claude:c-1 for provider grok"},
 		{[]string{"--load", "0199aaaa-bbbb-7ccc-8ddd-000000000032", "--workspace", other}, 2,
 			"craze serve: --load names a session that ran in " + absDir(ws) + ", not in --workspace " + absDir(other)},
 		{[]string{"--load", "0199aaaa-bbbb-7ccc-8ddd-000000000031", "--agent-bin", fake}, 2,
@@ -997,7 +999,7 @@ func TestServeBindFailureIsFatal(t *testing.T) {
 	}
 	t.Setenv("CRAZE_RUNTIME_DIR", runtimeDir)
 	id := "0199aaaa-bbbb-7ccc-8ddd-000000000041"
-	seedIndexRow(t, sessions.Row{SessionID: "b-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id})
+	seedIndexRow(t, sessions.Row{SessionID: "b-1", Provider: "grok", CWD: absDir(ws), CrazeID: id})
 	built := recordBuilt(t)
 	logPath := filepath.Join(t.TempDir(), "host.log")
 	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--load", id, "--log", logPath)
@@ -1262,13 +1264,13 @@ func TestServeDoesNotRunUnclaimed(t *testing.T) {
 		argv []string
 		rows []sessions.Row
 	}{
-		{name: "a new session", argv: []string{"--provider", "cursor"}},
+		{name: "a new session", argv: []string{"--provider", "grok"}},
 		{name: "--load a craze id", argv: []string{"--load", id},
-			rows: []sessions.Row{{SessionID: "u-1", Provider: "cursor", CrazeID: id}}},
-		{name: "--load a legacy row", argv: []string{"--load", "cursor:u-2"},
-			rows: []sessions.Row{{SessionID: "u-2", Provider: "cursor"}}},
+			rows: []sessions.Row{{SessionID: "u-1", Provider: "grok", CrazeID: id}}},
+		{name: "--load a legacy row", argv: []string{"--load", "grok:u-2"},
+			rows: []sessions.Row{{SessionID: "u-2", Provider: "grok"}}},
 		{name: "--continue", argv: []string{"--continue"},
-			rows: []sessions.Row{{SessionID: "u-3", Provider: "cursor", CrazeID: id}}},
+			rows: []sessions.Row{{SessionID: "u-3", Provider: "grok", CrazeID: id}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, ws := serveHome(t)
@@ -1340,8 +1342,8 @@ func (failingIndex) EnsureCrazeID(sessions.Row, time.Duration) (string, error) {
 func TestOnlyARequiredClaimRefusesAnUnusableLockTree(t *testing.T) {
 	env, ws := serveHome(t)
 	unusableLocks(t, env)
-	withID := sessions.Row{SessionID: "r-1", Provider: "cursor", CWD: absDir(ws), CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000061"}
-	legacy := sessions.Row{SessionID: "r-2", Provider: "cursor", CWD: absDir(ws)}
+	withID := sessions.Row{SessionID: "r-1", Provider: "grok", CWD: absDir(ws), CrazeID: "0199aaaa-bbbb-7ccc-8ddd-000000000061"}
+	legacy := sessions.Row{SessionID: "r-2", Provider: "grok", CWD: absDir(ws)}
 	seedIndexRow(t, withID)
 	seedIndexRow(t, legacy)
 	claims := func(required bool, index crazeIDIndex) (*sessionClaims, *lockedBuffer) {
@@ -1473,7 +1475,7 @@ func TestServeCrashOutputSurvivesAPanic(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c := startCrazeChild(t, "serve", "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "cursor", "--host-id", hostID, "--log", logPath)
+			c := startCrazeChild(t, "serve", "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "grok", "--host-id", hostID, "--log", logPath)
 			if code := c.wait(t, serveStep); code != 2 {
 				t.Fatalf("exit %d, want 2 for a panic; output: %s", code, c.output)
 			}

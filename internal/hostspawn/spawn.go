@@ -173,8 +173,6 @@ type Spec struct {
 	// only when set (plan 051 F.1): a new session's web search choice, which
 	// its host records on the session's row. "" passes neither.
 	WebSearch string
-	// PluginDirs is --plugin-dir, once each.
-	PluginDirs []string
 	// NoForce is --no-force: the session handles permission requests
 	// rather than allowing everything.
 	NoForce                         bool
@@ -251,9 +249,6 @@ func Args(s Spec) []string {
 		argv = append(argv, "--no-web-search")
 	}
 	str("agent-bin", s.AgentBin)
-	for _, d := range s.PluginDirs {
-		argv = append(argv, "--plugin-dir="+d)
-	}
 	if s.ReadOnlyTools {
 		argv = append(argv, "--read-only-tools")
 	}

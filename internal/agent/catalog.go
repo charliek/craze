@@ -74,7 +74,7 @@ func parseModes(raw json.RawMessage) (current string, modes []ModeInfo) {
 }
 
 func snapshotFromNew(res *acp.NewSessionResult) Snapshot {
-	return snapshotFromNewProvider(res, CursorProvider(), nil)
+	return snapshotFromNewProvider(res, DefaultProvider(), nil)
 }
 
 func snapshotFromNewProvider(res *acp.NewSessionResult, p Provider, init *acp.InitializeResult) Snapshot {
@@ -229,17 +229,20 @@ func parseConfigOption(raw json.RawMessage) (ConfigOption, bool) {
 	switch typ {
 	case "select", "":
 		opt.SelectValues = parseSelectValues(parsed.Options)
-		opt.Type = "select"
 	case "boolean":
 		// A boolean is a two-value select wearing another hat, so it is
 		// flattened into one here and nothing downstream — the effort
 		// heuristics, the model dialog's toggle rows — has to know which shape
-		// the agent happened to advertise.
+		// the agent happened to advertise. Its type becomes the unstated one,
+		// which every select check takes as a select (usableSelect): only an
+		// option the agent itself typed "select" is Type "select", which is
+		// what a check that needs an advertised select reads (grok's fast,
+		// isGrokFastSelect).
 		opt.SelectValues = parseSelectValues(parsed.Options)
 		if len(opt.SelectValues) == 0 {
 			opt.SelectValues = []SelectValue{{Value: "false", Name: "Off"}, {Value: "true", Name: "On"}}
 		}
-		opt.Type = "select"
+		opt.Type = ""
 	}
 	return opt, true
 }
@@ -250,9 +253,10 @@ func parseConfigCurrent(typ string, raw json.RawMessage) string {
 }
 
 // scalarString renders a JSON scalar as the string craze sends back on the
-// wire. Cursor advertises its fast toggle as strings ("false"/"true") in every
-// capture craze has; accepting a bare JSON true or a number is hardening
-// against that shape changing, not a fix for anything observed.
+// wire. The unified grok build advertises its fast toggle as strings
+// ("false"/"true") in every capture craze has; accepting a bare JSON true or a
+// number is hardening against that shape changing, not a fix for anything
+// observed.
 func scalarString(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
@@ -484,10 +488,19 @@ func sortModelBucket(ms []ModelInfo) {
 // — an ACP provider's never do — so an ACP picker's order is what it always
 // was. Nothing is labelled: the order, and the current model being the
 // pre-selected row, say it all (owner, Q4).
+//
+// A grok session's list (snap.Provider is grok's) keeps the agent's own order
+// instead (plan 060 § B4): the unified build lists some fifty models from
+// several makers in an order of its own, so after the current model and the
+// remembered ones nothing is bucketed or sorted. Every other provider, and the
+// zero ProviderInfo, keeps the order above.
 func OrderModels(snap Snapshot) []ModelInfo {
 	models := snapshotModels(snap)
 	if len(models) == 0 {
 		return nil
+	}
+	if snap.Provider.Name == grokName {
+		return orderAsListed(snap, models)
 	}
 	var cur, recent, grok, rest []ModelInfo
 	// A block's place in rest — after the models listed before it — and its
@@ -545,6 +558,31 @@ func OrderModels(snap Snapshot) []ModelInfo {
 	return out
 }
 
+// orderAsListed is OrderModels for a provider whose own order is kept: the
+// current model, then the remembered ones by rank as OrderModels ranks them,
+// then the rest exactly as the session listed them.
+func orderAsListed(snap Snapshot, models []ModelInfo) []ModelInfo {
+	var cur, recent, rest []ModelInfo
+	seenCurrent := false
+	for _, m := range models {
+		switch {
+		case !seenCurrent && snap.CurrentModel != "" && m.ID == snap.CurrentModel:
+			cur = append(cur, m)
+			seenCurrent = true
+		case m.Recent > 0:
+			recent = append(recent, m)
+		default:
+			rest = append(rest, m)
+		}
+	}
+	sortModelBucket(recent)
+	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Recent < recent[j].Recent })
+	out := make([]ModelInfo, 0, len(models))
+	out = append(out, cur...)
+	out = append(out, recent...)
+	return append(out, rest...)
+}
+
 func isEffortSelect(opt ConfigOption) bool {
 	if !usableSelect(opt) {
 		return false
@@ -562,7 +600,7 @@ func usableSelect(opt ConfigOption) bool {
 }
 
 // effortRank orders the options isEffortSelect admits. The exact id `effort`
-// comes first, ahead of every category: cursor files `thinking` under
+// comes first, ahead of every category: an agent can file `thinking` under
 // thought_level beside its effort select (plan 025 X1.2), so a category is
 // no evidence that an option is the effort, and the one name that is
 // unambiguous wins whatever the agent's categories say. isEffortSelect already
@@ -606,8 +644,9 @@ func EffortOption(snap Snapshot) *ConfigOption {
 	return &opt
 }
 
-// FastOption returns the advertised fast toggle — cursor's model_config
-// `fast` — or nil when the session offers none.
+// FastOption returns the advertised fast toggle — a model_config `fast`
+// (claude's), or the unified grok build's uncategorised `fast` on a grok
+// session (Provider.isFastOption) — or nil when the session offers none.
 func FastOption(snap Snapshot) *ConfigOption {
 	p := snap.Provider.provider()
 	for _, c := range snap.Config {
@@ -619,10 +658,11 @@ func FastOption(snap Snapshot) *ConfigOption {
 	return nil
 }
 
-// fastOffName is the name cursor gives the fast toggle's off value, and
-// fastOffValue the value it gives it. The values are cursor's spelling and
-// craze sends them back verbatim, so what a value means has to be read off its
-// name or its own spelling — never off its position in the list.
+// fastOffName is the name an agent gives its fast toggle's off value (claude's
+// "Off"), and fastOffValue the value (the unified grok build's "false"). The
+// values are the agent's own spelling and craze sends them back verbatim, so
+// what a value means has to be read off its name or its own spelling — never
+// off its position in the list.
 const (
 	fastOffName  = "off"
 	fastOffValue = "false"
@@ -700,7 +740,8 @@ func ModelConfigOptionIn(cfg []ConfigOption) *ConfigOption {
 // than the session's turns — lists an ordinary option (Session.SetConfig).
 func IsModelConfigOption(opt ConfigOption) bool { return opt.Category == modelCategory }
 
-// modeCategory is the category cursor files its mode option under.
+// modeCategory is the category an agent files its mode option under (claude's
+// and agy's).
 const modeCategory = "mode"
 
 // withoutModelOptions is cfg after a model change that brought no catalog of
@@ -709,8 +750,8 @@ const modeCategory = "mode"
 // — except any other option of category "model", which is kept at its own
 // value.
 //
-// Those others — effort, fast, context, thinking — are per model on cursor,
-// and what cfg holds are the PREVIOUS model's: offering them would offer a
+// Those others — effort, fast and the like — are per model on grok, and what
+// cfg holds are the PREVIOUS model's: offering them would offer a
 // control the new model may not have, or hide one it does, and setting one
 // would be refused ("Unknown model config option"). They are gone until the
 // next catalog the agent sends, a push or a later reply, brings the new
@@ -780,9 +821,9 @@ func splitLastToken(s string) (rest, last string) {
 // MatchModelEffort reads `/model <model> [effort]` model first (plan 025
 // design 5): the model is matched against the model list alone, and no effort
 // catalog is consulted. The only catalog there is to consult is the one the
-// session is on NOW, and on cursor that says nothing about the model being
-// switched to — read through it, `/model grok-4.6 high` typed on composer-2.5,
-// which has no effort, was a model named "grok-4.6 high".
+// session is on NOW, and with per-model options (grok's) that says nothing
+// about the model being switched to — read through it, `/model grok-4.6 high`
+// typed on composer-2.5, which has no effort, was a model named "grok-4.6 high".
 //
 // If the whole of args names a model, that is the model and there is no
 // effort, whatever its last word looks like. Otherwise, if everything before

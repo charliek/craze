@@ -1,26 +1,26 @@
 package main
 
-// The session/load scripts, together because they are one replay seen five
-// ways: `load` is cursor's shape, `grok-load` is grok's (every notification
-// tagged _meta.isReplay, a sub-agent lifecycle pair, a turn_completed, and a
-// result carrying models alone), and the other three are that replay's edges —
-// an agent that refuses the id, one that never answers, and one whose replay
-// is longer than any client buffer.
+// The session/load scripts, together because they are one replay seen several
+// ways: `grok-load` is grok's (every notification tagged _meta.isReplay, a
+// sub-agent lifecycle pair, a turn_completed, and a result carrying models
+// alone), and the others are that replay's edges — an agent that refuses the
+// id, one that never answers, one whose replay is longer than any client
+// buffer, and one whose replay changes settings its result says nothing of.
 
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strconv"
 
 	"github.com/charliek/craze/internal/acp"
 )
 
-// replayToolCallID is the synthetic id cursor invents for a tool call it
-// replays from history: `replay-<turn>-<call>`, with no live counterpart.
+// replayToolCallID is the id the replayed tool call carries, with no live
+// counterpart.
 const replayToolCallID = "replay-0-1"
 
-// The replayed transcript, in one place so the cursor and grok scripts replay
-// the same session and a golden can be read against either.
+// The replayed transcript, in one place so a golden can be read against it.
 const (
 	replayUserChunk1 = "List the files in the"
 	replayUserChunk2 = " current working directory in one line."
@@ -35,12 +35,11 @@ const (
 )
 
 // loadScript names the scripts that advertise loadSession, answer session/load,
-// and refuse session/new. The permodel scripts (permodel.go) advertise it and
-// answer both. Every other script keeps loadSession false and answers
-// session/load with the -32601 an agent without the capability sends.
+// and refuse session/new. Every other script keeps loadSession false and
+// answers session/load with the -32601 an agent without the capability sends.
 func loadScript(script string) bool {
 	switch script {
-	case "load", "grok-load", "load-missing", "load-hang", "load-long", "load-settings":
+	case "grok-load", "load-missing", "load-hang", "load-long", "load-settings":
 		return true
 	}
 	return false
@@ -73,13 +72,13 @@ func (s *server) handleLoad(msg *acp.Message) {
 	s.loadedID = sid
 	s.mu.Unlock()
 
-	switch s.script {
+	switch s.behaviour {
 	case "load-hang":
 		// Answers nothing, ever. The client's own deadline is the only thing
 		// that can end this call.
 		return
 	case "load-missing":
-		// An id the agent does not have. cursor's own shape for it.
+		// An id the agent does not have.
 		_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32602, Message: "Session not found"})
 	case "load-long":
 		// The deadlock regression: far more replay events than a client's
@@ -89,24 +88,21 @@ func (s *server) handleLoad(msg *acp.Message) {
 			s.replayUpdate(sid, acp.SessionUpdate{
 				SessionUpdate: acp.UpdateAgentMessage,
 				Content:       &acp.ContentBlock{Type: "text", Text: "line " + strconv.Itoa(i+1) + "\n"},
-			}, false)
+			}, true)
 		}
-		s.reply(msg.ID, cursorLoadResult())
-	case "grok-load":
-		s.grokReplay(sid)
-		// grok's load result: models alone — no modes, no configOptions.
-		s.reply(msg.ID, map[string]any{"models": grokModels()})
+		s.reply(msg.ID, s.loadResult(sid))
 	case "load-settings":
 		// A replay that changes settings, and a result that contradicts every
-		// one of them: the mode goes back to `agent`, the model to `default`,
-		// and the options vanish, because cursor's load result carries none.
-		// It is the input for "the load reply overwrites what the replay said"
+		// one of them: grok's replay, a mode and a catalog update tagged as
+		// replay, and grok's result, which carries neither modes nor options:
+		// the mode goes back to grok's fallback and the options vanish. It is
+		// the input for "the load reply overwrites what the replay said"
 		// (craze plan 021, r23 finding 2).
-		s.cursorReplay(sid)
+		s.grokReplay(sid)
 		s.replayUpdate(sid, map[string]any{
 			"sessionUpdate": acp.UpdateCurrentMode,
 			"currentModeId": "plan",
-		}, false)
+		}, true)
 		s.replayUpdate(sid, map[string]any{
 			"sessionUpdate": acp.UpdateConfigOption,
 			"configOptions": []map[string]any{{
@@ -117,57 +113,37 @@ func (s *server) handleLoad(msg *acp.Message) {
 					{"value": "high", "name": "High"},
 				},
 			}},
-		}, false)
-		s.reply(msg.ID, cursorLoadResult())
-	default: // "load"
-		s.cursorReplay(sid)
-		s.reply(msg.ID, cursorLoadResult())
+		}, true)
+		s.reply(msg.ID, s.loadResult(sid))
+	default: // "grok-load"
+		s.grokReplay(sid)
+		// grok's load result: models alone — no modes, no configOptions.
+		s.reply(msg.ID, s.loadResult(sid))
 	}
 }
 
-// cursorLoadResult is `{modes, models}` — cursor's session/load result, which
-// is its session/new result without configOptions.
-func cursorLoadResult() map[string]any {
-	return map[string]any{
-		"modes": map[string]any{
-			"currentModeId": "agent",
-			"availableModes": []map[string]string{
-				{"id": "agent", "name": "Agent"},
-				{"id": "plan", "name": "Plan"},
-				{"id": "ask", "name": "Ask"},
-			},
-		},
-		"models": map[string]any{
-			"currentModelId": "default",
-			"availableModels": []map[string]string{
-				{"modelId": "default", "name": "Default"},
-				{"modelId": "composer", "name": "Composer"},
-			},
-		},
+// loadResult is grok's load result: {models} alone, unless
+// CRAZE_FAKE_GROK_LOAD_OPTIONS asks for its options too.
+func (s *server) loadResult(sid string) map[string]any {
+	if model := os.Getenv("CRAZE_FAKE_GROK_LOAD_OPTIONS"); model != "" && s.grokUnified {
+		return s.grokLoadWithOptions(sid, model)
 	}
+	return map[string]any{"models": s.grokModels(sid, true)}
 }
 
-// cursorReplay is cursor's replay: an untagged two-chunk user message, a
-// thought, a tool call that arrives pending and is completed by an update, and
-// the answer.
-func (s *server) cursorReplay(sid string) {
-	s.replayChunk(sid, "user_message_chunk", replayUserChunk1, false)
-	s.replayChunk(sid, "user_message_chunk", replayUserChunk2, false)
-	s.replayChunk(sid, acp.UpdateAgentThought, replayThought, false)
-	s.replayUpdate(sid, map[string]any{
-		"sessionUpdate": acp.UpdateToolCall,
-		"toolCallId":    replayToolCallID,
-		"title":         replayToolTitle,
-		"kind":          "read",
-		"status":        "pending",
-	}, false)
-	s.replayUpdate(sid, map[string]any{
-		"sessionUpdate": acp.UpdateToolCallUpd,
-		"toolCallId":    replayToolCallID,
-		"status":        "completed",
-		"content":       []map[string]any{replayToolContent()},
-	}, false)
-	s.replayChunk(sid, acp.UpdateAgentMessage, replayAnswer, false)
+// grokLoadWithOptions is CRAZE_FAKE_GROK_LOAD_OPTIONS=<model> (craze plan 060
+// C2): a grok load result that carries the restored session's configOptions
+// beside its models, the session restored on model at its default effort —
+// the shape a test of settings applied over a load needs, which live grok's
+// {models} alone gives it nothing to set.
+func (s *server) grokLoadWithOptions(sid, model string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.grokSession(sid, true)
+	if m, ok := st.lookup(model); ok {
+		st.model, st.effort = m.id, m.defaultEffort
+	}
+	return map[string]any{"models": st.modelsBlock(), "configOptions": st.options()}
 }
 
 // grokReplay is grok's: the same transcript with params._meta.isReplay on

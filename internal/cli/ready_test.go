@@ -235,7 +235,7 @@ func TestServeAnswersWhyItNeverServed(t *testing.T) {
 	t.Run("held", func(t *testing.T) {
 		env, ws := serveHome(t)
 		const id = "0199aaaa-bbbb-7ccc-8ddd-0000000000e2"
-		seedIndexRow(t, sessions.Row{SessionID: "h-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id})
+		seedIndexRow(t, sessions.Row{SessionID: "h-1", Provider: "grok", CWD: absDir(ws), CrazeID: id})
 		holder := rundir.NewHostID()
 		claim, err := rundir.ClaimSession(env, id, holder)
 		if err != nil {
@@ -587,7 +587,7 @@ func TestServeKeepsItsAgentsRecordUntilItsStartHasJoined(t *testing.T) {
 				// second host loading the session now is refused it, held —
 				// the two-host schedule a claim released ahead of the join
 				// would let through to whatever the start still holds.
-				seedIndexRow(t, sessions.Row{SessionID: "fake-held", Provider: "cursor", CWD: absDir(ws), CrazeID: line.CrazeSessionID, Title: "held"})
+				seedIndexRow(t, sessions.Row{SessionID: "fake-held", Provider: "grok", CWD: absDir(ws), CrazeID: line.CrazeSessionID, Title: "held"})
 				second := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--load", line.CrazeSessionID)
 				var h *rundir.HeldError
 				if err := second.result(t, serveStep); !errors.As(err, &h) {

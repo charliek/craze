@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/charliek/craze/internal/acp"
@@ -543,27 +542,35 @@ func TestEvictedChildToolIDsStayBounded(t *testing.T) {
 	}
 }
 
-// TestCursorTaskRecordsCapped pins the cursor side of the running bound: task
-// tools synthesise records, so a runaway turn must not grow the map without
-// end. Cursor has no transcript, so a record past the cap is simply dropped.
-func TestCursorTaskRecordsCapped(t *testing.T) {
-	s := newSession(Options{})
-	inProgress := "in_progress"
+// TestToolBackedRowsCapped pins the running bound on tool-backed rows, which
+// synthesise a record per call (agy's invoke_subagent): a runaway turn must
+// not grow the map without end. There is no transcript to lose, so a record
+// past the cap is simply dropped. agy's launch call completes while its child
+// runs on, so each call here goes in_progress then completed inside one turn,
+// and every row made before it is still running when the next arrives.
+func TestToolBackedRowsCapped(t *testing.T) {
+	s := agySession(t)
+	agyInTurn(s, 1)
 	for i := 0; i < subagentRunCap+4; i++ {
-		id := fmt.Sprintf("task-%d", i)
-		title := "Task: " + id
-		s.mergeTool(toolDelta{
-			id: id, title: &title, status: &inProgress,
-			rawInput:    mustJSON(map[string]any{"_toolName": "task", "description": id}),
-			hasRawInput: true,
-		})
+		id := fmt.Sprintf("call-%d", i)
+		s.publishToolDelta(agySub(id, "in_progress", "r"))
+		s.publishToolDelta(agySub(id, "completed", "r"))
 		drainEvents(s)
 	}
-	if got := len(s.Snapshot().Subagents); got != subagentRunCap {
-		t.Fatalf("cursor records %d, want %d", got, subagentRunCap)
+	rows := s.Snapshot().Subagents
+	if got := len(rows); got != subagentRunCap {
+		t.Fatalf("agy records %d, want %d", got, subagentRunCap)
 	}
-	if _, ok := s.subagents[fmt.Sprintf("task-%d", subagentRunCap)]; ok {
-		t.Fatal("a task past the running cap must leave no record")
+	for _, sa := range rows {
+		if sa.Status != SubagentRunning {
+			t.Fatalf("row %s is %s: the bound is on running rows, so every row here must still be running", sa.ID, sa.Status)
+		}
+	}
+	s.mu.Lock()
+	_, past := s.subagents[fmt.Sprintf("call-%d", subagentRunCap)]
+	s.mu.Unlock()
+	if past {
+		t.Fatal("a call past the running cap must leave no record")
 	}
 }
 
@@ -832,77 +839,6 @@ func TestSnapshotSubagentsCloneIndependent(t *testing.T) {
 	}
 	if s.Snapshot().Subagents[0].Description == "mutated" {
 		t.Fatal("mutation leaked into session")
-	}
-}
-
-func TestCursorTaskSynthesis(t *testing.T) {
-	for _, script := range []string{"task", "task-late"} {
-		t.Run(script, func(t *testing.T) {
-			s := startScript(t, script, true)
-			log := collect(t, s)
-			if _, err := s.Prompt(t.Context(), "go"); err != nil {
-				t.Fatal(err)
-			}
-			waitFor(t, "finished", func() bool {
-				return hasSubagentChange(log, SubagentChangeFinished, "")
-			})
-			var changes []string
-			var last SubagentInfo
-			for _, ev := range log.snapshot() {
-				if ev.Type != EventSubagent || ev.Subagent == nil {
-					continue
-				}
-				changes = append(changes, ev.SubagentChange)
-				last = *ev.Subagent
-			}
-			if !containsSeq(changes, SubagentChangeSpawned, SubagentChangeProgress, SubagentChangeFinished) {
-				t.Fatalf("changes %v", changes)
-			}
-			if last.Model != "cursor-grok-4.6-high-fast" || last.Description != "Count main.go lines" {
-				t.Fatalf("receipt %+v", last)
-			}
-			if last.Status != SubagentCompleted {
-				t.Fatalf("status %q", last.Status)
-			}
-		})
-	}
-}
-
-func TestCursorTasksTitleDescription(t *testing.T) {
-	s := startScript(t, "tasks", true)
-	log := collect(t, s)
-	if _, err := s.Prompt(t.Context(), "go"); err != nil {
-		t.Fatal(err)
-	}
-	log.waitTexts(t, "done tasks")
-	waitFor(t, "finished", func() bool { return hasSubagentChange(log, SubagentChangeFinished, "task-1") })
-	got := lastSubagent(t, log.snapshot(), "task-1")
-	if got.Description != "Subagent research" {
-		t.Fatalf("title-derived description %q", got.Description)
-	}
-}
-
-func TestCursorReceiptAfterTerminalStillProgress(t *testing.T) {
-	s := newSession(Options{})
-	title := "Task: work"
-	completed := "completed"
-	s.mergeTool(toolDelta{id: "t1", title: &title, status: &completed, rawInput: mustJSON(map[string]any{"_toolName": "task", "description": "work"}), hasRawInput: true})
-	drainEvents(s)
-	s.onTaskReceipt(acpTask("t1", "model-z", "agent-z", 11))
-	var sawProgress bool
-	deadline := time.After(time.Second)
-	for !sawProgress {
-		select {
-		case ev := <-s.Events():
-			if ev.Type == EventSubagent && ev.SubagentChange == SubagentChangeProgress {
-				sawProgress = true
-				if ev.Subagent == nil || ev.Subagent.Model != "model-z" {
-					t.Fatalf("progress %+v", ev.Subagent)
-				}
-			}
-		case <-deadline:
-			t.Fatal("expected progress after terminal receipt")
-		}
 	}
 }
 

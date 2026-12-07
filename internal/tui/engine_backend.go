@@ -236,8 +236,8 @@ func (b *engineBackend) RefreshModels(ctx context.Context, nativeDir string) (ag
 
 // Aside is the engine's (plan 040 §3.7): the session's side question, on this
 // tea.Cmd's goroutine, onDelta called from the session's own as the answer
-// streams; agent.ErrAsideUnsupported for a session that has none (cursor) —
-// so a client reads one answer in both transports.
+// streams; agent.ErrAsideUnsupported for a session that has none (claude,
+// codex, antigravity) — so a client reads one answer in both transports.
 func (b *engineBackend) Aside(ctx context.Context, req agent.AsideRequest, onDelta func(string)) (agent.AsideResult, error) {
 	if err := b.fence(ctx); err != nil {
 		return agent.AsideResult{}, err

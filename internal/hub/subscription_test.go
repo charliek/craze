@@ -253,7 +253,7 @@ func bigRoster(t *testing.T) *memHosts {
 	for n := 1; n <= protocol.RosterRowsMax; n++ {
 		id := hostOf(n)
 		m.put(rundir.Entry{Protocol: 1, HostID: id, PID: 1000 + n, Socket: memSocket(id), CrazeSessionID: sessionOf(n),
-			Provider: "cursor", Workspace: ws, Ready: true, StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)},
+			Provider: "grok", Workspace: ws, Ready: true, StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)},
 			memRow(n, strings.Repeat("t", 6500)))
 	}
 	return m

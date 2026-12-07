@@ -71,10 +71,10 @@ func TestConfigProviderWithoutAFile(t *testing.T) {
 	if got := ConfigProvider(); got != "" {
 		t.Fatalf("provider %q, want empty", got)
 	}
-	if err := SaveProvider("cursor"); err != nil {
+	if err := SaveProvider("claude"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ConfigProvider(); got != "cursor" {
+	if got := ConfigProvider(); got != "claude" {
 		t.Fatalf("provider %q after the first save", got)
 	}
 }

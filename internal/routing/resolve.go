@@ -52,6 +52,9 @@ func DetectCaller(getenv func(string) string, immediate, override string) (Calle
 	}
 	if override != "" {
 		if !KnownProvider(override) {
+			if err := retiredProviderError("caller", override); err != nil {
+				return Caller{}, err
+			}
 			return Caller{}, configError("unknown caller provider")
 		}
 		c.Providers = []string{override}
@@ -65,7 +68,14 @@ func DetectCaller(getenv func(string) string, immediate, override string) (Calle
 	if getenv("CLAUDECODE") == "1" {
 		add("claude")
 	}
-	for _, m := range []struct{ key, provider string }{{"CURSOR_AGENT", "cursor"}, {"ANTIGRAVITY_AGENT", "antigravity"}, {"CODEX_THREAD_ID", "codex"}} {
+	// GROK_AGENT is grok's marker only when it is exactly "1": a user may
+	// export an agent's name there (plan 060 A7). CURSOR_AGENT is not read:
+	// the unified grok build sets GROK_AGENT too, and Cursor's editor agent
+	// may set CURSOR_AGENT without being grok.
+	if getenv("GROK_AGENT") == "1" {
+		add("grok")
+	}
+	for _, m := range []struct{ key, provider string }{{"ANTIGRAVITY_AGENT", "antigravity"}, {"CODEX_THREAD_ID", "codex"}} {
 		if getenv(m.key) != "" {
 			add(m.provider)
 		}
@@ -278,16 +288,22 @@ func choose(id string, t Target, r Route, req Request, configPaid bool, probe Pr
 	return c, ""
 }
 
-// ClampEffort chooses the closest supported effort at or below the request.
-// A nil catalog leaves a preference provisional until the provider starts.
+// ClampEffort chooses the closest supported effort at or below the request,
+// never none unless none itself was asked for: the walk down stops above it,
+// and with nothing there the choice is the first level the model advertises
+// that is not none (the first level at all when none is all it lists). A nil
+// catalog leaves a preference provisional until the provider starts.
 func ClampEffort(want string, levels []string) string {
 	if want == "" || levels == nil || slices.Contains(levels, want) {
 		return want
 	}
-	for i := slices.Index(efforts, want); i >= 0; i-- {
+	for i := slices.Index(efforts, want); i > slices.Index(efforts, effortNone); i-- {
 		if slices.Contains(levels, efforts[i]) {
 			return efforts[i]
 		}
+	}
+	if i := slices.IndexFunc(levels, func(l string) bool { return l != effortNone }); i >= 0 {
+		return levels[i]
 	}
 	if len(levels) > 0 {
 		return levels[0]

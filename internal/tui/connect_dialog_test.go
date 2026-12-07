@@ -212,8 +212,8 @@ func TestConnectIsANativeBuiltin(t *testing.T) {
 		t.Fatalf("a typed /connect on native: dialog %v, draft %q", m.dialog, m.input.Value())
 	}
 
-	cursor := NewStub()
-	c := connectModel(t, cursor, dir, getenv)
+	acp := NewStub()
+	c := connectModel(t, acp, dir, getenv)
 	for _, it := range c.slashCatalog() {
 		if it.Name == "connect" {
 			t.Fatal("an ACP session lists /connect")
@@ -221,7 +221,7 @@ func TestConnectIsANativeBuiltin(t *testing.T) {
 	}
 	c, _ = typeCommand(t, c, "/connect")
 	if c.dialog != dialogNone {
-		t.Fatalf("a typed /connect on cursor opened dialog %v", c.dialog)
+		t.Fatalf("a typed /connect on grok opened dialog %v", c.dialog)
 	}
 	assertSent(t, c, "/connect")
 }

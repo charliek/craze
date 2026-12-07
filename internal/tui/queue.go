@@ -570,8 +570,8 @@ func (m Model) saveQueueEdit(then linkThen) (Model, tea.Cmd) {
 	// review): /btw typed over a queued row's text would otherwise become
 	// that row and be prompted into the main session when the queue drains.
 	// Enter and Ctrl+L both save through here, so both are refused, with a
-	// line, the edit left open; where /btw is not offered (cursor) the text
-	// is the agent's, as it always was.
+	// line, the edit left open; where /btw is not offered (claude, codex,
+	// antigravity) the text is the agent's, as it always was.
 	if _, isBtw := btwDraft(m.input.Value()); isBtw && m.btwOffered() {
 		m.addError(btwNotQueued)
 		return m, nil

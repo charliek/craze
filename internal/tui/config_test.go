@@ -35,7 +35,7 @@ mouse = false
 future = ["a", "b"]
 
 [agent]
-binary = "/usr/bin/cursor-agent"
+binary = "/usr/bin/grok"
 timeout = 30
 `)
 	if got := ConfigTheme(); got != "dark" {
@@ -60,7 +60,7 @@ timeout = 30
 		t.Fatalf("future = %v", cfg["future"])
 	}
 	agentCfg, _ := cfg["agent"].(map[string]any)
-	if agentCfg["binary"] != "/usr/bin/cursor-agent" || agentCfg["timeout"] != int64(30) {
+	if agentCfg["binary"] != "/usr/bin/grok" || agentCfg["timeout"] != int64(30) {
 		t.Fatalf("agent table = %v", cfg["agent"])
 	}
 
@@ -524,17 +524,18 @@ func TestConfigAgentBin(t *testing.T) {
 		name, body, provider, path, why string
 	}{
 		{"absolute", "[agents]\ngrok = \"/opt/grok/bin/grok\"\n", "grok", "/opt/grok/bin/grok", ""},
-		{"cleaned and trimmed", "[agents]\ncursor = \" /opt//cursor/../cursor/agent \"\n", "cursor", "/opt/cursor/agent", ""},
-		{"another provider's key", "[agents]\ngrok = \"/opt/grok\"\n", "cursor", "", ""},
+		{"cleaned and trimmed", "[agents]\ngrok = \" /opt//grok/../grok/agent \"\n", "grok", "/opt/grok/agent", ""},
+		{"another provider's key", "[agents]\ngrok = \"/opt/grok\"\n", "claude", "", ""},
 		{"a retired provider's key (gx)", "[agents]\ngx = \"/opt/gx\"\n", "gx", "", ""},
+		{"a retired provider's key (cursor)", "[agents]\ncursor = \"/opt/cursor/agent\"\n", "cursor", "", ""},
 		{"relative", "[agents]\ngrok = \"bin/grok\"\n", "grok", "", `config.toml agents.grok "bin/grok" is not an absolute path; ignoring it`},
 		{"home", "[agents]\ngrok = \"~/bin/grok\"\n", "grok", "", `config.toml agents.grok "~/bin/grok" is not an absolute path; ignoring it`},
 		{"blank", "[agents]\ngrok = \"  \"\n", "grok", "", `config.toml agents.grok "" is not an absolute path; ignoring it`},
 		{"not a string", "[agents]\ngrok = 3\n", "grok", "", "config.toml agents.grok is not a string; ignoring it"},
 		{"not a table", "agents = \"/opt/grok\"\n", "grok", "", "config.toml agents is not a table; ignoring it"},
 		{"native", "[agents]\nnative = \"/opt/native\"\n", "native", "", ""},
-		{"no table", "theme = \"gruvbox\"\n", "cursor", "", ""},
-		{"malformed", "[agents\n", "cursor", "", ""},
+		{"no table", "theme = \"gruvbox\"\n", "grok", "", ""},
+		{"malformed", "[agents\n", "grok", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeConfigFile(t, tc.body)
@@ -545,7 +546,7 @@ func TestConfigAgentBin(t *testing.T) {
 	}
 	t.Run("no file", func(t *testing.T) {
 		t.Setenv("CRAZE_HOME", filepath.Join(t.TempDir(), "nothing"))
-		if path, why := ConfigAgentBin("cursor"); path != "" || why != "" {
+		if path, why := ConfigAgentBin("grok"); path != "" || why != "" {
 			t.Fatalf("no file: %q, %q", path, why)
 		}
 	})

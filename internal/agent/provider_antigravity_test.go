@@ -138,8 +138,8 @@ func TestAntigravityProviderData(t *testing.T) {
 	if p.Hidden() || !p.Resumable() || p.InProcess() || p.Aside() || !p.RecordsModel() || p.RefusesFast() {
 		t.Fatalf("hidden %v resumable %v inProcess %v aside %v records %v fast %v", p.Hidden(), p.Resumable(), p.InProcess(), p.Aside(), p.RecordsModel(), p.RefusesFast())
 	}
-	if len(p.SkillScan().RelRoots) != 0 || p.PluginScan() != (PluginScan{}) || p.CompanionBins() != nil || p.AdapterInstall() != "" {
-		t.Fatal("agy advertises its own skills: no scan, no plugins, no companion")
+	if len(p.SkillScan().RelRoots) != 0 || p.CompanionBins() != nil || p.AdapterInstall() != "" {
+		t.Fatal("agy advertises its own skills: no scan, no companion")
 	}
 	if p.Info().QuestionDismissCancels() {
 		t.Fatal("Esc on an agy question skips it")
@@ -148,7 +148,7 @@ func TestAntigravityProviderData(t *testing.T) {
 	if err != nil || got.Name() != "antigravity" || got.Hidden() {
 		t.Fatalf("ProviderByName = %+v, %v", got, err)
 	}
-	if want := []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ProviderNames(), want) {
+	if want := []string{"grok", "claude", "antigravity", "codex", "native"}; !slices.Equal(ProviderNames(), want) {
 		t.Fatalf("listed providers %q, want %q", ProviderNames(), want)
 	}
 	// Images go as image blocks: agy says image true, so no override.
@@ -246,12 +246,12 @@ func TestAntigravityCatalog(t *testing.T) {
 }
 
 // TestAntigravityEffortRule (C3): antigravity's effort is thought_level by
-// id under the usable-select checks; cursor's thinking select, filed under
-// thought_level, is still no effort, and neither is a thought_level select on
-// cursor.
+// id under the usable-select checks; a thinking select filed under
+// thought_level is still no effort on another provider, and neither is a
+// thought_level select there.
 func TestAntigravityEffortRule(t *testing.T) {
 	vals := []SelectValue{{Value: "low"}, {Value: "high"}}
-	agy, cursor := AntigravityProvider(), CursorProvider()
+	agy, other := AntigravityProvider(), GrokProvider()
 	for _, tc := range []struct {
 		p    Provider
 		opt  ConfigOption
@@ -262,9 +262,9 @@ func TestAntigravityEffortRule(t *testing.T) {
 		{agy, ConfigOption{ID: "thought_level", Type: "boolean", SelectValues: vals}, false},
 		{agy, ConfigOption{ID: "thought_level", Type: "select"}, false},
 		{agy, ConfigOption{ID: "model", Category: "model", Type: "select", SelectValues: vals}, false},
-		{cursor, ConfigOption{ID: "thinking", Name: "Thinking", Category: "thought_level", Type: "select", SelectValues: vals}, false},
-		{cursor, ConfigOption{ID: "thought_level", Name: "Thinking Level", Category: "thought_level", Type: "select", SelectValues: vals}, false},
-		{cursor, ConfigOption{ID: "effort", Type: "select", SelectValues: vals}, true},
+		{other, ConfigOption{ID: "thinking", Name: "Thinking", Category: "thought_level", Type: "select", SelectValues: vals}, false},
+		{other, ConfigOption{ID: "thought_level", Name: "Thinking Level", Category: "thought_level", Type: "select", SelectValues: vals}, false},
+		{other, ConfigOption{ID: "effort", Type: "select", SelectValues: vals}, true},
 	} {
 		if got := tc.p.isEffortOption(tc.opt); got != tc.want {
 			t.Errorf("%s %+v = %v, want %v", tc.p.Name(), tc.opt, got, tc.want)
@@ -380,14 +380,14 @@ func TestAntigravityCommandText(t *testing.T) {
 	}
 }
 
-// TestAntigravityNormaliserIsItsOwn (D1): cursor and grok read a rawInput's
+// TestAntigravityNormaliserIsItsOwn (D1): grok and claude read a rawInput's
 // CommandLine and a rawOutput's output/exit_code exactly as they always did —
 // as unknown keys.
 func TestAntigravityNormaliserIsItsOwn(t *testing.T) {
 	raw := mustJSON(map[string]any{"output": "Created At: t\nCommand exited with code 0.\n\nCommand output:\nx\r\n", "exit_code": 0})
 	in := mustJSON(map[string]any{"CommandLine": "ls"})
 	content := mustJSON([]map[string]any{{"type": "content", "content": map[string]string{"type": "text", "text": "Created At: t\nCommand exited with code 0.\n\nCommand output:\nx\r\n"}}})
-	for _, p := range []Provider{CursorProvider(), GrokProvider()} {
+	for _, p := range []Provider{GrokProvider(), ClaudeProvider()} {
 		s := newSession(Options{Provider: &p})
 		completed, name := "completed", "run"
 		tool, _ := s.mergeTool(toolDelta{id: "t1", title: &name, status: &completed, rawInput: in, hasRawInput: true,
@@ -436,10 +436,11 @@ func TestAntigravityAuth(t *testing.T) {
 	if err == nil || ErrorInfo(err).Kind == errkind.Auth || strings.Contains(err.Error(), "agy acp --login") {
 		t.Fatalf("another -32000: %v (%v)", err, ErrorInfo(err))
 	}
-	// Only antigravity's classifier reads it: cursor's -32000 is as it was.
+	// Only antigravity's classifier reads it: another provider's -32000 is
+	// as it was.
 	rpc := &acp.RPCError{Code: -32000, Message: "Authentication required"}
-	if got := CursorProvider().classifyAuth(rpc); got != error(rpc) {
-		t.Fatalf("cursor classified %v", got)
+	if got := CodexProvider().classifyAuth(rpc); got != error(rpc) {
+		t.Fatalf("codex classified %v", got)
 	}
 }
 

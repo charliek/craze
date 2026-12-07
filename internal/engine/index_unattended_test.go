@@ -21,7 +21,7 @@ func TestAnUnattendedHostMarksEveryRowItWrites(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			idx := newFakeIndex()
 			r := newRig(t, Options{CrazeSessionID: "018f-the-thread", Index: IndexOptions{
-				Store: idx, CWD: "/w", Provider: "cursor", Unattended: tc.rec,
+				Store: idx, CWD: "/w", Provider: "grok", Unattended: tc.rec,
 				TitleLine: func(s string) string { return strings.TrimSpace(s) },
 			}})
 			r.submit("a first prompt")

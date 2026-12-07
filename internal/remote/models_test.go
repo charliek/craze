@@ -74,7 +74,7 @@ func catalogOf(it backend.Item) *agent.CatalogState {
 func TestRefreshModelsMakesNoCallWithoutTheCapability(t *testing.T) {
 	h := newHost(t)
 	tp := newTap(t)
-	s := dialSession(t, h.path, tp, remote.SessionOptions{Provider: "cursor"})
+	s := dialSession(t, h.path, tp, remote.SessionOptions{Provider: "claude"})
 	for _, when := range []string{"before the attach", "after it"} {
 		if when == "after it" {
 			if err := s.Start(tctx(t)); err != nil {

@@ -25,28 +25,28 @@ import (
 // newer.
 
 // The reasons and fixes the fixtures use: the check's own words (plan 036
-// §3.1), cursor's naming a config path.
+// §3.1), grok's naming a config path.
 const (
-	availCursorReason = "cursor-agent not found on PATH"
-	availCursorFix    = "install cursor-agent, or set [agents].cursor in ~/.craze/config.toml"
+	availGrokReason   = "grok not found on PATH"
+	availGrokFix      = "install grok, or set [agents].grok in ~/.craze/config.toml"
 	availNativeReason = "no model provider has a key"
 	// availNativeFix is native's fix as the TUI's sources give it (the
 	// check's TUI column, X23): what picking it does, first.
 	availNativeFix = `pick it to connect one, or run "craze auth login"`
 )
 
-// availFixture is the plan's picker (§3.3's goldens): cursor unavailable,
-// grok ready, native needing setup.
+// availFixture is the plan's picker (§3.3's goldens): grok (the default)
+// unavailable, claude ready, native needing setup.
 func availFixture() []ProviderAvail {
 	return []ProviderAvail{
-		{ID: "cursor", State: AvailUnavailable, Reason: availCursorReason, Fix: availCursorFix},
-		{ID: "grok", State: AvailReady},
+		{ID: "grok", State: AvailUnavailable, Reason: availGrokReason, Fix: availGrokFix},
+		{ID: "claude", State: AvailReady},
 		{ID: "native", State: AvailNeedsSetup, Reason: availNativeReason, Fix: availNativeFix},
 	}
 }
 
-// availRefusalOf is the refusal the picker shows for the fixture's cursor.
-const availCursorRefusal = "can't start cursor: " + availCursorReason + " — " + availCursorFix
+// availGrokRefusal is the refusal the picker shows for the fixture's grok.
+const availGrokRefusal = "can't start grok: " + availGrokReason + " — " + availGrokFix
 
 // providerAnyNotReady says some row of the startup picker is not ready.
 func (m Model) providerAnyNotReady() bool {
@@ -123,32 +123,31 @@ func (b *builtLog) got() []string {
 }
 
 // TestFrameGoldenProviderPickerAvailability is §3.3's three frames: the
-// picker with cursor unavailable and the default — selected, its detail line
-// under the list — grok ready and native needing setup (80x24); Enter on
-// cursor, refused in place (80x24); and the first frame at 40x12, the state
+// picker with grok unavailable and the default — selected, its detail line
+// under the list — claude ready and native needing setup (80x24); Enter on
+// grok, refused in place (80x24); and the first frame at 40x12, the state
 // word kept.
 func TestFrameGoldenProviderPickerAvailability(t *testing.T) {
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 80, 24)
 	assertGolden(t, "provider-picker-availability-80x24", 80, 24, plainView(m))
 
 	tm, _ := m.Update(enter())
 	assertGolden(t, "provider-picker-refused-80x24", 80, 24, plainView(tm.(Model)))
 
-	narrow := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 40, 12)
+	narrow := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 40, 12)
 	assertGolden(t, "provider-picker-narrow-40x12", 40, 12, plainView(narrow))
 	if got := log.got(); len(got) != 0 {
 		t.Fatalf("the frames built sessions of %v", got)
 	}
 }
 
-// TestProviderPickerSixProvidersSelectsCodex verifies the six-provider
+// TestProviderPickerFiveProvidersSelectsCodex verifies the five-provider
 // availability response renders codex between antigravity and native, refuses
 // an unavailable codex in place, and keeps codex visible at 40x12.
-func TestProviderPickerSixProvidersSelectsCodex(t *testing.T) {
-	sixFixture := func() []ProviderAvail {
+func TestProviderPickerFiveProvidersSelectsCodex(t *testing.T) {
+	fiveFixture := func() []ProviderAvail {
 		return []ProviderAvail{
-			{ID: "cursor", State: AvailUnavailable, Reason: "cursor-agent not found on PATH", Fix: "install cursor-agent"},
 			{ID: "grok", State: AvailReady},
 			{ID: "claude", State: AvailUnavailable, Reason: "claude-agent-acp not found on PATH", Fix: "install claude-agent-acp"},
 			{ID: "antigravity", State: AvailUnavailable, Reason: "agy not found on PATH", Fix: "install agy"},
@@ -157,11 +156,11 @@ func TestProviderPickerSixProvidersSelectsCodex(t *testing.T) {
 		}
 	}
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CodexProvider(), sixFixture, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.CodexProvider(), fiveFixture, nil, log.build), 80, 24)
 	view := plainView(m)
 	for _, want := range []string{"antigravity", "> codex", "codex not found on PATH", "install codex", "native"} {
 		if !strings.Contains(view, want) {
-			t.Fatalf("six-provider picker missing %q:\n%s", want, view)
+			t.Fatalf("five-provider picker missing %q:\n%s", want, view)
 		}
 	}
 	tm, _ := m.Update(enter())
@@ -169,9 +168,9 @@ func TestProviderPickerSixProvidersSelectsCodex(t *testing.T) {
 	if !strings.Contains(refused, "codex not found on PATH") {
 		t.Fatalf("enter on unavailable codex did not refuse in place:\n%s", refused)
 	}
-	narrow := plainView(availPicker(t, availPickerConfig(t, agent.CodexProvider(), sixFixture, nil, log.build), 40, 12))
+	narrow := plainView(availPicker(t, availPickerConfig(t, agent.CodexProvider(), fiveFixture, nil, log.build), 40, 12))
 	if !strings.Contains(narrow, "codex") || !strings.Contains(narrow, "unavailable") {
-		t.Fatalf("narrow 40x12 six-provider picker missing codex state:\n%s", narrow)
+		t.Fatalf("narrow 40x12 five-provider picker missing codex state:\n%s", narrow)
 	}
 	if got := log.got(); len(got) != 0 {
 		t.Fatalf("unavailable codex built sessions: %v", got)
@@ -183,7 +182,7 @@ func TestProviderPickerSixProvidersSelectsCodex(t *testing.T) {
 // the selection band when the cursor is on it — and a ready row in the
 // foreground; its tag is its state word, then `default`. The detail lines
 // (X22, plan 046 A4) are the selected row's reason and its fix, dim, each
-// wrapped — cursor's fix over two rows, its config path whole — and held
+// wrapped — grok's fix over two rows, its config path whole — and held
 // blank — never dropped — on a ready row; a refusal takes the first, in the
 // error colour, with its own fix under it, whichever row the cursor is on; a
 // refusal with no fix (the command line's) wraps over the rows and leaves the
@@ -191,7 +190,7 @@ func TestProviderPickerSixProvidersSelectsCodex(t *testing.T) {
 // ready the box is today's: no detail lines.
 func TestProviderPickerDrawsTheStates(t *testing.T) {
 	log := &builtLog{}
-	cfg := availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build)
+	cfg := availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build)
 	const cmdRefusal = "craze: --agent-bin cannot be used with provider native, which runs inside craze"
 	cfg.RefuseLoad = func(p agent.Provider) error {
 		if p.InProcess() {
@@ -204,23 +203,23 @@ func TestProviderPickerDrawsTheStates(t *testing.T) {
 	dim, errSt := styleFG(th.Dim), styleFG(th.Err)
 	inner, budget := m.lay.Dialog.W-dialogBorder, m.lay.Dialog.H-dialogBorder
 	body := m.providerDialogBody(inner, budget)
-	// title, cursor, grok, native, the reason, the fix's two rows, the footer
+	// title, grok, claude, native, the reason, the fix's two rows, the footer
 	if len(body) != 8 {
 		t.Fatalf("%d body rows, want 8:\n%s", len(body), plain(strings.Join(body, "\n")))
 	}
-	cursorRow, grokRow, nativeRow := body[1], body[2], body[3]
-	if want := styleFG(th.Dim).Background(th.SelectionBG).Render(plain(cursorRow)); cursorRow != want {
-		t.Errorf("the unavailable row under the cursor is not dim on the selection band:\n got %q\nwant %q", cursorRow, want)
+	grokRow, claudeRow, nativeRow := body[1], body[2], body[3]
+	if want := styleFG(th.Dim).Background(th.SelectionBG).Render(plain(grokRow)); grokRow != want {
+		t.Errorf("the unavailable row under the cursor is not dim on the selection band:\n got %q\nwant %q", grokRow, want)
 	}
 	if want := dim.Render(plain(nativeRow)); nativeRow != want {
 		t.Errorf("the needs-setup row is not dim:\n got %q\nwant %q", nativeRow, want)
 	}
-	if want := styleFG(th.FG).Render(plain(grokRow)); grokRow != want {
-		t.Errorf("the ready row is not in the foreground:\n got %q\nwant %q", grokRow, want)
+	if want := styleFG(th.FG).Render(plain(claudeRow)); claudeRow != want {
+		t.Errorf("the ready row is not in the foreground:\n got %q\nwant %q", claudeRow, want)
 	}
-	if !strings.HasSuffix(plain(cursorRow), "unavailable · default") || !strings.HasSuffix(plain(nativeRow), "needs setup") ||
-		strings.TrimSpace(plain(grokRow)) != "grok" {
-		t.Errorf("the tags: %q, %q, %q", plain(cursorRow), plain(grokRow), plain(nativeRow))
+	if !strings.HasSuffix(plain(grokRow), "unavailable · default") || !strings.HasSuffix(plain(nativeRow), "needs setup") ||
+		strings.TrimSpace(plain(claudeRow)) != "claude" {
+		t.Errorf("the tags: %q, %q, %q", plain(grokRow), plain(claudeRow), plain(nativeRow))
 	}
 	lines := func(m Model, how string, want ...string) {
 		t.Helper()
@@ -240,23 +239,23 @@ func TestProviderPickerDrawsTheStates(t *testing.T) {
 			t.Errorf("%s: %d rows, the detail lines\n got %q\nwant %q", how, len(body), got, wantPlain)
 		}
 	}
-	const fix1, fix2 = "install cursor-agent, or set [agents].cursor in", "~/.craze/config.toml"
-	lines(m, "on cursor", dim.Render(availCursorReason), dim.Render(fix1), dim.Render(fix2))
-	onGrok, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	lines(onGrok, "on grok, ready", "", "", "")
-	onNative, _ := press(onGrok, tea.KeyPressMsg{Code: tea.KeyDown})
+	const fix1, fix2 = "install grok, or set [agents].grok in", "~/.craze/config.toml"
+	lines(m, "on grok", dim.Render(availGrokReason), dim.Render(fix1), dim.Render(fix2))
+	onClaude, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	lines(onClaude, "on claude, ready", "", "", "")
+	onNative, _ := press(onClaude, tea.KeyPressMsg{Code: tea.KeyDown})
 	lines(onNative, "on native", dim.Render(availNativeReason), dim.Render(availNativeFix), "")
 
 	// A refusal takes the first line, in the error colour, its fix under it —
-	// cursor's, refused by Esc while the cursor is on grok.
-	refusedHead := "can't start cursor: " + availCursorReason
+	// grok's, refused by Esc while the cursor is on claude.
+	refusedHead := "can't start grok: " + availGrokReason
 	next, _ := press(m, enter())
-	lines(next, "Enter on cursor", errSt.Render(refusedHead), dim.Render(fix1), dim.Render(fix2))
-	if next.providerErr != availCursorRefusal {
-		t.Errorf("the refusal kept is %q, want it whole: %q", next.providerErr, availCursorRefusal)
+	lines(next, "Enter on grok", errSt.Render(refusedHead), dim.Render(fix1), dim.Render(fix2))
+	if next.providerErr != availGrokRefusal {
+		t.Errorf("the refusal kept is %q, want it whole: %q", next.providerErr, availGrokRefusal)
 	}
-	next, _ = press(onGrok, tea.KeyPressMsg{Code: tea.KeyEsc})
-	lines(next, "Esc from grok", errSt.Render(refusedHead), dim.Render(fix1), dim.Render(fix2))
+	next, _ = press(onClaude, tea.KeyPressMsg{Code: tea.KeyEsc})
+	lines(next, "Esc from claude", errSt.Render(refusedHead), dim.Render(fix1), dim.Render(fix2))
 	// The command line's refusal has no fix: it wraps over two rows, the
 	// third blank.
 	next, _ = press(onNative, enter())
@@ -264,10 +263,10 @@ func TestProviderPickerDrawsTheStates(t *testing.T) {
 		errSt.Render("native, which runs inside craze"), "")
 
 	// Every row ready: the box is exactly what it is with no availability.
-	ready := availPicker(t, availPickerConfig(t, agent.CursorProvider(), func() []ProviderAvail {
-		return []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "grok", State: AvailReady}, {ID: "claude", State: AvailReady}, {ID: "antigravity", State: AvailReady}, {ID: "codex", State: AvailReady}, {ID: "native", State: AvailReady}}
+	ready := availPicker(t, availPickerConfig(t, agent.GrokProvider(), func() []ProviderAvail {
+		return []ProviderAvail{{ID: "grok", State: AvailReady}, {ID: "claude", State: AvailReady}, {ID: "antigravity", State: AvailReady}, {ID: "codex", State: AvailReady}, {ID: "native", State: AvailReady}}
 	}, nil, log.build), 80, 24)
-	plainPicker := goldenPicker(t, agent.CursorProvider(), nil, 80, 24)
+	plainPicker := goldenPicker(t, agent.GrokProvider(), nil, 80, 24)
 	if got, want := plainView(ready), plainView(plainPicker); got != want {
 		t.Errorf("every row ready drew another box:\n%s\nwant\n%s", got, want)
 	}
@@ -278,11 +277,11 @@ func TestProviderPickerDrawsTheStates(t *testing.T) {
 // and before any list row, then keeps the first detail line as it keeps the
 // error row — over the footer, never over the last list row — and the window
 // keeps the cursor's row. The fixture's detail lines are three rows at 80
-// columns: one for a reason, two for cursor's fix, which names its config
+// columns: one for a reason, two for grok's fix, which names its config
 // path whole.
 func TestProviderPickerFixLineGoesFirst(t *testing.T) {
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 80, 24)
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyUp}) // native, the last row
 	inner := dialogMaxWidth - dialogBorder
 	if all, heads := m.providerDetailRows(inner); all != 3 || heads != 1 {
@@ -327,17 +326,17 @@ func TestProviderPickerFixLineGoesFirst(t *testing.T) {
 // 40-column floor, so this is the box's rule at a narrower inner width.
 func TestProviderPickerDropsDefaultFirst(t *testing.T) {
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 80, 24)
-	c := m.providerChoice(agent.CursorProvider())
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 80, 24)
+	c := m.providerChoice(agent.GrokProvider())
 	for _, tc := range []struct {
 		inner int
 		want  string
 	}{
-		{30, "unavailable · default"},
-		{29, "unavailable"},
+		{28, "unavailable · default"},
+		{27, "unavailable"},
 		{20, "unavailable"},
 	} {
-		if got := m.providerTag(c, "cursor", tc.inner); got != tc.want {
+		if got := m.providerTag(c, "grok", tc.inner); got != tc.want {
 			t.Errorf("inner %d: tag %q, want %q", tc.inner, got, tc.want)
 		}
 	}
@@ -345,15 +344,15 @@ func TestProviderPickerDropsDefaultFirst(t *testing.T) {
 		inner int
 		want  string
 	}{
-		{29, "> cursor" + strings.Repeat(" ", 29-8-11) + "unavailable"},
-		{19, "> cursor"},
+		{27, "> grok" + strings.Repeat(" ", 27-6-11) + "unavailable"},
+		{17, "> grok"},
 	} {
 		body := m.providerDialogBody(tc.inner, 40)
 		if got := strings.TrimRight(plain(body[1]), " "); got != tc.want {
 			t.Errorf("inner %d: the row %q, want %q", tc.inner, got, tc.want)
 		}
 	}
-	if g := m.providerChoice(agent.GrokProvider()); m.providerTag(g, "grok", 10) != "" {
+	if c := m.providerChoice(agent.ClaudeProvider()); m.providerTag(c, "claude", 10) != "" {
 		t.Errorf("a ready row that is not the default has a tag")
 	}
 	if n := m.providerChoice(agent.NativeProvider()); m.providerTag(n, "native", 40) != "needs setup" {
@@ -369,7 +368,7 @@ func TestProviderPickerDropsDefaultFirst(t *testing.T) {
 // every way in and out); a ready row then starts.
 func TestProviderPickerRefusesWhatCannotStart(t *testing.T) {
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 80, 24)
 	refused := func(how string, m Model, cmd tea.Cmd, want string) {
 		t.Helper()
 		if !m.pickingProvider || m.dialog != dialogProvider || m.eng != nil || cmd != nil || len(log.got()) != 0 {
@@ -384,15 +383,15 @@ func TestProviderPickerRefusesWhatCannotStart(t *testing.T) {
 		}
 	}
 	next, cmd := press(m, enter())
-	refused("Enter on cursor", next, cmd, availCursorRefusal)
+	refused("Enter on grok", next, cmd, availGrokRefusal)
 	next, cmd = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
-	refused("Esc to the default", next, cmd, availCursorRefusal)
-	// From grok too: Esc is the default's, wherever the cursor is.
-	onGrok, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	next, cmd = press(onGrok, tea.KeyPressMsg{Code: tea.KeyEsc})
-	refused("Esc from grok", next, cmd, availCursorRefusal)
+	refused("Esc to the default", next, cmd, availGrokRefusal)
+	// From claude too: Esc is the default's, wherever the cursor is.
+	onClaude, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	next, cmd = press(onClaude, tea.KeyPressMsg{Code: tea.KeyEsc})
+	refused("Esc from claude", next, cmd, availGrokRefusal)
 	tm, cmd := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 0})
-	refused("a click outside the box", tm.(Model), cmd, availCursorRefusal)
+	refused("a click outside the box", tm.(Model), cmd, availGrokRefusal)
 	onNative, _ := press(m, tea.KeyPressMsg{Code: tea.KeyUp})
 	next, _ = press(onNative, enter())
 	if !next.preConnectOpen() || !next.pickingProvider || next.providerErr != "" || len(log.got()) != 0 {
@@ -400,15 +399,15 @@ func TestProviderPickerRefusesWhatCannotStart(t *testing.T) {
 			next.preConnectOpen(), next.pickingProvider, next.providerErr, log.got())
 	}
 
-	// Moving off the refused row clears it, and Enter on grok starts grok.
+	// Moving off the refused row clears it, and Enter on claude starts claude.
 	next, _ = press(m, enter())
 	next, _ = press(next, tea.KeyPressMsg{Code: tea.KeyDown})
 	if next.providerErr != "" {
 		t.Fatalf("the cursor moved and the refusal stayed: %q", next.providerErr)
 	}
 	next, cmd = press(next, enter())
-	if next.pickingProvider || cmd == nil || !slices.Equal(log.got(), []string{"grok"}) {
-		t.Fatalf("Enter on grok: picking %v, command %v, built %v", next.pickingProvider, cmd != nil, log.got())
+	if next.pickingProvider || cmd == nil || !slices.Equal(log.got(), []string{"claude"}) {
+		t.Fatalf("Enter on claude: picking %v, command %v, built %v", next.pickingProvider, cmd != nil, log.got())
 	}
 }
 
@@ -417,7 +416,7 @@ func TestProviderPickerRefusesWhatCannotStart(t *testing.T) {
 // what it lets through.
 func TestProviderPickerRefuseLoadComesFirst(t *testing.T) {
 	log := &builtLog{}
-	cfg := availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build)
+	cfg := availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build)
 	const refusal = "craze: --agent-bin cannot be used with provider native, which runs inside craze"
 	cfg.RefuseLoad = func(p agent.Provider) error {
 		if p.InProcess() {
@@ -432,8 +431,8 @@ func TestProviderPickerRefuseLoadComesFirst(t *testing.T) {
 		t.Fatalf("native, refused by both: %q, want the command line's", next.providerErr)
 	}
 	next, _ = press(m, enter())
-	if next.providerErr != availCursorRefusal {
-		t.Fatalf("cursor, which the command line lets through: %q", next.providerErr)
+	if next.providerErr != availGrokRefusal {
+		t.Fatalf("grok, which the command line lets through: %q", next.providerErr)
 	}
 }
 
@@ -444,12 +443,12 @@ func TestProviderPickerEveryRowUnavailable(t *testing.T) {
 	log := &builtLog{}
 	none := func() []ProviderAvail {
 		return []ProviderAvail{
-			{ID: "cursor", State: AvailUnavailable, Reason: availCursorReason, Fix: availCursorFix},
-			{ID: "grok", State: AvailUnavailable, Reason: "grok not found on PATH", Fix: "install grok"},
+			{ID: "grok", State: AvailUnavailable, Reason: availGrokReason, Fix: availGrokFix},
+			{ID: "claude", State: AvailUnavailable, Reason: "claude-agent-acp not found on PATH", Fix: "install claude-agent-acp"},
 			{ID: "native", State: AvailUnavailable, Reason: "no home directory for native's keys", Fix: `run "craze auth list" for the error`},
 		}
 	}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), none, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), none, nil, log.build), 80, 24)
 	for i, p := range m.providers {
 		at := m
 		for range i {
@@ -465,7 +464,7 @@ func TestProviderPickerEveryRowUnavailable(t *testing.T) {
 		"a click outside the box": tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 0},
 	} {
 		tm, cmd := m.Update(k)
-		if next := tm.(Model); !next.pickingProvider || cmd != nil || next.providerErr != availCursorRefusal {
+		if next := tm.(Model); !next.pickingProvider || cmd != nil || next.providerErr != availGrokRefusal {
 			t.Fatalf("%s: picking %v, command %v, error %q", how, next.pickingProvider, cmd != nil, next.providerErr)
 		}
 	}
@@ -494,7 +493,7 @@ func TestProviderPickerAsksOffTheUpdate(t *testing.T) {
 		return availFixture()
 	}
 	defer close(release)
-	m := New(availPickerConfig(t, agent.CursorProvider(), blocked, &calls, log.build))
+	m := New(availPickerConfig(t, agent.GrokProvider(), blocked, &calls, log.build))
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = tm.(Model)
 	cmd := m.Init()
@@ -511,7 +510,7 @@ func TestProviderPickerAsksOffTheUpdate(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	// The callback is blocked: the keys are still the picker's, every row
-	// ready — no detail line — and Enter on cursor would start it.
+	// ready — no detail line — and Enter on grok would start it.
 	done := make(chan Model, 1)
 	go func() {
 		next, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
@@ -528,7 +527,7 @@ func TestProviderPickerAsksOffTheUpdate(t *testing.T) {
 		t.Fatal("Update blocked behind the availability callback")
 	}
 	started, cmd := press(m, enter())
-	if started.pickingProvider || cmd == nil || !slices.Equal(log.got(), []string{"cursor"}) {
+	if started.pickingProvider || cmd == nil || !slices.Equal(log.got(), []string{"grok"}) {
 		t.Fatalf("Enter before the answer: picking %v, built %v — want it taken as today (X12)", started.pickingProvider, log.got())
 	}
 	select {
@@ -548,19 +547,19 @@ func TestProviderPickerAsksOffTheUpdate(t *testing.T) {
 // between the confirmation and the spawn's refusal (the picker closed), and
 // after the reopening (replaced).
 func TestProviderPickerTakesOnlyTheLatestAnswer(t *testing.T) {
-	second := []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "grok", State: AvailReady}, {ID: "native", State: AvailReady}}
+	second := []ProviderAvail{{ID: "grok", State: AvailReady}, {ID: "claude", State: AvailReady}, {ID: "native", State: AvailReady}}
 	// picker is a launch picker whose every spawn its host refuses, the
-	// cursor on grok (ready either way), and the first opening's answer —
-	// cursor unavailable — run but not delivered.
+	// cursor on claude (ready either way), and the first opening's answer —
+	// grok unavailable — run but not delivered.
 	picker := func(t *testing.T) (Model, providerAvailMsg, *atomic.Pointer[[]ProviderAvail]) {
 		t.Helper()
 		var answer atomic.Pointer[[]ProviderAvail]
 		first := availFixture()
 		answer.Store(&first)
-		cfg := availPickerConfig(t, agent.CursorProvider(), func() []ProviderAvail { return *answer.Load() }, nil, (&builtLog{}).build)
+		cfg := availPickerConfig(t, agent.GrokProvider(), func() []ProviderAvail { return *answer.Load() }, nil, (&builtLog{}).build)
 		cfg.NewSession = nil
 		cfg.NewBackend = func(agent.Provider, bool) (backend.Backend, error) {
-			return nil, &Refusal{Err: errors.New("craze: grok refused by its host")}
+			return nil, &Refusal{Err: errors.New("craze: claude refused by its host")}
 		}
 		m := New(cfg)
 		tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -569,12 +568,12 @@ func TestProviderPickerTakesOnlyTheLatestAnswer(t *testing.T) {
 		m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
 		return m, stale, &answer
 	}
-	// confirm is Enter on grok: the spawn's command, the picker closed.
+	// confirm is Enter on claude: the spawn's command, the picker closed.
 	confirm := func(t *testing.T, m Model) (Model, tea.Cmd) {
 		t.Helper()
 		m, cmd := press(m, enter())
 		if m.pickingProvider {
-			t.Fatal("fixture: Enter on grok did not spawn")
+			t.Fatal("fixture: Enter on claude did not spawn")
 		}
 		return m, cmd
 	}
@@ -601,7 +600,7 @@ func TestProviderPickerTakesOnlyTheLatestAnswer(t *testing.T) {
 		m, stale, _ := picker(t)
 		tm, _ := m.Update(stale)
 		m = tm.(Model)
-		if m.provAvail["cursor"].State != AvailUnavailable {
+		if m.provAvail["grok"].State != AvailUnavailable {
 			t.Fatal("the control: the open picker did not take its own answer")
 		}
 		m, cmd := confirm(t, m)
@@ -636,7 +635,7 @@ func TestProviderPickerTakesOnlyTheLatestAnswer(t *testing.T) {
 		m = tm.(Model)
 		tm, _ = m.Update(stale)
 		m = tm.(Model)
-		if m.providerAnyNotReady() || m.provAvail["cursor"].State != AvailReady {
+		if m.providerAnyNotReady() || m.provAvail["grok"].State != AvailReady {
 			t.Fatalf("after the latest, the late answer of the first opening was taken: %v", m.provAvail)
 		}
 	})
@@ -742,25 +741,25 @@ func TestSessProviderDimsAndRefuses(t *testing.T) {
 	m, cmd := openAvailList(t, m, as)
 	m = takeOpenRead(t, m, cmd)
 	m = providersLoaded(t, m, "/provider ")
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "grok", "native"}) {
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "claude", "native"}) {
 		t.Fatalf("/provider lists %v", got)
 	}
-	cur, nat := cmdItem(t, m, "cursor"), cmdItem(t, m, "native")
-	if cur.Detail != availCursorReason || cur.Note != "unavailable" || cur.Tone != completeToneDim || cur.Refusal != availCursorRefusal {
-		t.Fatalf("cursor's item: %+v", cur)
+	grokItem, nat := cmdItem(t, m, "grok"), cmdItem(t, m, "native")
+	if grokItem.Detail != availGrokReason || grokItem.Note != "unavailable" || grokItem.Tone != completeToneDim || grokItem.Refusal != availGrokRefusal {
+		t.Fatalf("grok's item: %+v", grokItem)
 	}
 	if nat.Note != "needs setup" || nat.Tone != completeToneDim || nat.Refusal != "" {
 		t.Fatalf("native's item: %+v", nat)
 	}
-	if g := cmdItem(t, m, "grok"); g.Refusal != "" || g.Note == "unavailable" {
-		t.Fatalf("grok's item: %+v", g)
+	if c := cmdItem(t, m, "claude"); c.Refusal != "" || c.Note == "unavailable" {
+		t.Fatalf("claude's item: %+v", c)
 	}
 	pickBefore := m.sessPick
 	refused := func(how string, m Model) {
 		t.Helper()
 		in := m.sessList.in
 		if v, _ := inputOf(m); v != "/provider " || !in.cmd.visible() || !in.cmd.ans.NoteErr ||
-			in.cmd.ans.Note != availCursorRefusal || !reflect.DeepEqual(m.sessPick, pickBefore) {
+			in.cmd.ans.Note != availGrokRefusal || !reflect.DeepEqual(m.sessPick, pickBefore) {
 			t.Fatalf("%s: input %q, popup %v, note %q (err %v), pick %+v — want all as they were, the refusal noted",
 				how, v, in.cmd.visible(), in.cmd.ans.Note, in.cmd.ans.NoteErr, m.sessPick)
 		}
@@ -768,7 +767,7 @@ func TestSessProviderDimsAndRefuses(t *testing.T) {
 			t.Fatalf("%s: the refusal took the candidates: %v", how, cmdItems(m))
 		}
 		view := plainView(m)
-		if !strings.Contains(view, "  "+availCursorRefusal[:40]) {
+		if !strings.Contains(view, "  "+availGrokRefusal[:40]) {
 			t.Fatalf("%s: the refusal is not on screen:\n%s", how, view)
 		}
 		if !strings.Contains(m.View().Content, ansiFG(depthHex(m.theme.Err))+"  can't start") {
@@ -776,14 +775,14 @@ func TestSessProviderDimsAndRefuses(t *testing.T) {
 		}
 	}
 	next, _ := press(m, enter())
-	refused("Enter on cursor", next)
+	refused("Enter on grok", next)
 	// The next key ends it.
 	moved, _ := press(next, tea.KeyPressMsg{Code: tea.KeyDown})
 	if moved.sessList.in.cmd.ans.Note != "" || strings.Contains(plainView(moved), "can't start") {
 		t.Fatalf("the refusal outlived the next key: %q", moved.sessList.in.cmd.ans.Note)
 	}
 	next, _ = press(m, tea.KeyPressMsg{Code: tea.KeyTab})
-	refused("Tab on cursor", next)
+	refused("Tab on grok", next)
 	onNative, _ := press(m, tea.KeyPressMsg{Code: tea.KeyUp})
 	next, _ = press(onNative, enter())
 	if !next.preConnectOpen() || next.sessList.open || !reflect.DeepEqual(next.sessPick, pickBefore) {
@@ -792,27 +791,27 @@ func TestSessProviderDimsAndRefuses(t *testing.T) {
 	}
 
 	// A ready one is taken.
-	onGrok, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
-	next, _ = press(onGrok, enter())
-	if !next.sessPick.provSet || next.sessPick.prov.Name() != "grok" {
-		t.Fatalf("Enter on grok: pick %+v", next.sessPick)
+	onClaude, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	next, _ = press(onClaude, enter())
+	if !next.sessPick.provSet || next.sessPick.prov.Name() != "claude" {
+		t.Fatalf("Enter on claude: pick %+v", next.sessPick)
 	}
 
 	// Typed in full, the popup put away: refused on the hint line, the line
 	// left as typed and the pick as it was.
 	typed := clearInput(t, next)
-	typed, _ = typeList(t, typed, "/provider cursor")
+	typed, _ = typeList(t, typed, "/provider grok")
 	typed, _ = press(typed, tea.KeyPressMsg{Code: tea.KeyEsc})
 	if typed.sessList.in.cmd.visible() {
 		t.Fatal("fixture: esc left the popup up")
 	}
 	typed, _ = press(typed, enter())
-	if v, _ := inputOf(typed); v != "/provider cursor" || typed.sessList.note != availCursorRefusal ||
-		typed.sessList.noteKind != sessNoteErr || typed.sessPick.prov.Name() != "grok" {
-		t.Fatalf("typed /provider cursor: input %q, note %q (%v), pick %s", v, typed.sessList.note, typed.sessList.noteKind,
+	if v, _ := inputOf(typed); v != "/provider grok" || typed.sessList.note != availGrokRefusal ||
+		typed.sessList.noteKind != sessNoteErr || typed.sessPick.prov.Name() != "claude" {
+		t.Fatalf("typed /provider grok: input %q, note %q (%v), pick %s", v, typed.sessList.note, typed.sessList.noteKind,
 			typed.sessPick.prov.Name())
 	}
-	if !strings.Contains(plainView(typed), availCursorRefusal[:40]) {
+	if !strings.Contains(plainView(typed), availGrokRefusal[:40]) {
 		t.Fatalf("the typed refusal is not on the hint line:\n%s", plainView(typed))
 	}
 }
@@ -822,67 +821,67 @@ func TestSessProviderDimsAndRefuses(t *testing.T) {
 func TestSessProviderTypedBeforeAnyAnswer(t *testing.T) {
 	m, as := availListModel(t, availFixture())
 	m, _ = openAvailList(t, m, as) // its read never delivered
-	m, _ = typeList(t, m, "/provider cursor")
+	m, _ = typeList(t, m, "/provider grok")
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	m, _ = press(m, enter())
-	if !m.sessPick.provSet || m.sessPick.prov.Name() != "cursor" || m.sessList.noteKind == sessNoteErr {
+	if !m.sessPick.provSet || m.sessPick.prov.Name() != "grok" || m.sessList.noteKind == sessNoteErr {
 		t.Fatalf("typed before any answer: pick %+v, note %q", m.sessPick, m.sessList.note)
 	}
 }
 
 // TestSessProviderRecomputesAtEachOpening (A6): each opening of /provider's
 // values reads the providers' availability again, so what it offers follows
-// the answer — grok appearing, then going — with each provider's state; a
+// the answer — claude appearing, then going — with each provider's state; a
 // typed line follows it too; and the list read as it opens again takes the
 // answer as it stands then.
 func TestSessProviderRecomputesAtEachOpening(t *testing.T) {
-	noGrok := []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "native", State: AvailReady}}
-	m, as := availListModel(t, noGrok)
+	noClaude := []ProviderAvail{{ID: "grok", State: AvailReady}, {ID: "native", State: AvailReady}}
+	m, as := availListModel(t, noClaude)
 	m, cmd := openAvailList(t, m, as)
 	m = takeOpenRead(t, m, cmd)
 	m = providersLoaded(t, m, "/provider ")
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "native"}) {
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "native"}) {
 		t.Fatalf("first opening: %v", got)
 	}
 
-	withGrok := []ProviderAvail{
-		{ID: "cursor", State: AvailUnavailable, Reason: availCursorReason, Fix: availCursorFix},
-		{ID: "grok", State: AvailReady},
+	withClaude := []ProviderAvail{
+		{ID: "grok", State: AvailUnavailable, Reason: availGrokReason, Fix: availGrokFix},
+		{ID: "claude", State: AvailReady},
 		{ID: "native", State: AvailNeedsSetup, Reason: availNativeReason, Fix: availNativeFix},
 	}
-	as.set(withGrok)
+	as.set(withClaude)
 	m = clearInput(t, m)
 	m = providersLoaded(t, m, "/provider ")
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "grok", "native"}) {
-		t.Fatalf("grok installed: %v", got)
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "claude", "native"}) {
+		t.Fatalf("claude installed: %v", got)
 	}
-	if cmdItem(t, m, "cursor").Refusal == "" || cmdItem(t, m, "grok").Refusal != "" || cmdItem(t, m, "native").Note != "needs setup" {
+	if cmdItem(t, m, "grok").Refusal == "" || cmdItem(t, m, "claude").Refusal != "" || cmdItem(t, m, "native").Note != "needs setup" {
 		t.Fatalf("the states did not follow the answer: %+v", m.sessList.in.cmd.ans.Items)
 	}
 	m = clearInput(t, m)
-	m, _ = typeList(t, m, "/provider grok")
+	m, _ = typeList(t, m, "/provider claude")
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	m, _ = press(m, enter())
-	if m.sessPick.prov.Name() != "grok" {
-		t.Fatalf("typed /provider grok with grok installed: pick %+v, note %q", m.sessPick, m.sessList.note)
+	if m.sessPick.prov.Name() != "claude" {
+		t.Fatalf("typed /provider claude with claude installed: pick %+v, note %q", m.sessPick, m.sessList.note)
 	}
 
-	as.set(noGrok)
+	as.set(noClaude)
 	m = clearInput(t, m)
 	m = providersLoaded(t, m, "/provider ")
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "native"}) {
-		t.Fatalf("grok gone: %v", got)
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "native"}) {
+		t.Fatalf("claude gone: %v", got)
 	}
 	m = clearInput(t, m)
-	m, _ = typeList(t, m, "/provider grok")
+	m, _ = typeList(t, m, "/provider claude")
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	m, _ = press(m, enter())
-	if m.sessList.note != "no provider grok: one of cursor, native" {
-		t.Fatalf("typed /provider grok with grok gone: note %q", m.sessList.note)
+	if m.sessList.note != "no provider claude: one of grok, native" {
+		t.Fatalf("typed /provider claude with claude gone: note %q", m.sessList.note)
 	}
 
 	// The list opened again reads the answer as it stands then.
-	as.set(withGrok)
+	as.set(withClaude)
 	m = clearInput(t, m)
 	m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.sessList.open {
@@ -890,7 +889,7 @@ func TestSessProviderRecomputesAtEachOpening(t *testing.T) {
 	}
 	m, cmd = openAvailList(t, m, as)
 	m = takeOpenRead(t, m, cmd)
-	if got := m.sessProviderChoices(); len(got) != 3 || got[1].p.Name() != "grok" || got[0].refusal() == "" {
+	if got := m.sessProviderChoices(); len(got) != 3 || got[1].p.Name() != "claude" || got[0].refusal() == "" {
 		t.Fatalf("the list opened again offers %+v", got)
 	}
 }
@@ -909,8 +908,8 @@ func TestSessProviderAsksOffTheUpdate(t *testing.T) {
 	if as.callCount() != 0 {
 		t.Fatalf("Update called the source %d times", as.callCount())
 	}
-	if got := cmdItems(m); !slices.Equal(got, []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) || cmdItem(t, m, "cursor").Refusal != "" {
-		t.Fatalf("before any answer /provider offers %v (cursor %+v)", got, cmdItem(t, m, "cursor"))
+	if got := cmdItems(m); !slices.Equal(got, []string{"grok", "claude", "antigravity", "codex", "native"}) || cmdItem(t, m, "grok").Refusal != "" {
+		t.Fatalf("before any answer /provider offers %v (grok %+v)", got, cmdItem(t, m, "grok"))
 	}
 	for _, c := range []tea.Cmd{mustCmd(t, open, "readSessAvail"), mustCmd(t, load, "startLoad")} {
 		go func() { _ = c() }()
@@ -930,7 +929,7 @@ func TestSessProviderAsksOffTheUpdate(t *testing.T) {
 	}()
 	select {
 	case next := <-done:
-		if it, ok := next.sessList.in.cmd.selected(); !ok || it.Name != "grok" {
+		if it, ok := next.sessList.in.cmd.selected(); !ok || it.Name != "claude" {
 			t.Fatalf("while the source blocks ↓ selected %+v", it)
 		}
 	case <-time.After(pumpWatchdog):
@@ -942,8 +941,8 @@ func TestSessProviderAsksOffTheUpdate(t *testing.T) {
 // one — the list's own read landing after /provider's — nor reaches an
 // opening it was not asked for: the list's, or the popup's.
 func TestSessProviderTakesNoStaleAnswer(t *testing.T) {
-	older := []ProviderAvail{{ID: "cursor", State: AvailUnavailable, Reason: availCursorReason}, {ID: "grok", State: AvailReady}}
-	newer := []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "grok", State: AvailReady}, {ID: "native", State: AvailReady}}
+	older := []ProviderAvail{{ID: "grok", State: AvailUnavailable, Reason: availGrokReason}, {ID: "claude", State: AvailReady}}
+	newer := []ProviderAvail{{ID: "grok", State: AvailReady}, {ID: "claude", State: AvailReady}, {ID: "native", State: AvailReady}}
 	ids := func(m Model) []string {
 		var out []string
 		for _, c := range m.sessProviderChoices() {
@@ -958,7 +957,7 @@ func TestSessProviderTakesNoStaleAnswer(t *testing.T) {
 	late := runWatched(t, mustCmd(t, open, "readSessAvail")).(sessAvailMsg)
 	as.set(newer)
 	m = providersLoaded(t, m, "/provider ")
-	want := []string{"cursor:ready", "grok:ready", "native:ready"}
+	want := []string{"grok:ready", "claude:ready", "native:ready"}
 	if got := ids(m); !slices.Equal(got, want) {
 		t.Fatalf("after /provider's read: %v", got)
 	}
@@ -1050,93 +1049,93 @@ func pickerRowNames(m Model) []string {
 // rule. The cursor stays on its provider, or goes to the default when its
 // row went.
 func TestProviderPickerRowsFollowTheAnswers(t *testing.T) {
-	cursor, grok, native := agent.CursorProvider(), agent.GrokProvider(), agent.NativeProvider()
-	// states answers cursor ready, grok ready while installed says so, and
+	grok, claude, native := agent.GrokProvider(), agent.ClaudeProvider(), agent.NativeProvider()
+	// states answers grok ready, claude ready while installed says so, and
 	// native as the fixture's store says (needing setup).
 	states := func(installed *atomic.Bool, dir string, getenv func(string) string) func() []ProviderAvail {
 		return func() []ProviderAvail {
-			out := []ProviderAvail{{ID: "cursor", State: AvailReady}}
+			out := []ProviderAvail{{ID: "grok", State: AvailReady}}
 			if installed.Load() {
-				out = append(out, ProviderAvail{ID: "grok", State: AvailReady})
+				out = append(out, ProviderAvail{ID: "claude", State: AvailReady})
 			}
 			return append(out, preNative(dir, getenv, nil))
 		}
 	}
 
-	t.Run("a grok removed under the pre-session dialog", func(t *testing.T) {
+	t.Run("a claude removed under the pre-session dialog", func(t *testing.T) {
 		var installed atomic.Bool
 		installed.Store(true)
 		dir, getenv := preFixture(t, false, false)
 		log := &builtLog{}
-		cfg := availPickerConfig(t, cursor, states(&installed, dir, getenv), nil, log.build)
+		cfg := availPickerConfig(t, grok, states(&installed, dir, getenv), nil, log.build)
 		cfg.NativeDir, cfg.Getenv = dir, getenv
-		cfg.Providers = []agent.Provider{cursor, grok, native}
+		cfg.Providers = []agent.Provider{grok, claude, native}
 		m := availPicker(t, cfg, 100, 30)
 		t.Cleanup(func() { _ = m.signIns.closeLog() })
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"cursor", "grok", "native"}) {
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok", "claude", "native"}) {
 			t.Fatalf("fixture: the rows %v", got)
 		}
 		m, _ = preOpen(t, returnPicker, m)
-		installed.Store(false) // grok's binary removed while the dialog is up
+		installed.Store(false) // claude's binary removed while the dialog is up
 		m, cmd := press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 		m = preBack(t, "Esc", returnPicker, m, cmd, connectBack{}, listShown{})
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"cursor", "native"}) {
-			t.Fatalf("after the fresh answer the rows are %v; want grok gone", got)
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok", "native"}) {
+			t.Fatalf("after the fresh answer the rows are %v; want claude gone", got)
 		}
-		if m.providers[m.providerCursor].Name() != "native" || strings.Contains(plainView(m), " grok ") {
+		if m.providers[m.providerCursor].Name() != "native" || strings.Contains(plainView(m), " claude ") {
 			t.Fatalf("cursor on %s, frame:\n%s", m.providers[m.providerCursor].Name(), plainView(m))
 		}
-		// Every row Enter can reach: none is grok.
+		// Every row Enter can reach: none is claude.
 		for range m.providers {
 			m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
-			if m.providers[m.providerCursor].Name() == "grok" {
-				t.Fatal("the cursor reached a grok row")
+			if m.providers[m.providerCursor].Name() == "claude" {
+				t.Fatal("the cursor reached a claude row")
 			}
 		}
 	})
 	t.Run("the cursor's row dropped", func(t *testing.T) {
-		var installed atomic.Bool // grok missing by the time the first answer is read
+		var installed atomic.Bool // claude missing by the time the first answer is read
 		dir, getenv := preFixture(t, false, false)
-		cfg := availPickerConfig(t, cursor, states(&installed, dir, getenv), nil, (&builtLog{}).build)
-		cfg.Providers = []agent.Provider{cursor, grok, native}
+		cfg := availPickerConfig(t, grok, states(&installed, dir, getenv), nil, (&builtLog{}).build)
+		cfg.Providers = []agent.Provider{grok, claude, native}
 		m := New(cfg)
 		tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 		m = tm.(Model)
 		answer := runWatched(t, m.Init()).(providerAvailMsg)
-		m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // cursor → grok, before the answer
-		if m.providers[m.providerCursor].Name() != "grok" {
+		m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // cursor → claude, before the answer
+		if m.providers[m.providerCursor].Name() != "claude" {
 			t.Fatalf("fixture: the cursor is on %s", m.providers[m.providerCursor].Name())
 		}
 		m = applyMsg(t, m, answer)
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"cursor", "native"}) || m.providers[m.providerCursor].Name() != "cursor" {
-			t.Fatalf("rows %v, cursor on %s — want grok gone and the cursor on the default", got, m.providers[m.providerCursor].Name())
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok", "native"}) || m.providers[m.providerCursor].Name() != "grok" {
+			t.Fatalf("rows %v, cursor on %s — want claude gone and the cursor on the default", got, m.providers[m.providerCursor].Name())
 		}
 	})
-	t.Run("a grok installed since", func(t *testing.T) {
+	t.Run("a claude installed since", func(t *testing.T) {
 		var installed atomic.Bool
 		installed.Store(true)
 		dir, getenv := preFixture(t, false, false)
-		cfg := availPickerConfig(t, cursor, states(&installed, dir, getenv), nil, (&builtLog{}).build)
-		cfg.Providers = []agent.Provider{cursor, native}
+		cfg := availPickerConfig(t, grok, states(&installed, dir, getenv), nil, (&builtLog{}).build)
+		cfg.Providers = []agent.Provider{grok, native}
 		m := availPicker(t, cfg, 80, 24)
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"cursor", "grok", "native"}) || m.providers[m.providerCursor].Name() != "cursor" {
-			t.Fatalf("rows %v, cursor on %s — want grok added in order, the cursor on cursor still", got, m.providers[m.providerCursor].Name())
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok", "claude", "native"}) || m.providers[m.providerCursor].Name() != "grok" {
+			t.Fatalf("rows %v, cursor on %s — want claude added in order, the cursor on grok still", got, m.providers[m.providerCursor].Name())
 		}
 	})
 	t.Run("an unlisted default", func(t *testing.T) {
 		log := &builtLog{}
-		// The answer never names grok, the default.
+		// The answer never names claude, the default.
 		answer := func() []ProviderAvail {
-			return []ProviderAvail{{ID: "cursor", State: AvailReady}, {ID: "native", State: AvailReady}}
+			return []ProviderAvail{{ID: "grok", State: AvailReady}, {ID: "native", State: AvailReady}}
 		}
-		cfg := availPickerConfig(t, grok, answer, nil, log.build)
+		cfg := availPickerConfig(t, claude, answer, nil, log.build)
 		m := availPicker(t, cfg, 80, 24)
-		c := m.providerChoice(grok)
-		if !slices.Contains(pickerRowNames(m), "grok") || c.a.State != AvailUnavailable || c.a.Reason != availUnlistedReason {
-			t.Fatalf("rows %v, grok %+v — want the default kept, unavailable", pickerRowNames(m), c.a)
+		c := m.providerChoice(claude)
+		if !slices.Contains(pickerRowNames(m), "claude") || c.a.State != AvailUnavailable || c.a.Reason != availUnlistedReason {
+			t.Fatalf("rows %v, claude %+v — want the default kept, unavailable", pickerRowNames(m), c.a)
 		}
 		next, _ := press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
-		if !next.pickingProvider || len(log.got()) != 0 || !strings.HasPrefix(next.providerErr, "can't start grok: ") {
+		if !next.pickingProvider || len(log.got()) != 0 || !strings.HasPrefix(next.providerErr, "can't start claude: ") {
 			t.Fatalf("Esc to the unlisted default: picking %v, built %v, error %q", next.pickingProvider, log.got(), next.providerErr)
 		}
 	})
@@ -1145,11 +1144,11 @@ func TestProviderPickerRowsFollowTheAnswers(t *testing.T) {
 		// out; the other rows, rows before the answer, can no longer be
 		// reached.
 		log := &builtLog{}
-		cfg := availPickerConfig(t, grok, func() []ProviderAvail { return []ProviderAvail{} }, nil, log.build)
-		cfg.Providers = []agent.Provider{cursor, grok, native}
+		cfg := availPickerConfig(t, claude, func() []ProviderAvail { return []ProviderAvail{} }, nil, log.build)
+		cfg.Providers = []agent.Provider{grok, claude, native}
 		m := availPicker(t, cfg, 80, 24)
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok"}) || m.providerChoice(grok).a.State != AvailUnavailable {
-			t.Fatalf("rows %v, grok %+v — want the default alone, unavailable", got, m.providerChoice(grok).a)
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"claude"}) || m.providerChoice(claude).a.State != AvailUnavailable {
+			t.Fatalf("rows %v, claude %+v — want the default alone, unavailable", got, m.providerChoice(claude).a)
 		}
 		for _, key := range []string{"enter", "esc"} {
 			next, _ := press(m, testKey(key))
@@ -1162,7 +1161,7 @@ func TestProviderPickerRowsFollowTheAnswers(t *testing.T) {
 		hidden := plantHidden(t)
 		log := &builtLog{}
 		m := availPicker(t, availPickerConfig(t, hidden, availFixture, nil, log.build), 80, 24)
-		if got := pickerRowNames(m); !slices.Equal(got, []string{"cursor", "grok", "native", hidden.Name()}) ||
+		if got := pickerRowNames(m); !slices.Equal(got, []string{"grok", "claude", "native", hidden.Name()}) ||
 			!m.providerChoice(hidden).a.ready() {
 			t.Fatalf("rows %v, the hidden default %+v — want it kept, last, ready", got, m.providerChoice(hidden).a)
 		}

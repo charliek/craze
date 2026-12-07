@@ -11,7 +11,7 @@ func TestUpsertRecordsTheEffort(t *testing.T) {
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Effort: "high"})
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Effort: "low"})
 	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws"})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws2"})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "grok", CWD: "/ws2"})
 	var fresh Store
 	row, ok, err := fresh.Latest("/ws", "")
 	if err != nil || !ok || row.Effort != "low" {
@@ -19,6 +19,6 @@ func TestUpsertRecordsTheEffort(t *testing.T) {
 	}
 	row, ok, err = fresh.Latest("/ws2", "")
 	if err != nil || !ok || row.Effort != "" {
-		t.Fatalf("cursor row %+v", row)
+		t.Fatalf("grok row %+v", row)
 	}
 }

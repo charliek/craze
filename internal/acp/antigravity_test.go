@@ -15,9 +15,9 @@ import (
 // command printed) and the shapes the probe recorded.
 
 // TestAntigravityDialectDecisionsPinned is B1's row: agy handles permission
-// requests, every session update and elicitation/create; refuses cursor/*
-// and x.ai's ask and plan as claude does; and ignores the rest of x.ai and
-// claude's own extensions.
+// requests, every session update and elicitation/create; refuses x.ai's ask
+// and plan as claude does; ignores the rest of x.ai and claude's own
+// extensions; and has no row for a method nobody names.
 func TestAntigravityDialectDecisionsPinned(t *testing.T) {
 	for _, tc := range []struct {
 		method string
@@ -27,10 +27,7 @@ func TestAntigravityDialectDecisionsPinned(t *testing.T) {
 		{MethodSessionUpdate, decisionHandle},
 		{updateMethod(UpdateToolCall), decisionHandle},
 		{MethodElicitationCreate, decisionHandle},
-		{MethodCursorAskQuestion, decisionRefuse},
-		{MethodCursorCreatePlan, decisionRefuse},
-		{MethodCursorUpdateTodos, decisionRefuse},
-		{MethodCursorTask, decisionRefuse},
+		{"vendor/unknown_request", decisionNone},
 		{MethodGrokAskUserQuestion, decisionRefuse},
 		{MethodGrokExitPlanModeWrapped, decisionRefuse},
 		{MethodGrokPromptComplete, decisionIgnore},
@@ -47,8 +44,8 @@ func TestAntigravityDialectDecisionsPinned(t *testing.T) {
 }
 
 // TestAntigravityToolNameFromTopLevel (B3): agy names a tool by the update's
-// top-level name; one that is not a string is no name; cursor's dialect
-// leaves the field to rawInput._toolName, as ever.
+// top-level name; one that is not a string is no name; grok's dialect
+// names a tool from _meta alone, never from the top-level field.
 func TestAntigravityToolNameFromTopLevel(t *testing.T) {
 	for _, tc := range []struct {
 		d      DialectID
@@ -58,7 +55,7 @@ func TestAntigravityToolNameFromTopLevel(t *testing.T) {
 		{DialectAntigravity, `{"sessionUpdate":"tool_call","toolCallId":"c1","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"ls"}}`, "run_command"},
 		{DialectAntigravity, `{"sessionUpdate":"tool_call","toolCallId":"c1","name":7,"status":"in_progress"}`, ""},
 		{DialectAntigravity, `{"sessionUpdate":"tool_call","toolCallId":"c1","status":"in_progress"}`, ""},
-		{DialectCursor, `{"sessionUpdate":"tool_call","toolCallId":"c1","name":"run_command","status":"in_progress"}`, ""},
+		{DialectGrok, `{"sessionUpdate":"tool_call","toolCallId":"c1","name":"run_command","status":"in_progress"}`, ""},
 	} {
 		p := newRawPipeDialect(t, tc.d)
 		p.setSession("s-1")

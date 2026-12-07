@@ -102,17 +102,7 @@ func (s *session) emitAll(evs []Event) {
 }
 
 func (s *session) classifyTask(t ToolEvent) bool {
-	if t.IsTodoTool() {
-		return false
-	}
-	p := s.provider()
-	if p.isSubagentTool(t.ToolName) {
-		return true
-	}
-	if t.ToolName == "" && p.titleTaskFallback && t.Title != "" {
-		return subagentTitleRe.MatchString(t.Title)
-	}
-	return false
+	return s.provider().isSubagentTool(t.ToolName)
 }
 
 func cloneSubagent(in SubagentInfo) SubagentInfo {
@@ -1001,9 +991,8 @@ func (s *session) eachToolStoreLocked(fn func(owner string, tools map[string]Too
 
 // syncToolRowLocked keeps the row of a tool-backed sub-agent — one whose
 // only trace on the wire is the tool call that launched it — in step with
-// that call (plan 053 § D4): cursor's task calls and agy's invoke_subagent,
-// each row keyed by its call's id. Cursor's row ends with its call, as it
-// always has. agy's call completes about 20 ms after the launch while the
+// that call (plan 053 § D4): agy's invoke_subagent, each row keyed by its
+// call's id. agy's call completes about 20 ms after the launch while the
 // child runs on, so a row launched in a prompt turn stays running past it and
 // is settled with that turn (settleToolRowsLocked); one created outside a
 // turn — a load's replay, an update no turn of craze's own is waiting on — is
@@ -1200,8 +1189,8 @@ func (s *session) fillToolRowLocked(rec *subagentRec, tool ToolEvent) {
 		if tool.Task.DurationMs > 0 {
 			rec.info.DurationMs = tool.Task.DurationMs
 		}
-		// Cursor's record id is the tool call, so there is nothing to copy here.
-		// The receipt's agent id stays on Task, not on the record.
+		// The record's id is the tool call, so there is nothing to copy here:
+		// an agent id the call carries stays on Task, not on the record.
 	}
 	if rec.info.Description == "" {
 		rec.info.Description = strings.TrimPrefix(tool.Title, "Task: ")

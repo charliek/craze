@@ -5,9 +5,10 @@ Driven by scripts/verify/v2.sh, which builds the candidate pair from a
 committed sha and the baseline pair from commit 6581e0a; run it through that
 script unless you are diagnosing the harness itself.
 
-Runs `craze prompt --json` (and a couple of plain-mode cases) for a matrix of
-scenarios against a BASELINE `craze` binary and a CANDIDATE `craze` binary,
-both driving the SAME `craze-fake-agent` scripts, and asserts that:
+Runs `craze prompt --provider grok --json` (and a couple of plain-mode cases)
+for a matrix of scenarios against a BASELINE `craze` binary and a CANDIDATE
+`craze` binary, both driving the SAME `craze-fake-agent` scripts, and asserts
+that:
 
   * exit status is identical
   * the whole ORDERED stdout is identical once the `seq` key's *value* is
@@ -21,14 +22,31 @@ ever reads or writes the operator's real ~/.config, ~/.craze or journals.
 
 Usage:
   run_v2.py --baseline <bin> --candidate <bin> --fake-agent <bin>
-            [--candidate-fake-agent <bin>] [--hold-fake-agent <bin>]
+            --hold-fake-agent <bin> [--candidate-fake-agent <bin>]
             [--out <dir>] [--only <substr>] [--repeat N]
   run_v2.py --calibrate --baseline <bin> --fake-agent <bin>
-            [--hold-fake-agent <bin>] [--out <dir>] [--only <substr>] [--repeat N]
+            --hold-fake-agent <bin> [--out <dir>] [--only <substr>] [--repeat N]
+
+--hold-fake-agent may be left out only when --only selects no hold scenario;
+the whole matrix always has some. v2.sh passes it in every mode.
 
 --out defaults to a timestamped directory under
 ${CRAZE_VERIFY_OUT:-${XDG_CACHE_HOME:-~/.cache}/craze-verify}/v2-adhoc/,
 never inside the repository.
+
+Every scenario runs on grok (plan 060 A9: the cursor provider is gone). A
+scenario whose script the 6581e0a fake has (its grok- scripts) runs on the
+baseline fake agent; a dialect-neutral behaviour that fake only had in
+cursor's dialect runs as grok-<name> on the HOLD fake agent -- the
+candidate's, which knows it -- on BOTH sides (Scenario.hold). The cursor-only
+fixtures (ask, plan, todos, task, planmode-card, long-turn, load) have no grok
+counterpart at 6581e0a and are dropped.
+
+Before any scenario runs, every (fake agent, script) pair the selected
+scenarios will use is probed (preflight_scripts): a fake that refuses its
+script ("unknown script", exit 2) would leave both sides comparing the same
+startup failure, a SAME that says nothing, so the run stops there with exit 2
+and names the pairs.
 
 Stdlib only. Python 3.9+.
 """
@@ -105,7 +123,7 @@ class Scenario:
     script: str
     category: str
     text: str = "hello"
-    provider: Optional[str] = None          # None -> cursor (default)
+    provider: str = "grok"                  # every scenario runs on grok (plan 060 A9)
     follow_ups: tuple = ()
     flags: tuple = ()                       # extra CLI flags, e.g. ("--no-force",)
     json_mode: bool = True
@@ -128,11 +146,14 @@ class Scenario:
     signal_delay: Optional[float] = None
     flaky_ok: bool = True
     notes: str = ""
+    # hold: the script is one only the hold fake agent (the candidate's)
+    # knows -- a dialect-neutral behaviour the 6581e0a fake had only in
+    # cursor's dialect -- so BOTH sides run it on that fake.
+    hold: bool = False
 
     def cli_args(self) -> list:
         args = []
-        if self.provider:
-            args += ["--provider", self.provider]
+        args += ["--provider", self.provider]
         args += list(self.flags)
         for f in self.follow_ups:
             args += ["--follow-up", f]
@@ -146,45 +167,58 @@ class Scenario:
 # them; comments trimmed to the load-bearing fact.
 # --------------------------------------------------------------------------
 
-ALL_SCRIPTS = [
-    "echo", "followup", "tool", "tasks", "effort", "permission", "ask", "plan",
-    "hang", "hang-ack", "authfail", "noauth", "todos", "todos-notify", "diff",
-    "bigdiff", "bash", "task", "task-late", "commands", "nocommands",
-    "callorder", "markdown", "title", "planmode", "planmode-card", "env",
-    "turnfail",
+# The 6581e0a fake's own grok scripts, run on the baseline fake agent.
+BASE_GROK_SCRIPTS = [
     "grok-echo", "grok-ask", "grok-plan", "grok-ask-wrapped",
     "grok-subagent", "grok-subagent-fail", "grok-subagent-two",
     "grok-subagent-nested", "grok-subagent-late", "grok-subagent-cancel",
     "grok-subagent-cancel-early",
-    "long-turn", "grok-long-turn", "grok-long-turn-fallback",
-    "load", "grok-load", "load-missing", "load-hang", "load-long",
+    "grok-long-turn", "grok-long-turn-fallback",
+    "grok-load",
 ]
+
+# Dialect-neutral behaviours the 6581e0a fake had only in cursor's dialect:
+# grok-<name> on the hold fake agent, both sides (Scenario.hold). Dropped as
+# cursor-only, with no grok counterpart: ask, plan (grok-ask/grok-plan above
+# are grok's), todos, todos-notify, task, task-late (cursor's extension
+# methods), planmode-card (cursor/create_plan), long-turn and load (cursor's
+# queue and replay; grok-long-turn and grok-load above are grok's).
+HOLD_SCRIPTS = [
+    "grok-followup", "grok-tool", "grok-tasks", "grok-effort", "grok-permission",
+    "grok-hang", "grok-hang-ack", "grok-authfail", "grok-noauth", "grok-diff",
+    "grok-bigdiff", "grok-bash", "grok-commands", "grok-nocommands",
+    "grok-callorder", "grok-markdown", "grok-title", "grok-planmode", "grok-env",
+    "grok-turnfail", "grok-load-missing", "grok-load-hang", "grok-load-long",
+]
+
+ALL_SCRIPTS = BASE_GROK_SCRIPTS + HOLD_SCRIPTS
 
 # Scripts that (empirically -- see the report) run `craze prompt` to
 # StopReason end_turn / exit 0 on their own, with no signal needed. This is
 # the set item 2 of the brief ("every fixture that completes normally") means.
-# `noauth` is here too: authMethods comes back empty, so craze never calls
-# authenticate at all and the run proceeds like `echo`.
+# `grok-noauth` is here too: authMethods comes back empty, so craze never
+# calls authenticate at all and the run proceeds like `grok-echo`.
 NORMAL_SCRIPTS = [
-    "echo", "followup", "tool", "tasks", "effort", "permission", "ask", "plan",
-    "noauth", "todos", "todos-notify", "diff", "bigdiff", "bash", "task",
-    "task-late", "commands", "nocommands", "callorder", "markdown", "title",
-    "planmode", "planmode-card", "env",
+    "grok-followup", "grok-tool", "grok-tasks", "grok-effort", "grok-permission",
+    "grok-noauth", "grok-diff", "grok-bigdiff", "grok-bash", "grok-commands",
+    "grok-nocommands", "grok-callorder", "grok-markdown", "grok-title",
+    "grok-planmode", "grok-env",
     "grok-echo", "grok-ask", "grok-plan", "grok-ask-wrapped",
     "grok-subagent", "grok-subagent-fail", "grok-subagent-two",
     "grok-subagent-nested", "grok-subagent-late",
-    "long-turn", "grok-long-turn", "grok-long-turn-fallback",
+    "grok-long-turn", "grok-long-turn-fallback",
 ]
 
 # Scripts whose plain sweep run (category 1, no signal) never ends on its
-# own within a normal timeout: `hang`/`hang-ack` wait out session/cancel
-# forever, and both grok-subagent-cancel* scripts poll session/cancel for up
-# to 30s (waitCancelled in the fake agent) before giving up on their own.
-# Giving these a short, explicit timeout keeps the sweep fast and turns the
-# hang into a recorded TIMEOUT result on both sides instead of a real one.
+# own within a normal timeout: `grok-hang`/`grok-hang-ack` wait out
+# session/cancel forever, and both grok-subagent-cancel* scripts poll
+# session/cancel for up to 30s (waitCancelled in the fake agent) before giving
+# up on their own. Giving these a short, explicit timeout keeps the sweep fast
+# and turns the hang into a recorded TIMEOUT result on both sides instead of a
+# real one.
 SHORT_TIMEOUT_SCRIPTS = {
-    "hang": 6.0,
-    "hang-ack": 6.0,
+    "grok-hang": 6.0,
+    "grok-hang-ack": 6.0,
     "grok-subagent-cancel": 6.0,
     "grok-subagent-cancel-early": 6.0,
 }
@@ -192,8 +226,102 @@ SHORT_TIMEOUT_SCRIPTS = {
 GROK_STEP_ENV = {"CRAZE_FAKE_STEP": "20ms"}
 
 
-def is_grok(script: str) -> bool:
-    return script.startswith("grok-")
+def is_hold(script: str) -> bool:
+    return script in HOLD_SCRIPTS or script == "grok-sigint-hold"
+
+
+def fakes_for(scenario, fake_agent: Path, cand_fake_agent: Path, hold_fake_agent: Optional[Path]):
+    """(the baseline side's fake agent, the candidate side's) for one scenario.
+
+    The one rule compare mode, calibrate mode and the preflight all apply: a
+    hold scenario runs on the hold fake agent on BOTH sides; every other runs
+    on --fake-agent and --candidate-fake-agent. require_hold_fake has already
+    refused a hold scenario with no hold fake agent to run on.
+    """
+    if scenario.hold:
+        return hold_fake_agent, hold_fake_agent
+    return fake_agent, cand_fake_agent
+
+
+def require_hold_fake(scenarios: list, hold_fake_agent: Optional[Path]) -> bool:
+    """False, having said why on stderr, when a selected scenario is a hold
+    scenario and no --hold-fake-agent was given: the baseline's fake does not
+    know its script, so both sides would only compare the same refusal."""
+    held = [s.name for s in scenarios if s.hold]
+    if held and hold_fake_agent is None:
+        print(
+            f"--hold-fake-agent is required: {len(held)} selected scenario(s) run a script the "
+            f"6581e0a fake does not know, on the hold fake agent on both sides "
+            f"(first: {held[0]}; v2.sh passes the candidate's craze-fake-agent)",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+# How long one preflight probe may take, each its own. The fake refuses an
+# unknown script before it reads or writes anything (cmd/craze-fake-agent's
+# main, at 6581e0a and since), and every known one exits at once (about 3 ms)
+# on the closed stdin the probe gives it. A probe still running at its timeout
+# proved nothing, so it fails the preflight as a refusal would: a loaded box
+# gets a loud stop to diagnose, never a pair counted as known unchecked.
+PROBE_TIMEOUT = 10.0
+UNKNOWN_SCRIPT_MARK = "unknown script"
+
+
+def preflight_scripts(pairs: list) -> list:
+    """Every (fake agent, script, reason) for a pair in pairs whose fake
+    refuses the script, or whose probe did not exit in PROBE_TIMEOUT.
+
+    Each distinct pair is started once, as craze starts the fake for grok
+    (`agent stdio`, CRAZE_FAKE_SCRIPT set, the run's isolated environment), with
+    stdin closed; all of them at once, so the matrix's few dozen probes cost
+    about one process start's time. A refusal is exit 2 with "unknown script" on stderr.
+    """
+    distinct = sorted({(str(fake), script) for fake, script in pairs})
+    unknown = []
+    with tempfile.TemporaryDirectory(prefix="v2-probe-") as tmp:
+        started = []
+        for i, (fake, script) in enumerate(distinct):
+            d = Path(tmp) / str(i)
+            (d / "home").mkdir(parents=True)
+            env = build_env(d / "home", d / "craze-home", script, {})
+            proc = subprocess.Popen(
+                [fake, "agent", "stdio"],
+                cwd=str(d),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            started.append((fake, script, proc))
+        for fake, script, proc in started:
+            try:
+                _, err = proc.communicate(timeout=PROBE_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                unknown.append((fake, script, f"did not exit within {PROBE_TIMEOUT:g}s"))
+                continue
+            if proc.returncode != 0 and UNKNOWN_SCRIPT_MARK in (err or ""):
+                unknown.append((fake, script, "does not know"))
+    return unknown
+
+
+def report_unknown_scripts(unknown: list, scenarios: list) -> None:
+    """Say on stderr which fake refused which script, and for which scenarios;
+    the last line is the one v2.sh's tail shows."""
+    for fake, script, reason in unknown:
+        names = [s.name for s in scenarios if s.script == script]
+        what = (f"does not know script {script!r}" if reason == "does not know"
+                else f"script {script!r}: the probe {reason}")
+        print(f"run_v2.py: {fake} {what} (scenario(s): {', '.join(names)})", file=sys.stderr)
+    print(
+        f"run_v2.py: {len(unknown)} (fake agent, script) pair(s) refused or unproven: no scenario was run, "
+        "since a side on a fake that refuses its script compares only a startup failure",
+        file=sys.stderr,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -276,7 +404,7 @@ def build_scenarios() -> list:
 
     # 1. Every CRAZE_FAKE_SCRIPT fixture, plain `--json` prompt.
     for script in ALL_SCRIPTS:
-        env = dict(GROK_STEP_ENV) if script in ("long-turn", "grok-long-turn", "grok-long-turn-fallback") else {}
+        env = dict(GROK_STEP_ENV) if script in ("grok-long-turn", "grok-long-turn-fallback") else {}
         timeout = SHORT_TIMEOUT_SCRIPTS.get(script, 15.0)
         notes = ""
         if script in SHORT_TIMEOUT_SCRIPTS:
@@ -290,7 +418,7 @@ def build_scenarios() -> list:
                 script=script,
                 category="1-sweep",
                 text="hello",
-                provider="grok" if is_grok(script) else None,
+                hold=is_hold(script),
                 env=env,
                 timeout=timeout,
                 notes=notes or "pins the fixture's plain --json event stream and exit status.",
@@ -299,14 +427,14 @@ def build_scenarios() -> list:
 
     # 2. Every fixture that completes normally x two follow-ups.
     for script in NORMAL_SCRIPTS:
-        env = dict(GROK_STEP_ENV) if script in ("long-turn", "grok-long-turn", "grok-long-turn-fallback") else {}
+        env = dict(GROK_STEP_ENV) if script in ("grok-long-turn", "grok-long-turn-fallback") else {}
         scenarios.append(
             Scenario(
                 name=f"followup-{script}",
                 script=script,
                 category="2-followup",
                 text="one",
-                provider="grok" if is_grok(script) else None,
+                hold=is_hold(script),
                 follow_ups=("a", "b"),
                 env=env,
                 notes="pins the queued/sent order across three turns on this fixture.",
@@ -320,7 +448,8 @@ def build_scenarios() -> list:
     scenarios += [
         Scenario(
             name="permission-noforce-allow-once",
-            script="permission",
+            script="grok-permission",
+            hold=True,
             category="3-permission",
             text="go",
             flags=("--no-force", "--permission-decision", "allow-once"),
@@ -328,7 +457,8 @@ def build_scenarios() -> list:
         ),
         Scenario(
             name="permission-noforce-reject-once",
-            script="permission",
+            script="grok-permission",
+            hold=True,
             category="3-permission",
             text="go",
             flags=("--no-force", "--permission-decision", "reject-once"),
@@ -336,7 +466,8 @@ def build_scenarios() -> list:
         ),
         Scenario(
             name="permission-forced-default",
-            script="permission",
+            script="grok-permission",
+            hold=True,
             category="3-permission",
             text="go",
             flags=(),
@@ -344,13 +475,12 @@ def build_scenarios() -> list:
         ),
     ]
 
-    # 4. ask / plan / grok-ask(-wrapped) / grok-plan auto-answer order. These
+    # 4. grok-ask(-wrapped) / grok-plan auto-answer order. These
     # are also part of category 1's sweep (every fixture, plain --json); kept
     # as their own named scenarios too so a reader of the report can find
     # them by the property they pin rather than by fixture name alone.
+    # (cursor's ask-order and plan-order went with the cursor provider.)
     for name, script, provider, text in [
-        ("ask-order", "ask", None, "q"),
-        ("plan-order", "plan", None, "go"),
         ("grok-ask-order", "grok-ask", "grok", "q"),
         ("grok-plan-order", "grok-plan", "grok", "go"),
         ("grok-ask-wrapped-order", "grok-ask-wrapped", "grok", "q"),
@@ -376,7 +506,8 @@ def build_scenarios() -> list:
     scenarios.append(
         Scenario(
             name="turnfail-with-followups",
-            script="turnfail",
+            script="grok-turnfail",
+            hold=True,
             category="6-turnfail",
             text="go",
             follow_ups=("never runs",),
@@ -422,7 +553,8 @@ def build_scenarios() -> list:
     scenarios += [
         Scenario(
             name="sigint-mid-turn",
-            script="hang-ack",
+            script="grok-hang-ack",
+            hold=True,
             category="8-signal",
             text="wait",
             follow_ups=("never runs",),
@@ -437,7 +569,8 @@ def build_scenarios() -> list:
         ),
         Scenario(
             name="sighup-mid-turn",
-            script="hang-ack",
+            script="grok-hang-ack",
+            hold=True,
             category="8-signal",
             text="wait",
             follow_ups=("never runs",),
@@ -448,7 +581,8 @@ def build_scenarios() -> list:
         ),
         Scenario(
             name="sigint-between-turns",
-            script="sigint-hold",
+            script="grok-sigint-hold",
+            hold=True,
             category="8-signal",
             text="one",
             follow_ups=("two", "three"),
@@ -504,7 +638,7 @@ def build_scenarios() -> list:
                 "foreign-turn flag, which is cleared just before the bracket is "
                 "published, so a run can exit with that last line still in flight. "
                 "Observed: the baseline printed it in 10 calibration runs on an "
-                "idle box and lost it once inside a full 103-scenario matrix run; "
+                "idle box and lost it once inside a full (then 103-scenario) matrix run; "
                 "the candidate, which reads the event before it re-reads the flag, "
                 "has not been seen to lose it. A DIFF here whose only difference is "
                 "that last line is this race, not a regression -- judge it by "
@@ -513,7 +647,8 @@ def build_scenarios() -> list:
         ),
         Scenario(
             name="sigint-hang-plain",
-            script="hang",
+            script="grok-hang",
+            hold=True,
             category="8-signal",
             text="wait",
             follow_ups=("never runs",),
@@ -562,7 +697,7 @@ def build_scenarios() -> list:
     scenarios += [
         Scenario(
             name="plain-echo",
-            script="echo",
+            script="grok-echo",
             category="9-plain-mode",
             text="hello",
             json_mode=False,
@@ -583,8 +718,7 @@ def build_scenarios() -> list:
     # grok-subagent, grok-subagent-fail, grok-subagent-two,
     # grok-subagent-nested and grok-subagent-late are already covered by
     # category 1 (sweep) and category 2 (followup); grok-subagent-cancel(-early)
-    # by category 8's two sigint-subagent-cancel* scenarios; the cursor
-    # `task`/`task-late` drain path by categories 1 and 2 too. Nothing new to
+    # by category 8's two sigint-subagent-cancel* scenarios. Nothing new to
     # add here -- see the README's cross-reference table.
 
     return scenarios
@@ -896,16 +1030,25 @@ def run_compare(args) -> int:
         print(f"no scenario matches --only {args.only!r}", file=sys.stderr)
         return 2
 
-    out_dir = Path(args.out) if args.out else default_out_dir()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    print(f"output dir: {out_dir}")
-
     baseline = Path(args.baseline)
     candidate = Path(args.candidate)
     fake_agent = Path(args.fake_agent)
     cand_fake_agent = Path(args.candidate_fake_agent) if args.candidate_fake_agent else fake_agent
-
     hold_fake_agent = Path(args.hold_fake_agent) if args.hold_fake_agent else None
+    if not require_hold_fake(scenarios, hold_fake_agent):
+        return 2
+    pairs = []
+    for s in scenarios:
+        base_fa, cand_fa = fakes_for(s, fake_agent, cand_fake_agent, hold_fake_agent)
+        pairs += [(base_fa, s.script), (cand_fa, s.script)]
+    unknown = preflight_scripts(pairs)
+    if unknown:
+        report_unknown_scripts(unknown, scenarios)
+        return 2
+
+    out_dir = Path(args.out) if args.out else default_out_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"output dir: {out_dir}")
 
     repeat = args.repeat or 1
     all_outcomes_by_repeat = []
@@ -917,9 +1060,7 @@ def run_compare(args) -> int:
             with tempfile.TemporaryDirectory(prefix="v2-base-") as base_tmp, tempfile.TemporaryDirectory(
                 prefix="v2-cand-"
             ) as cand_tmp:
-                base_fa, cand_fa = fake_agent, cand_fake_agent
-                if hold_fake_agent is not None and scenario.script == "sigint-hold":
-                    base_fa = cand_fa = hold_fake_agent
+                base_fa, cand_fa = fakes_for(scenario, fake_agent, cand_fake_agent, hold_fake_agent)
                 base = run_once(baseline, base_fa, scenario, Path(base_tmp))
                 cand = run_once(candidate, cand_fa, scenario, Path(cand_tmp))
             outcome = evaluate(scenario, base, cand)
@@ -951,6 +1092,13 @@ def run_calibrate(args) -> int:
     if repeat < 2:
         print("--calibrate needs --repeat >= 2 to compare anything", file=sys.stderr)
         return 2
+    if not require_hold_fake(scenarios, hold_fake_agent):
+        return 2
+    # The baseline side of compare mode's rule (fakes_for).
+    unknown = preflight_scripts([(fakes_for(s, fake_agent, fake_agent, hold_fake_agent)[0], s.script) for s in scenarios])
+    if unknown:
+        report_unknown_scripts(unknown, scenarios)
+        return 2
 
     out_dir = Path(args.out) if args.out else default_out_dir(prefix="calibrate")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -959,11 +1107,9 @@ def run_calibrate(args) -> int:
 
     any_variance = False
     for scenario in scenarios:
-        # The same rule compare mode applies: a sigint-hold scenario runs on
-        # the fake agent that knows that script.
-        fa = fake_agent
-        if hold_fake_agent is not None and scenario.script == "sigint-hold":
-            fa = hold_fake_agent
+        # The same rule compare mode applies: a hold scenario runs on the
+        # fake agent that knows its script.
+        fa = fakes_for(scenario, fake_agent, fake_agent, hold_fake_agent)[0]
         runs = []
         for i in range(repeat):
             with tempfile.TemporaryDirectory(prefix="v2-cal-") as tmp:
@@ -1085,9 +1231,10 @@ def parse_args(argv):
     p.add_argument("--fake-agent", required=True, help="path to craze-fake-agent for the baseline side")
     p.add_argument(
         "--hold-fake-agent",
-        help="plan 032 SF-87: a craze-fake-agent that knows the sigint-hold script; used for BOTH "
-        "sides on scenarios whose script is sigint-hold, and for every --calibrate run of one "
-        "(every other scenario is unchanged)",
+        help="plan 032 SF-87, plan 060 A9: a craze-fake-agent (the candidate's) that knows the "
+        "dialect-neutral grok- scripts the 6581e0a fake lacks; used for BOTH sides on every hold "
+        "scenario, and for every --calibrate run of one (every other scenario is unchanged). "
+        "Required whenever a selected scenario is a hold scenario, which the whole matrix always has",
     )
     p.add_argument(
         "--candidate-fake-agent",
@@ -1127,6 +1274,10 @@ def main(argv=None) -> int:
     if not Path(args.fake_agent).is_file():
         print(f"--fake-agent {args.fake_agent} is not a file", file=sys.stderr)
         return 2
+    for flag, path in (("--hold-fake-agent", args.hold_fake_agent), ("--candidate-fake-agent", args.candidate_fake_agent)):
+        if path and not Path(path).is_file():
+            print(f"{flag} {path} is not a file", file=sys.stderr)
+            return 2
     if args.calibrate:
         return run_calibrate(args)
     if not args.candidate:

@@ -28,7 +28,7 @@ const (
 	asideTruncated = "[…truncated]"
 )
 
-// Asides is Asider's: the provider's bit (grok on, cursor off).
+// Asides is Asider's: the provider's bit (grok on).
 func (s *session) Asides() bool { return s.provider().Aside() }
 
 // Aside is Asider's. onDelta is never called: x.ai/btw answers in one piece.

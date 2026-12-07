@@ -45,23 +45,23 @@ func TestReopenTargetResolvesTheIndex(t *testing.T) {
 		minted = "0199c0de-3333-7000-8000-000000000003"
 		marked = "0199c0de-4444-7000-8000-000000000004"
 	)
-	sub := savedRow(marked, "cursor", "p-sub", ws, "", 0)
+	sub := savedRow(marked, "grok", "p-sub", ws, "", 0)
 	sub.Unattended = &sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "m-1", Effort: "high"}
 	writeSavedIndex(t,
-		savedRow(plain, "cursor", "p-1-old", ws, "", 2*time.Minute),
-		savedRow(plain, "cursor", "p-1", ws, "", time.Minute),
+		savedRow(plain, "grok", "p-1-old", ws, "", 2*time.Minute),
+		savedRow(plain, "grok", "p-1", ws, "", time.Minute),
 		savedRow("", "grok", "p-2", gone, "", 0),
-		savedRow(minted, "cursor", "p-3", ws, "", 3*time.Minute),
-		savedRow(minted, "cursor", "p-3-new", ws, "", time.Second),
+		savedRow(minted, "grok", "p-3", ws, "", 3*time.Minute),
+		savedRow(minted, "grok", "p-3-new", ws, "", time.Second),
 		sub,
 		savedRow("0199c0de-5555-7000-8000-000000000005", "no-such-provider", "p-5", ws, "", 0),
 		// 6's newest row is of a provider this build does not know, 7's is
 		// malformed: each has an older row that could run, and neither is
 		// taken.
 		savedRow("0199c0de-6666-7000-8000-000000000006", "no-such-provider", "p-6b", ws, "", 0),
-		savedRow("0199c0de-6666-7000-8000-000000000006", "cursor", "p-6a", ws, "", time.Hour),
-		savedRow("0199c0de-7777-7000-8000-000000000007", "cursor", "p-7b", "relative/dir", "", 0),
-		savedRow("0199c0de-7777-7000-8000-000000000007", "cursor", "p-7a", ws, "", time.Hour),
+		savedRow("0199c0de-6666-7000-8000-000000000006", "grok", "p-6a", ws, "", time.Hour),
+		savedRow("0199c0de-7777-7000-8000-000000000007", "grok", "p-7b", "relative/dir", "", 0),
+		savedRow("0199c0de-7777-7000-8000-000000000007", "grok", "p-7a", ws, "", time.Hour),
 		savedRow("", "no-such-provider", "p-8", ws, "", 0),
 	)
 	resolve := func(id string) (hub.Reopening, *protocol.Error) {
@@ -78,7 +78,7 @@ func TestReopenTargetResolvesTheIndex(t *testing.T) {
 	}{
 		{id: plain, load: plain, sid: "p-1", crazeID: plain, workspace: ws, runnableOK: true},
 		{id: "grok:p-2", load: "grok:p-2", sid: "p-2", workspace: gone},
-		{id: "cursor:p-3", load: minted, sid: "p-3-new", crazeID: minted, workspace: ws, runnableOK: true},
+		{id: "grok:p-3", load: minted, sid: "p-3-new", crazeID: minted, workspace: ws, runnableOK: true},
 		{id: marked, load: marked, sid: "p-sub", crazeID: marked, workspace: ws, runnableOK: true,
 			settings: hub.Reopening{Model: "m-1", Effort: "high", NoForce: true, Plan: true, Unattended: true}},
 	} {
@@ -99,7 +99,7 @@ func TestReopenTargetResolvesTheIndex(t *testing.T) {
 			t.Errorf("%s: Runnable = %v, want the gone workspace in its words", tc.id, err)
 		}
 	}
-	for _, id := range []string{"0199c0de-9999-7000-8000-000000000009", "cursor:nope", "nosuch:p-1"} {
+	for _, id := range []string{"0199c0de-9999-7000-8000-000000000009", "grok:nope", "nosuch:p-1"} {
 		if _, perr := resolve(id); perr == nil || perr.Data.Code != protocol.CodeUnknownSession || perr.Data.Reason != protocol.ReasonUnknownSession {
 			t.Errorf("%s: %+v, want unknown_session", id, perr)
 		}
@@ -107,7 +107,7 @@ func TestReopenTargetResolvesTheIndex(t *testing.T) {
 	for id, why := range map[string]string{
 		"0199c0de-5555-7000-8000-000000000005": `that session's provider "no-such-provider" is not one this craze can resume`,
 		"0199c0de-6666-7000-8000-000000000006": `that session's provider "no-such-provider" is not one this craze can resume`,
-		"cursor:p-6a":                          `that session's provider "no-such-provider" is not one this craze can resume`,
+		"grok:p-6a":                            `that session's provider "no-such-provider" is not one this craze can resume`,
 		"0199c0de-7777-7000-8000-000000000007": "that session's index row is malformed",
 		"no-such-provider:p-8":                 `that session's provider "no-such-provider" is not one this craze can resume`,
 	} {
@@ -175,13 +175,13 @@ func TestNewLoadResolvesShortIDs(t *testing.T) {
 	_, ws := serveHome(t)
 	a, b := "0199c0de-aaaa-7000-8000-0000aaaa1111", "0199c0de-bbbb-7000-8000-0000bbbb1111"
 	writeSavedIndex(t,
-		savedRow(a, "cursor", "s-a-old", ws, "", 4*time.Minute),
-		savedRow(a, "cursor", "s-a", ws, "", time.Minute),
+		savedRow(a, "claude", "s-a-old", ws, "", 4*time.Minute),
+		savedRow(a, "claude", "s-a", ws, "", time.Minute),
 		savedRow(b, "grok", "s-b", ws, "", 2*time.Minute),
 		savedRow("", "grok", "grok-session-legacy01", ws, "", 3*time.Minute),
 	)
 	for id, want := range map[string]string{
-		a: a, "aaaa1111": a, "0199c0de-aaaa": a, "s-b": b, "grok:s-b": b, "s-a-old": a, "cursor:s-a-old": a,
+		a: a, "aaaa1111": a, "0199c0de-aaaa": a, "s-b": b, "grok:s-b": b, "s-a-old": a, "claude:s-a-old": a,
 		"legacy01": "grok:grok-session-legacy01", "grok:grok-session-legacy01": "grok:grok-session-legacy01",
 		"grok-session-legacy01": "grok:grok-session-legacy01",
 	} {
@@ -198,7 +198,7 @@ func TestNewLoadResolvesShortIDs(t *testing.T) {
 		}
 	}
 	if _, err := newLoadRow("1111"); err == nil ||
-		err.Error() != "2 saved sessions match 1111: aaaa1111 (cursor, "+ws+"), bbbb1111 (grok, "+ws+")" {
+		err.Error() != "2 saved sessions match 1111: aaaa1111 (claude, "+ws+"), bbbb1111 (grok, "+ws+")" {
 		t.Errorf("two matches: %v", err)
 	}
 	for _, id := range []string{"0199c0de-cccc", "aaa", "zzzz"} {
@@ -228,10 +228,10 @@ func TestNewLoadResolvesShortIDs(t *testing.T) {
 func TestSavedAndReopenAgree(t *testing.T) {
 	env, ws := serveHome(t)
 	writeSavedIndex(t,
-		savedRow("c-good", "cursor", "p-good", ws, "", time.Minute),
+		savedRow("c-good", "grok", "p-good", ws, "", time.Minute),
 		savedRow("c-good", "nosuch", "p-good-old", ws, "", 2*time.Minute),
 		savedRow("c-unknown", "nosuch", "p-u-new", ws, "", 3*time.Minute),
-		savedRow("c-unknown", "cursor", "p-u-old", ws, "", 4*time.Minute),
+		savedRow("c-unknown", "grok", "p-u-old", ws, "", 4*time.Minute),
 		savedRow("c-bad", "grok", "p-b-new", "rel", "", 5*time.Minute),
 		savedRow("c-bad", "grok", "p-b-old", ws, "", 6*time.Minute),
 		savedRow("", "grok", "legacy-good", ws, "", 7*time.Minute),
@@ -253,8 +253,8 @@ func TestSavedAndReopenAgree(t *testing.T) {
 	for id, listedAs := range map[string]string{
 		"c-good": "c-good", "c-unknown": "c-unknown", "c-bad": "c-bad",
 		"grok:legacy-good": "grok:legacy-good", "nosuch:legacy-unknown": "nosuch:legacy-unknown",
-		"cursor:p-good": "c-good", "nosuch:p-good-old": "c-good", "nosuch:p-u-new": "c-unknown",
-		"cursor:p-u-old": "c-unknown", "grok:p-b-new": "c-bad", "grok:p-b-old": "c-bad",
+		"grok:p-good": "c-good", "nosuch:p-good-old": "c-good", "nosuch:p-u-new": "c-unknown",
+		"grok:p-u-old": "c-unknown", "grok:p-b-new": "c-bad", "grok:p-b-old": "c-bad",
 	} {
 		if _, perr := reopenTarget(id, noLog(t)); (perr == nil) != listed[listedAs] {
 			t.Errorf("%s: reopened %v (%+v), and %s listed %v", id, perr == nil, perr, listedAs, listed[listedAs])
@@ -264,17 +264,17 @@ func TestSavedAndReopenAgree(t *testing.T) {
 
 // TestAMalformedCrazeIDIsNeverReopened (C7 review r2, item 5): a row whose
 // craze id is not a token a load takes (rundir.ValidToken) is malformed —
-// the review's input: row A's craze id "cursor:p-b", which a reopen reads
-// as row B's legacy key — so sessions.saved never lists A (by "cursor:p-b",
+// the review's input: row A's craze id "grok:p-b", which a reopen reads
+// as row B's legacy key — so sessions.saved never lists A (by "grok:p-b",
 // which would reopen B), and neither session.reopen's resolution nor craze
 // new --load's resolves to A by any of its ids: its legacy key is
-// not_resumable (malformed), never reopened as B; "cursor:p-b" is B's own
+// not_resumable (malformed), never reopened as B; "grok:p-b" is B's own
 // legacy key, and names B.
 func TestAMalformedCrazeIDIsNeverReopened(t *testing.T) {
 	env, ws := serveHome(t)
 	writeSavedIndex(t,
-		savedRow("cursor:p-b", "cursor", "p-a", ws, "row A", time.Minute),
-		savedRow("c-b", "cursor", "p-b", ws, "row B", 2*time.Minute),
+		savedRow("grok:p-b", "grok", "p-a", ws, "row A", time.Minute),
+		savedRow("c-b", "grok", "p-b", ws, "row B", 2*time.Minute),
 	)
 	res, perr := savedSessions(env, protocol.SavedParams{SubAgents: true, Limit: protocol.SavedLimitMax}, noLog(t))
 	if perr != nil {
@@ -283,22 +283,22 @@ func TestAMalformedCrazeIDIsNeverReopened(t *testing.T) {
 	if got := savedIDs(res); !slices.Equal(got, []string{"c-b"}) {
 		t.Errorf("listed %v, want row B alone, c-b", got)
 	}
-	if _, perr := reopenTarget("cursor:p-a", noLog(t)); perr == nil || perr.Data.Code != protocol.CodeNotAccepting ||
+	if _, perr := reopenTarget("grok:p-a", noLog(t)); perr == nil || perr.Data.Code != protocol.CodeNotAccepting ||
 		perr.Data.Reason != protocol.ReasonNotResumable || perr.Message != "that session's index row is malformed" {
 		t.Errorf("row A's legacy key: %+v, want not_resumable, malformed", perr)
 	}
-	for _, id := range []string{"c-b", "cursor:p-b"} {
+	for _, id := range []string{"c-b", "grok:p-b"} {
 		got, perr := reopenTarget(id, noLog(t))
 		if perr != nil || got.Load != "c-b" || got.CrazeID != "c-b" || got.ProviderSessionID != "p-b" {
 			t.Fatalf("%s resolved to %+v (%+v), want row B", id, got, perr)
 		}
 	}
-	for _, id := range []string{"cursor:p-a", "p-a"} {
+	for _, id := range []string{"grok:p-a", "p-a"} {
 		if row, err := newLoadRow(id); err == nil || err.Error() != "no saved session "+id+" (craze ps --saved lists them)" {
 			t.Errorf("craze new --load %s: %+v, %v; want no saved session", id, row, err)
 		}
 	}
-	for _, id := range []string{"c-b", "cursor:p-b", "p-b"} {
+	for _, id := range []string{"c-b", "grok:p-b", "p-b"} {
 		if row, err := newLoadRow(id); err != nil || row.CrazeID != "c-b" || row.SessionID != "p-b" {
 			t.Errorf("craze new --load %s: %+v, %v; want row B", id, row, err)
 		}
@@ -321,7 +321,7 @@ func loadIn(stdin io.Reader, argv ...string) (stdout, stderr string, code int) {
 // session.reopen sent; never another hub spawned beside it.
 func TestNewLoadAgainstAnOlderHub(t *testing.T) {
 	_, env := providersHubMachine(t)
-	writeSavedIndex(t, savedRow("0199c0de-aaaa-7000-8000-0000aaaa1111", "cursor", "s-a", env.Home, "", time.Minute))
+	writeSavedIndex(t, savedRow("0199c0de-aaaa-7000-8000-0000aaaa1111", "grok", "s-a", env.Home, "", time.Minute))
 	creates := hubCreates()
 	creates.Reopen = nil
 	inProcessHub(t, env, creates)
@@ -339,7 +339,7 @@ func TestNewLoadAgainstAnOlderHub(t *testing.T) {
 	}
 }
 
-// reopenMachine is a HOME whose config has the fake agent as cursor, its
+// reopenMachine is a HOME whose config has the fake agent as grok, its
 // script script (load: every session/load is answered, replaying a little), a
 // short host idle exit, and a hub that starts real hosts (cliChildHubHosts):
 // its registry and a workspace. Every host still running when the test ends is
@@ -347,7 +347,7 @@ func TestNewLoadAgainstAnOlderHub(t *testing.T) {
 func reopenMachine(t *testing.T, script string, extra ...string) (rundir.Env, string) {
 	t.Helper()
 	_, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	t.Setenv("CRAZE_FAKE_SCRIPT", script)
 	env := rundir.ProcessEnv()
 	hubAsChild(t, append([]string{cliChildHubHosts + "=1"}, extra...)...)
@@ -381,7 +381,7 @@ func serving(t *testing.T, env rundir.Env, id string) []rundir.Entry {
 func TestNewLoadThroughTheHub(t *testing.T) {
 	env, ws := reopenMachine(t, "load")
 	const id = "0199c0de-feed-7000-8000-00000000feed"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: ws, CrazeID: id, Title: "a saved one"})
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: ws, CrazeID: id, Title: "a saved one"})
 	stdout, stderr, code := loadIn(noStdin(), "0000feed")
 	if code != 0 || stderr != "" || stdout != "reopened 0000feed in "+psTilde(env.Home, ws)+"\n" {
 		t.Fatalf("craze new --load: exit %d, %q %q (hub log: %s)", code, stdout, stderr, hubLog(env)())
@@ -451,7 +451,7 @@ func TestConcurrentLoadsThroughTheHubEndOnOneHost(t *testing.T) {
 		}
 	}
 	const id = "0199c0de-feed-7000-8000-0000000c0c0c"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: ws, CrazeID: id})
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: ws, CrazeID: id})
 	a, b := goCrazeIn(noStdin(), "new", "--load", psShort(id)), goCrazeIn(noStdin(), "new", "--load", id)
 	held(gates[:2], id)
 	outA, errA, codeA := a.within(t, serveStep)
@@ -466,9 +466,9 @@ func TestConcurrentLoadsThroughTheHubEndOnOneHost(t *testing.T) {
 		t.Fatalf("hosts serving the session: %+v", hosts)
 	}
 
-	seedIndexRow(t, sessions.Row{SessionID: "fake-legacy-1", Provider: "cursor", CWD: ws})
-	a = goCrazeIn(noStdin(), "new", "--load", "cursor:fake-legacy-1", "--json")
-	b = goCrazeIn(noStdin(), "new", "--load", "cursor:fake-legacy-1", "--json")
+	seedIndexRow(t, sessions.Row{SessionID: "fake-legacy-1", Provider: "grok", CWD: ws})
+	a = goCrazeIn(noStdin(), "new", "--load", "grok:fake-legacy-1", "--json")
+	b = goCrazeIn(noStdin(), "new", "--load", "grok:fake-legacy-1", "--json")
 	held(gates[2:4], "")
 	var results [2]protocol.ReopenResult
 	for i, r := range []*crazeRun{a, b} {
@@ -482,7 +482,7 @@ func TestConcurrentLoadsThroughTheHubEndOnOneHost(t *testing.T) {
 		results[0].Session.HostID != results[1].Session.HostID {
 		t.Fatalf("a legacy row reopened twice at once: %+v and %+v; want one host, one craze id, one joined", results[0], results[1])
 	}
-	row, ok, err := (&sessions.Store{}).Find("cursor", "fake-legacy-1")
+	row, ok, err := (&sessions.Store{}).Find("grok", "fake-legacy-1")
 	if err != nil || !ok || row.CrazeID != minted {
 		t.Fatalf("the legacy row after its reopen: %+v, %v, %v; want craze id %s", row, ok, err, minted)
 	}
@@ -494,7 +494,7 @@ func TestConcurrentLoadsThroughTheHubEndOnOneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitReaped(t, hosts[0].PID)
-	a, b = goCrazeIn(noStdin(), "new", "--load", "cursor:fake-legacy-1"), goCrazeIn(noStdin(), "new", "--load", minted)
+	a, b = goCrazeIn(noStdin(), "new", "--load", "grok:fake-legacy-1"), goCrazeIn(noStdin(), "new", "--load", minted)
 	held(gates[4:], minted)
 	outA, errA, codeA = a.within(t, serveStep)
 	outB, errB, codeB = b.within(t, serveStep)
@@ -519,7 +519,7 @@ func TestAReopenWhoseLoadOutlastsACPsBound(t *testing.T) {
 	t.Setenv(cliChildLoadTimeout, "300ms")
 	env, ws := reopenMachine(t, "load-hang")
 	const id = "0199c0de-feed-7000-8000-00000000d0d0"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: ws, CrazeID: id})
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: ws, CrazeID: id})
 	stdout, stderr, code := loadIn(noStdin(), id, "--json")
 	var got struct {
 		Error protocol.Error `json:"error"`

@@ -155,8 +155,9 @@ func (t modelTab) valueName() func(string) string {
 	return nil
 }
 
-// modeCategory is the category cursor files its mode option under. The mode
-// has its own chip, its own commands and Shift+Tab, so it is never a tab here.
+// modeCategory is the ACP category an agent files its mode option under. The
+// mode has its own chip, its own commands and Shift+Tab, so it is never a tab
+// here.
 const modeCategory = "mode"
 
 // isDialogTab reports whether an advertised option gets a row: a select with

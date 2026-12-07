@@ -153,7 +153,7 @@ func TestReopenIsServedByAHubGivenItsAnswer(t *testing.T) {
 		served bool
 	}{
 		{"no creates", nil, false, false},
-		{"no reopen", creates("cursor"), false, false},
+		{"no reopen", creates("grok"), false, false},
 		{"reopen without saved", withoutSaved, false, true},
 		{"reopen and saved", reopenCreates(newTargets()), true, true},
 	} {
@@ -181,7 +181,7 @@ func TestReopenIsServedByAHubGivenItsAnswer(t *testing.T) {
 func TestTheHelloSaysReopenWebSearchOfAHubWhoseHostsApplyIt(t *testing.T) {
 	applies := reopenCreates(newTargets())
 	applies.WebSearch = true
-	noReopen := creates("cursor")
+	noReopen := creates("grok")
 	noReopen.WebSearch = true
 	for _, tc := range []struct {
 		name string
@@ -345,7 +345,7 @@ func TestReopenLoadsASavedSession(t *testing.T) {
 		t.Fatalf("a reopen of the running session answered %+v after %d spawns; want host %s joined", again, s.count(), row.HostID)
 	}
 
-	ts.set("s-2", Reopening{Load: "s-2", CrazeID: "s-2", Provider: "cursor", Workspace: ws, Model: "m-1", Effort: "high",
+	ts.set("s-2", Reopening{Load: "s-2", CrazeID: "s-2", Provider: "grok", Workspace: ws, Model: "m-1", Effort: "high",
 		NoForce: true, Plan: true, Unattended: true})
 	if res := reopened(t, reopenID(t, sock, "s-2")); res.Joined || res.Session.SessionID != "s-2" {
 		t.Fatalf("the sub-agent's session reopened %+v", res)
@@ -451,10 +451,10 @@ func TestConcurrentReopensEndOnOneHost(t *testing.T) {
 		wantJoin int
 	}{
 		{"one id twice", [2]string{"s-1", "s-1"}, []Reopening{plainTarget("s-1", ws)}, "s-1", 1},
-		{"a legacy id and its craze id", [2]string{"cursor:p-1", "cursor-p-1"}, []Reopening{
-			{Load: "cursor:p-1", Provider: "cursor", ProviderSessionID: "p-1", Workspace: ws},
-			{Load: "cursor-p-1", CrazeID: "cursor-p-1", Provider: "cursor", ProviderSessionID: "p-1", Workspace: ws},
-		}, "cursor-p-1", 1},
+		{"a legacy id and its craze id", [2]string{"grok:p-1", "grok-p-1"}, []Reopening{
+			{Load: "grok:p-1", Provider: "grok", ProviderSessionID: "p-1", Workspace: ws},
+			{Load: "grok-p-1", CrazeID: "grok-p-1", Provider: "grok", ProviderSessionID: "p-1", Workspace: ws},
+		}, "grok-p-1", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := testEnv(t)
@@ -577,16 +577,16 @@ func TestReopenWaitsOutAHeldStoppingHolder(t *testing.T) {
 	env := testEnv(t)
 	ws := t.TempDir()
 	stop := shortDir(t, "czs")
-	_, s, sock := reopenHub(t, env, nil, newTargets(Reopening{Load: "cursor:p-1", Provider: "cursor", ProviderSessionID: "p-1", Workspace: ws}),
+	_, s, sock := reopenHub(t, env, nil, newTargets(Reopening{Load: "grok:p-1", Provider: "grok", ProviderSessionID: "p-1", Workspace: ws}),
 		always("ok"))
-	holder := startHolder(t, env, "cursor-p-1", ws, "ok,mark,stop:"+stop, false)
+	holder := startHolder(t, env, "grok-p-1", ws, "ok,mark,stop:"+stop, false)
 	stopHolder(t, holder)
 	waitFile(t, filepath.Join(stop, "stopping"))
 	if e, listed := listedEntry(t, env, holder.id); !listed || !e.Stopping || e.ProviderSessionID == "p-1" {
 		t.Fatalf("the holder's entry %+v, listed %v: want listed, stopping, not carrying p-1", e, listed)
 	}
 	aw := awaitingPolls(t)
-	ch := reopenAsync(sock, "cursor:p-1")
+	ch := reopenAsync(sock, "grok:p-1")
 	aw.waiting(t)
 	if s.count() != 1 {
 		t.Fatalf("%d spawns before the wait, want 1: answered held", s.count())
@@ -595,7 +595,7 @@ func TestReopenWaitsOutAHeldStoppingHolder(t *testing.T) {
 	writeFile(t, filepath.Join(stop, "unlist"))
 	writeFile(t, filepath.Join(stop, "exit"))
 	res := reopened(t, outcome(t, ch))
-	if res.Joined || res.Session.HostID == holder.id || res.Session.SessionID != "cursor-p-1" || s.count() != 2 {
+	if res.Joined || res.Session.HostID == holder.id || res.Session.SessionID != "grok-p-1" || s.count() != 2 {
 		t.Fatalf("the reopen answered %+v after %d spawns; the stopping holder was %s", res, s.count(), holder.id)
 	}
 }

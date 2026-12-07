@@ -37,7 +37,6 @@ func TestAccumulatorMessageIsTheLastAssistantEntry(t *testing.T) {
 		{"the wire's done", agent.Event{Type: agent.EventDone, StopReason: "end_turn"}, "after"},
 		{"an empty thought", agent.Event{Type: agent.EventThought}, "before after"},
 		{"a sub-agent's tool", agent.Event{Type: agent.EventTool, Agent: "child-1", Tool: &agent.ToolEvent{ID: "t2"}}, "before after"},
-		{"cursor's todo writer", agent.Event{Type: agent.EventTool, Tool: &agent.ToolEvent{ID: "t3", ToolName: "updateTodos"}}, "before after"},
 		{"a queue change", agent.Event{Type: agent.EventQueue, Queue: &agent.QueuedPrompt{ID: "q-1"}, QueueChange: agent.QueueQueued}, "before after"},
 	} {
 		a := newTurnAccumulator()

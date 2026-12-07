@@ -28,7 +28,7 @@ func TestCtrlLWhileEditingSavesThenSendsNowOnce(t *testing.T) {
 		t.Fatalf("the row is saved in place: %q", got)
 	}
 	if m.confirm == nil {
-		t.Fatal("cursor asks before cancelling the turn")
+		t.Fatal("a provider that cannot interject asks before cancelling the turn")
 	}
 	m = pumpKey(t, m, enter())
 	// The cancelled turn's successor is the armed row, and the turn it starts

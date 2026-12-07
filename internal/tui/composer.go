@@ -25,8 +25,9 @@ const (
 	// three things Enter, typing and Shift+Tab do while a plan is on offer.
 	planOfferPlaceholder = "enter implements this plan  ·  type to refine  ·  shift+tab leaves plan mode"
 	// The two mid-turn hints. Ctrl+L is the strong send, and what strong
-	// means depends on what the agent can do: grok merges the text into the
-	// running turn, cursor can only cancel it and start again.
+	// means depends on what the agent can do: grok, claude, codex and native
+	// merge the text into the running turn, antigravity can only cancel it and
+	// start again.
 	queueInterjectHint = "enter queues  ·  ctrl+l interjects"
 	queueSendNowHint   = "enter queues  ·  ctrl+l sends now"
 	// queueForeignHint is the hint while the agent runs a turn of its own
@@ -200,7 +201,7 @@ func (m Model) planPlaceholder() string {
 
 // composerHint is the placeholder for this frame. The plan offer keeps
 // priority; under a running turn the hint says what Enter and Ctrl+L do,
-// which differs by provider because only grok can interject.
+// which differs by provider because not every one can interject.
 func (m Model) composerHint() string {
 	if m.btw != nil {
 		// The side view's composer asks follow-ups (plan 040 §3.6): neither
@@ -235,7 +236,7 @@ func (m Model) composerHint() string {
 	return clampWidth(hint, m.composerInner())
 }
 
-// composerTitle is the right end of the top rule: the session title cursor
+// composerTitle is the right end of the top rule: the session title the agent
 // sent, or the program's name until one arrives.
 func (m Model) composerTitle() string {
 	if t := clampWidth(sanitizeLine(m.snap.Title), m.width/composerTitleShare); t != "" {

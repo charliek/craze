@@ -676,7 +676,7 @@ type AskRegistry struct {
 
 // AllowQuestionCancel says whether a question may be answered cancel — the
 // question withdrawn, which claude takes as its tool aborted (plan 052 § B4 as
-// amended). Off, as for cursor, grok and native, a cancel is a bad answer.
+// amended). Off, as for grok and native, a cancel is a bad answer.
 func (r *AskRegistry) AllowQuestionCancel(on bool) {
 	r.mu.Lock()
 	r.questionCancel = on
@@ -1646,8 +1646,8 @@ func validateAnswer(kind AskKind, body AskBody, a AskAnswer) (AskAnswer, string,
 		// Free text alone answers the questions it is for (plan 052 § B4): the
 		// user typed their own answer instead of picking one.
 		if len(a.Answers) == 0 && len(text) == 0 {
-			// A question that asks nothing — cursor really does send
-			// ask_question with no questions — is answered with no answers, by
+			// A question that asks nothing — an agent can send a question
+			// request with no questions — is answered with no answers, by
 			// craze's policy and by a client alike: it is the only thing either
 			// could say, and it was answered accepted with empty answers before
 			// the registry existed. A question that asks anything still needs

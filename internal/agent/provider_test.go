@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// liveConfigOptions is what cursor-agent advertised in the 004 capture
-// (live/u6.out), trimmed to the options craze looks for. It is the fixture the
-// effort and fast heuristics are held against, because it is the only shape
-// either of them has ever had to match in the wild.
+// liveConfigOptions is a catalog captured live (the 004 capture, live/u6.out),
+// trimmed to the options craze looks for: a thought_level effort and a
+// model_config fast beside the mode and model selects. It is the fixture the
+// effort and fast heuristics are held against.
 const liveConfigOptions = `[
 	{"id":"mode","name":"Mode","description":"Controls how the agent executes tasks","category":"mode","type":"select","currentValue":"agent",
 	 "options":[{"value":"agent","name":"Agent"},{"value":"plan","name":"Plan"},{"value":"ask","name":"Ask"}]},
@@ -20,9 +20,9 @@ const liveConfigOptions = `[
 	 "options":[{"value":"false","name":"Off"},{"value":"true","name":"Fast"}]}
 ]`
 
-func TestCursorProviderModeKinds(t *testing.T) {
-	p := CursorProvider()
-	if p.Name() != "cursor" {
+func TestGrokProviderModeKinds(t *testing.T) {
+	p := GrokProvider()
+	if p.Name() != "grok" {
 		t.Fatalf("name %q", p.Name())
 	}
 	if p.ImplementPrompt() != "Implement the plan above." {
@@ -55,26 +55,26 @@ func TestCursorProviderModeKinds(t *testing.T) {
 	}
 }
 
-// TestNilProviderBehavesLikeCursor is the seam's own contract: a snapshot that
+// TestNilProviderBehavesLikeGrok is the seam's own contract: a snapshot that
 // carries no provider — a stub, anything taken before session/new — reads
-// exactly as cursor's.
-func TestNilProviderBehavesLikeCursor(t *testing.T) {
+// exactly as the default's, grok's (plan 060 A-3).
+func TestNilProviderBehavesLikeGrok(t *testing.T) {
 	zero := ProviderInfo{}
-	if zero.Label() != "cursor" {
+	if zero.Label() != "grok" {
 		t.Fatalf("zero label %q", zero.Label())
 	}
 	if zero.Kind("plan") != ModePlan || zero.Kind("nope") != ModeUnknown {
-		t.Fatal("a zero ProviderInfo reads cursor's vocabulary")
+		t.Fatal("a zero ProviderInfo reads grok's vocabulary")
 	}
 	if zero.ImplementPrompt() != "Implement the plan above." {
 		t.Fatalf("zero implement prompt %q", zero.ImplementPrompt())
 	}
-	if got := newSession(Options{}).Snapshot().Provider; got.Name != "cursor" ||
+	if got := newSession(Options{}).Snapshot().Provider; got.Name != "grok" ||
 		got.ImplementPrompt() != "Implement the plan above." || got.modeKinds["architect"] != ModePlan {
-		t.Fatalf("a nil Options.Provider is cursor's, got %+v", got)
+		t.Fatalf("a nil Options.Provider is grok's, got %+v", got)
 	}
-	custom := CursorProvider()
-	if got := newSession(Options{Provider: &custom}).Snapshot().Provider; got.Name != "cursor" {
+	custom := ClaudeProvider()
+	if got := newSession(Options{Provider: &custom}).Snapshot().Provider; got.Name != "claude" {
 		t.Fatalf("explicit provider %+v", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestEffortAndFastOptionsAgainstTheLiveFixture(t *testing.T) {
 	}
 	// Neither heuristic may claim the other's option, or the mode and model
 	// selects that sit beside them.
-	p := CursorProvider()
+	p := GrokProvider()
 	for _, opt := range snap.Config {
 		if p.isEffortOption(opt) != (opt.ID == "effort") {
 			t.Fatalf("isEffortOption(%q) = %v", opt.ID, p.isEffortOption(opt))

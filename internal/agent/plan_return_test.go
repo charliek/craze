@@ -15,14 +15,15 @@ import (
 // is written only when this handler's answer is the request's and the turn is
 // live, and it cancels the plan turn's asks alone (C3 review r2, 2 and 3).
 
-const returnPlanParams = `{"sessionId":"s1","name":"The plan","overview":"o","plan":"## Steps"}`
+const returnPlanParams = `{"sessionId":"s1","toolCallId":"call-plan","planContent":"## Steps"}`
 
-// returnRig is a cursor-dialect session the test is the agent of, its policy
+// returnRig is a grok-dialect session the test is the agent of, its policy
 // an unattended host's on an ACP provider: permissions parked, plans
-// returned. Its handlers are the ones Start installs.
+// returned. Its handlers are the ones Start installs. (Its plan is grok's
+// x.ai/exit_plan_mode.)
 func returnRig(t *testing.T) (*inProcess, *eventLog) {
 	t.Helper()
-	p := newInProcess(t, acp.DialectCursor, nil)
+	p := newInProcess(t, acp.DialectGrok, nil)
 	p.s.opts.Approval = &ApprovalPolicy{Permission: ApprovalAsk, Question: ApprovalFirstOption, Plan: ApprovalReturn}
 	p.client.SetPermissionHandler(p.s.onPermission)
 	p.client.SetPlanHandler(p.s.onCreatePlan)
@@ -124,7 +125,7 @@ func TestAReturnedPlansCancelNeverReachesTheNextTurn(t *testing.T) {
 	decided, release := holdReturnAt(t, "decided")
 	outA := promptOn(p.s, "A")
 	reqA := p.expect(t, acp.MethodSessionPrompt)
-	p.request(t, `"plan-1"`, acp.MethodCursorCreatePlan, returnPlanParams)
+	p.request(t, `"plan-1"`, acp.MethodGrokExitPlanMode, returnPlanParams)
 	select {
 	case <-decided:
 	case <-time.After(5 * time.Second):
@@ -195,7 +196,7 @@ func TestAStalledReturnCancelHoldsTheNextTurn(t *testing.T) {
 	writing, release := holdReturnAt(t, "writing")
 	outA := promptOn(p.s, "A")
 	reqA := p.expect(t, acp.MethodSessionPrompt)
-	p.request(t, `"plan-1"`, acp.MethodCursorCreatePlan, returnPlanParams)
+	p.request(t, `"plan-1"`, acp.MethodGrokExitPlanMode, returnPlanParams)
 	select {
 	case <-writing:
 	case <-time.After(5 * time.Second):
@@ -261,7 +262,7 @@ func TestAPlanAnsweredByACancelFirstIsNoReturnedPlan(t *testing.T) {
 	started, release := holdReturnAt(t, "handler")
 	outA := promptOn(p.s, "A")
 	reqA := p.expect(t, acp.MethodSessionPrompt)
-	p.request(t, `"plan-1"`, acp.MethodCursorCreatePlan, returnPlanParams)
+	p.request(t, `"plan-1"`, acp.MethodGrokExitPlanMode, returnPlanParams)
 	<-started
 	cancelled := cancelBounded(t, p.s)
 	frames := p.until(t, "the person's session/cancel", isMethod(acp.MethodSessionCancel))
@@ -297,7 +298,7 @@ func TestAStalePlanRequestIsNoReturnedPlan(t *testing.T) {
 	started, release := holdReturnAt(t, "handler")
 	outA := promptOn(p.s, "A")
 	reqA := p.expect(t, acp.MethodSessionPrompt)
-	p.request(t, `"plan-1"`, acp.MethodCursorCreatePlan, returnPlanParams)
+	p.request(t, `"plan-1"`, acp.MethodGrokExitPlanMode, returnPlanParams)
 	<-started
 	p.reply(t, reqA.ID, map[string]string{"stopReason": "end_turn"})
 	_ = promptReturn(t, outA, "A never returned")

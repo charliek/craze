@@ -81,8 +81,8 @@ func TestDialogWrapHardBreaksAWordWithNoSlash(t *testing.T) {
 	}{
 		{long, 10}, {long, 20}, {long, 52},
 		// Paths no wider than the row: each moves to the next row whole.
-		{"install cursor-agent, or set [agents].cursor in ~/.craze/config.toml", 20},
-		{"install cursor-agent, or set [agents].cursor in ~/.craze/config.toml", 52},
+		{"install grok, or set [agents].grok in ~/.craze/config.toml", 20},
+		{"install grok, or set [agents].grok in ~/.craze/config.toml", 52},
 		{"Stored in ~/.craze/native/providers.toml.", 52},
 		{"a hyphenated-word-that-is-long-but-has-no-slash at all", 10},
 		{"a hyphenated-word-that-is-long-but-has-no-slash at all", 20},
@@ -145,15 +145,15 @@ func TestCapRowsEndsACutPartInAnEllipsis(t *testing.T) {
 // TestProviderPickerKeepsItsHeightAcrossEveryRow (A-3): the detail lines'
 // height is fixed for the picker's life — the cursor walked across every row,
 // a refusal shown (providerErr, by Enter and by Esc) and cleared, the box is
-// one height throughout — and at 80 columns cursor's fix shows its config
+// one height throughout — and at 80 columns grok's fix shows its config
 // path whole, wrapped at a word. At 40x12 the fix lines are the first rows
 // given up and the selected row always stays.
 func TestProviderPickerKeepsItsHeightAcrossEveryRow(t *testing.T) {
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 80, 24)
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 80, 24)
 	h := m.lay.Dialog.H
 	if !strings.Contains(plainView(m), "│~/.craze/config.toml ") {
-		t.Fatalf("cursor's fix does not show its config path whole:\n%s", plainView(m))
+		t.Fatalf("grok's fix does not show its config path whole:\n%s", plainView(m))
 	}
 	same := func(m Model, how string) {
 		t.Helper()
@@ -177,16 +177,16 @@ func TestProviderPickerKeepsItsHeightAcrossEveryRow(t *testing.T) {
 			m, _ = press(m, tea.KeyPressMsg{Code: tea.KeyDown})
 		}
 	}
-	onGrok, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // the walk ended on cursor
-	esc, _ := press(onGrok, tea.KeyPressMsg{Code: tea.KeyEsc})
-	if esc.providerErr != availCursorRefusal {
-		t.Fatalf("fixture: Esc from grok was not refused: %q", esc.providerErr)
+	onClaude, _ := press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // the walk ended on grok
+	esc, _ := press(onClaude, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if esc.providerErr != availGrokRefusal {
+		t.Fatalf("fixture: Esc from claude was not refused: %q", esc.providerErr)
 	}
 	same(esc, "Esc's refusal")
 
 	// At 40x12 the box has room for one detail line: every fix is given up,
 	// and the row under the cursor is drawn whichever it is.
-	narrow := availPicker(t, availPickerConfig(t, agent.CursorProvider(), availFixture, nil, log.build), 40, 12)
+	narrow := availPicker(t, availPickerConfig(t, agent.GrokProvider(), availFixture, nil, log.build), 40, 12)
 	inner, budget := narrow.lay.Dialog.W-dialogBorder, narrow.lay.Dialog.H-dialogBorder
 	nh := narrow.lay.Dialog.H
 	for range len(narrow.providers) {
@@ -197,7 +197,7 @@ func TestProviderPickerKeepsItsHeightAcrossEveryRow(t *testing.T) {
 			t.Fatalf("at 40x12 %d detail lines, want the first alone", got)
 		}
 		view := plainView(narrow)
-		for _, fix := range []string{"install cursor-agent", "craze auth login"} {
+		for _, fix := range []string{"install grok", "craze auth login"} {
 			if strings.Contains(view, fix) {
 				t.Fatalf("at 40x12 a fix line is drawn:\n%s", view)
 			}
@@ -217,10 +217,10 @@ func TestProviderPickerCutsAPartAtTwoRows(t *testing.T) {
 	long := strings.Repeat("the reason runs on and on ", 8)
 	fix := strings.Repeat("and so does the fix ", 8)
 	log := &builtLog{}
-	m := availPicker(t, availPickerConfig(t, agent.CursorProvider(), func() []ProviderAvail {
+	m := availPicker(t, availPickerConfig(t, agent.GrokProvider(), func() []ProviderAvail {
 		return []ProviderAvail{
-			{ID: "cursor", State: AvailUnavailable, Reason: long, Fix: fix},
-			{ID: "grok", State: AvailReady},
+			{ID: "grok", State: AvailUnavailable, Reason: long, Fix: fix},
+			{ID: "claude", State: AvailReady},
 			{ID: "native", State: AvailReady},
 		}
 	}, nil, log.build), 80, 24)
@@ -255,7 +255,7 @@ const hostLogPath = "/home/a-deliberately-long-user-name/workspaces/craze-golden
 func failedStartList(t *testing.T, cols, rows int) Model {
 	t.Helper()
 	m, _, hb, _ := dispatchModel(t, cols, rows)
-	hb.startErr = errors.New("cursor-agent exited before it answered (the session host's log: " + hostLogPath + ")")
+	hb.startErr = errors.New("grok exited before it answered (the session host's log: " + hostLogPath + ")")
 	m = selectKey(t, m, runKey("lumen"))
 	m, _ = typeList(t, m, "go")
 	m, cmd := press(m, enter())
@@ -401,7 +401,7 @@ func TestTheHintNoteTakesItsRowsFromTheList(t *testing.T) {
 // an armed close's hint is said over a note, on one row; and so is a Ctrl+C
 // window's.
 func TestTheHintNoteGivesWayToThePopupAndTheArmedClose(t *testing.T) {
-	long := "could not start a session in ~/projects/lumen: cursor-agent exited (the session host's log: " + hostLogPath + ")"
+	long := "could not start a session in ~/projects/lumen: grok exited (the session host's log: " + hostLogPath + ")"
 	m, fs, _ := newSessModel(t, 40, 10)
 	m = newList(t, m, fs)
 	m, _ = typeList(t, m, "@")
@@ -457,12 +457,12 @@ func TestFrameGoldenSessionsNewProviderRefused(t *testing.T) {
 	m = takeOpenRead(t, m, cmd)
 	m = providersLoaded(t, m, "/provider ")
 	m, _ = press(m, enter())
-	if m.sessList.in.cmd.ans.Note != availCursorRefusal {
-		t.Fatalf("fixture: Enter on cursor was not refused: %q", m.sessList.in.cmd.ans.Note)
+	if m.sessList.in.cmd.ans.Note != availGrokRefusal {
+		t.Fatalf("fixture: Enter on grok was not refused: %q", m.sessList.in.cmd.ans.Note)
 	}
 	assertFrameGolden(t, "sessions-new-provider-refused-80x24", 80, 24, plainView(m),
-		[]string{"  can't start cursor: cursor-agent not found on PATH — install cursor-agent, or",
-			"  set [agents].cursor in ~/.craze/config.toml"}, nil)
+		[]string{"  can't start grok: grok not found on PATH — install grok, or set [agents].grok",
+			"  in ~/.craze/config.toml"}, nil)
 	sessRegionsOf(t, m)
 }
 

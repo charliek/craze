@@ -2116,12 +2116,12 @@ func TestAskRecordsAreCopies(t *testing.T) {
 }
 
 // TestAskAQuestionThatAsksNothingIsAnsweredWithNoAnswers is the one ask an
-// empty answer really answers. cursor sends ask_question with no questions, and
-// before the registry existed craze answered it accepted with empty answers and
-// published the Auto question line that went with it. The registry's "the zero
-// AskAnswer is never valid" rule turned that into a cancel, which nothing in
-// the plan licenses; an answer with no answers is valid for a question that has
-// none, and ErrBadAnswer for one that has any.
+// empty answer really answers. An agent can send a question request with no
+// questions, and before the registry existed craze answered it accepted with
+// empty answers and published the Auto question line that went with it. The
+// registry's "the zero AskAnswer is never valid" rule turned that into a
+// cancel, which nothing in the plan licenses; an answer with no answers is
+// valid for a question that has none, and ErrBadAnswer for one that has any.
 func TestAskAQuestionThatAsksNothingIsAnsweredWithNoAnswers(t *testing.T) {
 	empty := func() AskRequest {
 		return AskRequest{Kind: AskQuestion, Body: AskBody{Question: &QuestionEvent{Title: "Anything else?"}}}

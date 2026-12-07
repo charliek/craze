@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -36,10 +37,6 @@ type SpawnOptions struct {
 	Dialect    DialectID
 }
 
-func ResolveBinary(explicit string) (string, error) {
-	return agentproc.ResolveBinaryCandidates(explicit, []string{"cursor-agent", "agent"})
-}
-
 func ResolveBinaryCandidates(explicit string, candidates []string) (string, error) {
 	return agentproc.ResolveBinaryCandidates(explicit, candidates)
 }
@@ -59,7 +56,13 @@ func (c *Client) StderrTail(wait time.Duration) []byte {
 	return c.child.StderrTail(wait)
 }
 
+// Spawn starts the agent and a client speaking opts.Dialect to it. There is
+// no default dialect: a spawn that names none is refused before anything
+// starts.
 func Spawn(opts SpawnOptions) (*Client, error) {
+	if opts.Dialect == "" {
+		return nil, errors.New("acp: spawn names no dialect")
+	}
 	child, stdout, stdin, err := agentproc.Start(agentproc.StartOptions{
 		Binary:      opts.Binary,
 		Candidates:  opts.Candidates,
@@ -77,10 +80,7 @@ func Spawn(opts SpawnOptions) (*Client, error) {
 	conn.ended = func(def error) error {
 		return child.EndedWith("acp", ErrClosed, def)
 	}
-	client := newClient(conn, child)
-	if opts.Dialect != "" {
-		client.dialect = opts.Dialect
-	}
+	client := newClient(conn, child, opts.Dialect)
 	conn.Start()
 	go func() {
 		<-child.StatusReady()

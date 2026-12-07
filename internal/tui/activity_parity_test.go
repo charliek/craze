@@ -92,13 +92,14 @@ func hostCardOf(k agent.AskKind) host.Card {
 // (live.go's Start), so naming it on the Stub is reproducing production and not
 // papering over anything; the bare Stub names none.
 //
-// Cursor, because it is the provider that cannot interject: Ctrl+L there is the
-// send-now this test needs, where on grok it would merge into the running turn.
+// Antigravity, because it is a provider that cannot interject: Ctrl+L there is
+// the send-now this test needs, where on grok it would merge into the running
+// turn.
 func parityModel(t *testing.T) (Model, *scriptedSession) {
 	t.Helper()
 	isolateSkillsHome(t)
 	sess := newScriptedSession()
-	sess.SetProvider(agent.CursorProvider())
+	sess.SetProvider(agent.AntigravityProvider())
 	t.Cleanup(func() { _ = sess.Close() })
 	m := New(Config{
 		Session:   sess,
@@ -106,7 +107,7 @@ func parityModel(t *testing.T) (Model, *scriptedSession) {
 		Workspace: t.TempDir(),
 		Model:     "grok",
 		Yolo:      true,
-		Provider:  agent.CursorProvider(),
+		Provider:  agent.AntigravityProvider(),
 	})
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = tm.(Model)
@@ -323,7 +324,7 @@ func TestEngineStateDerivesTheSameHostStatusAsTheTUIsMirror(t *testing.T) {
 	t.Run("a start that failed", func(t *testing.T) {
 		isolateSkillsHome(t)
 		stub := NewStub()
-		stub.SetProvider(agent.CursorProvider())
+		stub.SetProvider(agent.GrokProvider())
 		t.Cleanup(func() { _ = stub.Close() })
 		m := New(Config{
 			Session:   stub,
@@ -331,7 +332,7 @@ func TestEngineStateDerivesTheSameHostStatusAsTheTUIsMirror(t *testing.T) {
 			Workspace: t.TempDir(),
 			Model:     "grok",
 			Yolo:      true,
-			Provider:  agent.CursorProvider(),
+			Provider:  agent.GrokProvider(),
 		})
 		tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 		m = tm.(Model)
@@ -342,7 +343,7 @@ func TestEngineStateDerivesTheSameHostStatusAsTheTUIsMirror(t *testing.T) {
 			t.Fatal("setup: a status was publishable before the session came up")
 		}
 		m = republish(t, m)
-		m = deliver(t, m, errMsg{err: errors.New("authentication failed: no key\nsee cursor-agent login")})
+		m = deliver(t, m, errMsg{err: errors.New("authentication failed: no key\nsee grok login")})
 		assertParity(t, m, "the session that never came up")
 		s, ok := host.Derive(m.hostInput())
 		if !ok || s.Kind != host.Failed || s.Detail != host.DetailStartFailed {

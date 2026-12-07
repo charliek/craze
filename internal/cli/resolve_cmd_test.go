@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ func TestResolveOffline(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &res); err != nil || res.Kind != "overview" || len(res.Targets) != 5 {
 		t.Fatalf("%s %v", buf.String(), err)
 	}
-	probe := offlineRouteProbe()
+	probe := offlineRouteProbe("")
 	if f := probe("codex", "x"); !f.Provisional || f.Reason != "" {
 		t.Fatal(f)
 	}
@@ -62,7 +63,7 @@ func TestResolveOffline(t *testing.T) {
 		t.Fatal(f)
 	}
 	t.Setenv("OPENAI_API_KEY", "sk-environment-key-of-sufficient-length")
-	if f := offlineRouteProbe()("native", "openai/gpt-6.2-sol"); f.Reason != routing.HeldEnvKey {
+	if f := offlineRouteProbe("")("native", "openai/gpt-6.2-sol"); f.Reason != routing.HeldEnvKey {
 		t.Fatal(f)
 	}
 	for _, file := range []string{modeltable.ProvidersFile, modeltable.CredentialsFile} {
@@ -93,7 +94,7 @@ func TestRouteHonorsClaudeOverage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if f := offlineRouteProbe()("claude", "opus"); f.Reason != routing.OverageHold {
+	if f := offlineRouteProbe("")("claude", "opus"); f.Reason != routing.OverageHold {
 		t.Fatal(f)
 	}
 }
@@ -179,9 +180,141 @@ func TestCustomAntigravityRouteEffort(t *testing.T) {
 	cfg := routing.Defaults()
 	for _, id := range []string{"claude-opus-5-5", "claude-sonnet-5-5-high", "gemini-4-argon"} {
 		cfg.Targets["custom"] = routing.Target{Maker: "test", Effort: "max", Cap: "1m", Routes: []routing.Route{{Provider: "antigravity", Model: id, Billing: routing.Subscription}}}
-		r, ok, err := cfg.Resolve(routing.Request{Target: "custom"}, offlineRouteProbe())
+		r, ok, err := cfg.Resolve(routing.Request{Target: "custom"}, offlineRouteProbe(""))
 		if err != nil || !ok || r.Routes[0].Effort != "high" || len(r.Warnings) != 1 {
 			t.Fatalf("%s %+v %v", id, r, err)
 		}
+	}
+}
+
+// TestResolveGrokBillingFollowsAuthJSON (plan 060 § B2, B-3): the offline
+// probe infers api_key billing for grok only with an env key AND the grok
+// home's auth.json confirmed absent; a stored sign-in — which grok prefers
+// over the key — or a home whose state cannot be read infers nothing. A route
+// that declares api_key keeps it either way; one declaring subscription is
+// relabelled only when the key is what will pay (as before).
+func TestResolveGrokBillingFollowsAuthJSON(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CRAZE_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("CRAZE_AGENT_BIN", "")
+	if err := os.WriteFile(filepath.Join(dir, "grok"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	signedIn, empty := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(signedIn, "auth.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	notADir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notADir, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, key, alias, home, want string
+	}{
+		{"key, no auth.json", "xai-k", "", empty, routing.APIKey},
+		{"legacy key name, no auth.json", "", "xai-k", empty, routing.APIKey},
+		{"key and auth.json", "xai-k", "", signedIn, ""},
+		{"no key", "", "", empty, ""},
+		{"key, home unreadable", "xai-k", "", notADir, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XAI_API_KEY", tc.key)
+			t.Setenv("GROK_CODE_XAI_API_KEY", tc.alias)
+			t.Setenv("GROK_HOME", tc.home)
+			if f := offlineRouteProbe("")("grok", "composer-2.5"); f.Billing != tc.want || f.Reason != "" {
+				t.Fatalf("probe %+v, want billing %q", f, tc.want)
+			}
+		})
+	}
+	// ~/.grok when GROK_HOME is unset.
+	t.Setenv("XAI_API_KEY", "xai-k")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	t.Setenv("GROK_HOME", "")
+	if f := offlineRouteProbe("")("grok", "composer-2.5"); f.Billing != routing.APIKey {
+		t.Fatalf("no ~/.grok/auth.json: %+v", f)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".grok"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".grok", "auth.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if f := offlineRouteProbe("")("grok", "composer-2.5"); f.Billing != "" {
+		t.Fatalf("~/.grok/auth.json: %+v", f)
+	}
+
+	cfg := routing.Defaults()
+	for _, tc := range []struct {
+		name, declared, home, want string
+	}{
+		{"declared api_key, signed in", routing.APIKey, signedIn, routing.APIKey},
+		{"declared api_key, key pays", routing.APIKey, empty, routing.APIKey},
+		{"declared subscription, signed in", routing.Subscription, signedIn, routing.Subscription},
+		{"declared subscription, key pays", routing.Subscription, empty, routing.APIKey},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GROK_HOME", tc.home)
+			cfg.Targets["custom"] = routing.Target{Maker: "test", Effort: "high", Cap: "1m", Routes: []routing.Route{{Provider: "grok", Model: "composer-2.5", Billing: tc.declared}}}
+			r, _, err := cfg.Resolve(routing.Request{Target: "custom", AllowPaid: true}, offlineRouteProbe(""))
+			if err != nil || len(r.Routes) != 1 || r.Routes[0].Billing != tc.want {
+				t.Fatalf("%+v %v, want billing %q", r, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestGrokBillingProbeReadsTheLaunchWorkspace (review C1 #2): a relative
+// GROK_HOME is read from the directory the agent is launched in — craze
+// review's -C — not from the command's working directory. With
+// GROK_HOME=.grok, an exported key, and auth.json in only one of the two
+// directories, the probe and craze review's routing follow the -C one: a
+// review launched where grok has no stored sign-in is api_key billed (and so
+// paid-blocked without --allow-paid-fallback), and one launched where it has
+// one is not, whatever the working directory holds.
+func TestGrokBillingProbeReadsTheLaunchWorkspace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CRAZE_HOME", home)
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	t.Setenv("CRAZE_AGENT_BIN", "")
+	for _, k := range []string{"CRAZE_SESSION_PROVIDER", "CLAUDECODE", "ANTIGRAVITY_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID"} {
+		t.Setenv(k, "")
+	}
+	if err := os.WriteFile(filepath.Join(home, "grok"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XAI_API_KEY", "xai-k")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	t.Setenv("GROK_HOME", ".grok")
+	signedIn, bare := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(signedIn, ".grok"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(signedIn, ".grok", "auth.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, cwd, workspace, want string
+	}{
+		{"launched where grok is signed in", bare, signedIn, ""},
+		{"launched where it is not", signedIn, bare, routing.APIKey},
+		{"no -C: the working directory, signed in", signedIn, "", ""},
+		{"no -C: the working directory, not signed in", bare, "", routing.APIKey},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.cwd)
+			if f := offlineRouteProbe(tc.workspace)("grok", "composer-2.5"); f.Billing != tc.want {
+				t.Fatalf("probe billing %q, want %q", f.Billing, tc.want)
+			}
+			f := reviewFlags{dir: tc.workspace}
+			f.request.Provider = "grok"
+			res, _, _ := f.routes()
+			paidBlocked := slices.ContainsFunc(res.Skipped, func(s routing.Skip) bool { return s.Reason == routing.PaidBlocked })
+			if paidBlocked != (tc.want == routing.APIKey) {
+				t.Fatalf("review routing: paid-blocked %v, want %v: %+v", paidBlocked, tc.want == routing.APIKey, res)
+			}
+		})
 	}
 }

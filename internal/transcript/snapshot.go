@@ -231,11 +231,11 @@ func (m *Model) Snapshot(budget int) (*Snapshot, error) {
 //  4. the rest of the main transcript's, newest first, with what remains;
 //  5. every other child's, in the order they were created.
 //
-// A child the roster names that has no transcript of its own (a cursor task)
-// has nothing to put first, and its snapshot is Snapshot's. An id that neither
-// a child transcript nor a roster row of the model names is refused with an
-// error wrapping agent.ErrNoSuchSubagent — the engine's unknown_subagent. An
-// empty agentID is Snapshot.
+// A child the roster names that has no transcript of its own (an antigravity
+// or codex sub-agent) has nothing to put first, and its snapshot is
+// Snapshot's. An id that neither a child transcript nor a roster row of the
+// model names is refused with an error wrapping agent.ErrNoSuchSubagent — the
+// engine's unknown_subagent. An empty agentID is Snapshot.
 func (m *Model) SnapshotFor(agentID string, budget int) (*Snapshot, error) {
 	if budget <= 0 {
 		budget = DefaultSnapshotBytes

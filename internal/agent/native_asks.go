@@ -77,7 +77,7 @@ func (n nativeSafe) line(s string) string { return n.red(sanitizeLine(n.red(s)))
 // AskQuestion opens a question ask and blocks on it. Under the first-option
 // policy it opens nothing and answers from the policy instead, exactly as live
 // does (live.go's onAskQuestion), so `craze prompt --json` prints the same Auto
-// opening for native that it prints for cursor.
+// opening for native that it prints for grok.
 //
 // The answer comes back as indices, not labels (tool.Answers): what the person
 // was shown has been redacted and sanitized, so it is not always the text the
@@ -246,7 +246,7 @@ func nativeQuestion(qs []tool.Question, safe nativeSafe) *QuestionEvent {
 }
 
 // firstOptionAnswers is the headless policy's answer: each question's first
-// option (live.go's onAskQuestion sends the same for cursor). It is built from
+// option (live.go's onAskQuestion sends the same for grok). It is built from
 // the body the registry will validate against, so the answer and what was
 // offered cannot disagree.
 func firstOptionAnswers(body *QuestionEvent) map[string][]string {

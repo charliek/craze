@@ -156,7 +156,7 @@ func (s *failStart) Start(context.Context) error { return s.err }
 // can before a later start step fails), which a failed start's row does not
 // list (r16).
 func TestARowOfAFailedStartSaysWhy(t *testing.T) {
-	boom := errors.New("cursor-agent: not logged in\nrun `cursor-agent login` first")
+	boom := errors.New("grok: not signed in\nrun `grok login` first")
 	h := newHost(t, withRowFacts(), withoutStart(),
 		withSession(func(s *tui.Stub) agent.Session { return &failStart{Stub: s, err: boom} }))
 	if err := h.eng.Start(context.Background()); !errors.Is(err, boom) {
@@ -165,7 +165,7 @@ func TestARowOfAFailedStartSaysWhy(t *testing.T) {
 	a := h.dial()
 	a.sayHello(nil)
 	row := list(t, a)
-	if !row.StartFailed || row.StartErr != "cursor-agent: not logged in" || row.Activity != protocol.ActivityError || row.Since.IsZero() {
+	if !row.StartFailed || row.StartErr != "grok: not signed in" || row.Activity != protocol.ActivityError || row.Since.IsZero() {
 		t.Fatalf("a failed start's row: %+v", row)
 	}
 	if h.eng.State().CurrentModel == "" {

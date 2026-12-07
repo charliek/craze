@@ -355,8 +355,8 @@ func TestNativeVendorDefaultSkills(t *testing.T) {
 	})
 }
 
-// TestNativeBadNameIsOneLine: the shared parsers drop a name they cannot offer
-// in silence, because that is what cursor does. Native says so once per file —
+// TestNativeBadNameIsOneLine: the shared parsers' plain reading drops a name it
+// cannot offer in silence. Native says so once per file —
 // a name with a dot or a colon in it is a typo, not a decision, and a menu that
 // is quietly short is no way to find that out.
 func TestNativeBadNameIsOneLine(t *testing.T) {
@@ -477,19 +477,13 @@ func TestNativeFrontmatterFields(t *testing.T) {
 	}
 }
 
-// TestNativeKeepsAHiddenSkillCursorDrops is the fork between the two readings,
-// from both sides: cursor's loader would not offer the file at all, and
-// native's list keeps it so that naming is stable and the model still sees it.
-// Everything else about the entry is the same.
-func TestNativeKeepsAHiddenSkillCursorDrops(t *testing.T) {
+// TestNativeKeepsAHiddenSkill: native's list keeps a skill its frontmatter
+// hides, so that naming is stable and the model still sees it.
+func TestNativeKeepsAHiddenSkill(t *testing.T) {
 	files := map[string]string{
 		"skills/hidden/SKILL.md": skillDoc("hidden", "a hidden skill", "user-invocable: false"),
 		"skills/shown/SKILL.md":  skillDoc("shown", "a visible skill"),
 	}
-	workspace := t.TempDir()
-	writeTree(t, filepath.Join(workspace, "p"), files)
-	wantNames(t, DiscoverPlugins(PluginScan{Dirs: true}, workspace, "", []string{"p"}), "p:shown")
-
 	f := contentTree(t, map[string]string{
 		".claude/skills/hidden/SKILL.md": files["skills/hidden/SKILL.md"],
 		".claude/skills/shown/SKILL.md":  files["skills/shown/SKILL.md"],
@@ -499,32 +493,14 @@ func TestNativeKeepsAHiddenSkillCursorDrops(t *testing.T) {
 	if !got[0].Hidden || got[1].Hidden {
 		t.Fatalf("hidden bits %v %v", got[0].Hidden, got[1].Hidden)
 	}
-
-	// The three fields are the native option's and nothing else's: a provider
-	// that loads its own content sees a file saying all of them and still gets
-	// the zero value, so no row of cursor's can move on their account.
-	loud := map[string]string{
-		"skills/loud/SKILL.md": skillDoc("loud", "d",
-			"when-to-use: whenever", "user-invocable: false", "disable-model-invocation: true"),
-		"commands/loudcmd.md": "---\nname: loudcmd\ndescription: d\nwhen-to-use: whenever\n" +
-			"user-invocable: false\ndisable-model-invocation: true\n---\nbody\n",
-	}
-	cursorWorkspace := t.TempDir()
-	writeTree(t, filepath.Join(cursorWorkspace, "p"), loud)
-	cursor := DiscoverPlugins(PluginScan{Dirs: true}, cursorWorkspace, "", []string{"p"})
-	wantNames(t, cursor, "p:loudcmd")
-	if e := cursor[0]; e.WhenToUse != "" || e.Hidden || e.NoModel {
-		t.Fatalf("cursor filled a native field: %+v", e)
-	}
 }
 
 // TestNativePluginsAreParsedNatively: the parse option is the scan's, not each
 // source's. An installed plugin is the bulk of the owner's content, so a plugin
-// read with cursor's rules inside a native scan would drop every hidden skill,
-// leave WhenToUse and NoModel empty for the catalog C6 builds out of exactly
-// these rows, and say nothing about a file whose name craze could never offer.
-// Each case asserts the native reading and the cursor reading of one tree, so
-// the difference is the option and not the fixture.
+// read with the plain reading (the zero pluginParseOpts) inside a native scan
+// would drop every hidden skill, leave WhenToUse and NoModel empty for the
+// catalog C6 builds out of exactly these rows, and say nothing about a file
+// whose name craze could never offer.
 func TestNativePluginsAreParsedNatively(t *testing.T) {
 	files := map[string]string{
 		"skills/quiet/SKILL.md": skillDoc("quiet", "not for the menu", "user-invocable: false"),
@@ -562,23 +538,6 @@ func TestNativePluginsAreParsedNatively(t *testing.T) {
 	}
 	if len(lines) != 1 || !strings.Contains(lines[0], "bad name") {
 		t.Fatalf("diagnostics %q, want one naming the file craze refused", lines)
-	}
-
-	// Cursor over the same tree: the hidden skill is gone, the three fields
-	// are zero on every row, and nothing is said about the refused file.
-	cursorWS := t.TempDir()
-	writeTree(t, filepath.Join(cursorWS, "pack"), files)
-	var cursorLines []string
-	cursor := discoverPlugins(PluginScan{Dirs: true}, cursorWS, "", []string{"pack"},
-		func(msg string) { cursorLines = append(cursorLines, msg) })
-	wantNames(t, cursor, "pack:ok", "pack:mine", "pack:timed")
-	for _, e := range cursor {
-		if e.Hidden || e.NoModel || e.WhenToUse != "" {
-			t.Fatalf("cursor filled a native field: %+v", e)
-		}
-	}
-	if len(cursorLines) != 0 {
-		t.Fatalf("cursor said %q; it says nothing about a name it cannot offer", cursorLines)
 	}
 }
 
@@ -770,8 +729,8 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 	t.Run("a symlinked user root is followed", func(t *testing.T) {
 		// The root is configuration, not content: a ~/.claude that links into
 		// a dotfiles checkout is the ordinary arrangement, and it is the user
-		// pointing at their own files — exactly the distinction cursor draws
-		// between a --plugin-dir that is a link (followed) and a link inside a
+		// pointing at their own files — the distinction plugin discovery draws
+		// between an install root that is a link (followed) and a link inside a
 		// plugin (refused). Only what is under the root is filtered.
 		f := contentTree(t, nil, map[string]string{
 			"dotfiles/claude/skills/kept/SKILL.md": skillDoc("kept", "through the link"),
@@ -798,16 +757,16 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 }
 
 // TestNativeNameIdentityAsymmetry pins a difference native inherits rather
-// than chooses: a skill's name goes through cursor's plugin normalisation
+// than chooses: a skill's name goes through the plugin normalisation
 // (lowercased, whitespace runs folded to "-") before the identifier class is
 // applied, and a command's does not. So `name: Foo` is a skill called foo and
 // a command still called Foo, and `name: My Skill` is my-skill while
 // `name: My Command` is refused with a line.
 //
-// Both halves are deliberate. The normalisation is cursor's own tested
-// behaviour (parsePluginSkill), and changing it for native would move cursor's
-// rows or fork a parser; keeping it means the owner's skills survive a name
-// nobody kebab-cased. The command side stays strict because a command's name
+// Both halves are deliberate. The normalisation is the shared parser's own
+// tested behaviour (parsePluginSkill), and changing it for native would fork a
+// parser; keeping it means the owner's skills survive a name nobody
+// kebab-cased. The command side stays strict because a command's name
 // is the file's stem as often as the frontmatter's, and folding it would
 // invent a spelling the author never wrote.
 func TestNativeNameIdentityAsymmetry(t *testing.T) {

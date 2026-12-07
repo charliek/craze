@@ -333,7 +333,7 @@ func (s *server) claudeSetConfig(msg *acp.Message) {
 	var p acp.SetConfigParams
 	_ = json.Unmarshal(msg.Params, &p)
 	if _, refused := s.claude.set(p.ConfigID, p.Value); refused {
-		_ = s.conn.ReplyErr(msg.ID, pmInvalidParams("Invalid value for config option "+p.ConfigID+": "+p.Value))
+		_ = s.conn.ReplyErr(msg.ID, invalidParams("Invalid value for config option "+p.ConfigID+": "+p.Value))
 		return
 	}
 	if text := os.Getenv("CRAZE_FAKE_CLAUDE_WAKE_BEFORE_SET"); text != "" && s.claude.wakeBeforeSet.CompareAndSwap(false, true) {

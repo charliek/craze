@@ -3,7 +3,6 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,20 +23,10 @@ const (
 	ellipsis       = "…"
 )
 
-// subagentTitleRe is the 003 fallback classifier, kept so titles cursor sends
-// without a _toolName still register as sub-agents.
-var subagentTitleRe = regexp.MustCompile(`(?i)\bsubagent\b|\btask\b`)
-
 // IsTask reports whether the tool call is a sub-agent. Classification stamps
 // Task at merge; this is the compatibility query the TUI still reads.
 func (t ToolEvent) IsTask() bool {
 	return t.Task != nil
-}
-
-// IsTodoTool reports whether the tool call is cursor's todo writer, which the
-// transcript hides in favour of the cursor/update_todos stream.
-func (t ToolEvent) IsTodoTool() bool {
-	return t.ToolName == "updateTodos" || strings.HasPrefix(t.Title, "Update TODOs")
 }
 
 type toolDelta struct {
@@ -56,7 +45,8 @@ type toolDelta struct {
 	hasRawOutput   bool
 	locations      json.RawMessage
 	hasLocations   bool
-	// wireName is SessionNotification.ToolName (grok _meta); rawInput._toolName wins.
+	// wireName is SessionNotification.ToolName (grok's x.ai/tool _meta,
+	// claude's and agy's own).
 	wireName string
 }
 
@@ -129,9 +119,6 @@ func (s *session) mergeToolLocked(owner string, d toolDelta) (ToolEvent, bool, [
 				s.feedbackCalls.note(d.id, in.requestsFeedback())
 			}
 		}
-		if name := toolNameOf(d.rawInput); name != "" {
-			out.ToolName = name
-		}
 		if task := taskFromRawInput(d.rawInput, out.ToolName); task != nil {
 			out.Task = mergeTaskInfo(out.Task, *task)
 		}
@@ -197,15 +184,6 @@ func (s *session) mergeToolLocked(owner string, d toolDelta) (ToolEvent, bool, [
 	extras = append(extras, s.syncToolRowLocked(out)...)
 	if t, ok := tools[d.id]; ok {
 		out = t
-	}
-	if r, ok := s.taskReceipts[d.id]; ok {
-		out.Task = mergeTaskInfo(out.Task, r)
-		s.dropTaskReceiptLocked(d.id)
-		tools[d.id] = out
-		extras = append(extras, s.syncToolRowLocked(out)...)
-		if t, ok := tools[d.id]; ok {
-			out = t
-		}
 	}
 	if d.hasRawOutput || d.hasContent {
 		join := s.joinFromOutputLocked(owner, out, d.rawOutput, d.content)
@@ -503,25 +481,6 @@ func tailUTF8(s string, max int) string {
 	return ellipsis + s[start:]
 }
 
-// toolNameOf reads rawInput._toolName, which is how cursor identifies its own
-// built-in tools (task, updateTodos, …).
-func toolNameOf(raw json.RawMessage) string {
-	var obj struct {
-		ToolName string `json:"_toolName"`
-	}
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		return ""
-	}
-	return sanitizeText(obj.ToolName)
-}
-
-type taskRawInput struct {
-	ToolName     string          `json:"_toolName"`
-	Prompt       string          `json:"prompt"`
-	Description  string          `json:"description"`
-	SubagentType json.RawMessage `json:"subagentType"`
-}
-
 type grokSpawnRawInput struct {
 	Description  string `json:"description"`
 	Prompt       string `json:"prompt"`
@@ -530,7 +489,7 @@ type grokSpawnRawInput struct {
 }
 
 // taskFromRawInput reads the sub-agent fields off a spawn tool's rawInput.
-// toolName is already resolved (_toolName else wire _meta).
+// toolName is already resolved (the wire's _meta).
 func taskFromRawInput(raw json.RawMessage, toolName string) *TaskInfo {
 	if toolName == antigravitySubagentTool {
 		return antigravityTask(raw)
@@ -547,42 +506,7 @@ func taskFromRawInput(raw json.RawMessage, toolName string) *TaskInfo {
 			Background:   in.Background,
 		}
 	}
-	var in taskRawInput
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil
-	}
-	if toolName != "task" && in.ToolName != "task" {
-		return nil
-	}
-	return &TaskInfo{
-		Description:  sanitizeText(in.Description),
-		Prompt:       truncateUTF8(sanitizeText(in.Prompt), taskPromptCap),
-		SubagentType: subagentTypeName(in.SubagentType),
-	}
-}
-
-// subagentTypeName flattens cursor's nested subagentType ({"custom":
-// {"unspecified":{}}}) to its innermost key.
-func subagentTypeName(raw json.RawMessage) string {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '{' {
-		return ""
-	}
-	name := ""
-	for i := 0; i < 4; i++ {
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &obj); err != nil || len(obj) != 1 {
-			return name
-		}
-		for k, v := range obj {
-			name = sanitizeText(k)
-			raw = bytes.TrimSpace(v)
-		}
-		if len(raw) == 0 || raw[0] != '{' {
-			return name
-		}
-	}
-	return name
+	return nil
 }
 
 type rawOutputWire struct {

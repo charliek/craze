@@ -103,10 +103,26 @@ def isolate_run_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     monkeypatch.delenv("CRAZE_JOURNAL", raising=False)
     # The caller markers craze new's self-delegation guard reads (plan 052
     # § J2, plan 053 § E1, plan 054 § E1): a suite run from inside Claude
-    # Code (CLAUDECODE=1), cursor-agent, antigravity, codex or a craze
-    # session would otherwise refuse a test's craze new on that provider. A
-    # case that wants one sets it.
-    for name in ("CLAUDECODE", "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "CODEX_THREAD_ID", "CRAZE_SESSION_PROVIDER"):
+    # Code (CLAUDECODE=1), grok (GROK_AGENT=1), antigravity, codex or a craze
+    # session would otherwise refuse a test's craze new on that provider.
+    # CURSOR_AGENT is no longer read (plan 060 A7), but the unified grok build
+    # sets it beside GROK_AGENT, so it goes too. A case that wants one sets it.
+    for name in ("CLAUDECODE", "GROK_AGENT", "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "CODEX_THREAD_ID", "CRAZE_SESSION_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    # What grok's billing inference and sign-in order read (plan 060 B2): the
+    # review cases run grok, so a key exported in the developer's shell
+    # (XAI_API_KEY, the legacy GROK_CODE_XAI_API_KEY, or CURSOR_API_KEY, which
+    # the unified build pays with ahead of its sign-in) would mark their route
+    # api_key and block it as paid, and a GROK_HOME, GROK_AUTH_PATH or
+    # GROK_AUTH pointing at a real sign-in would undo the inference a paid
+    # case expects. A case that wants one sets it.
+    for name in ("XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "CURSOR_API_KEY", "GROK_HOME", "GROK_AUTH_PATH", "GROK_AUTH"):
+        monkeypatch.delenv(name, raising=False)
+    # The unified grok fake's knobs (cmd/craze-fake-agent/grok.go), cleared as
+    # the Go packages' init() clears them: every case runs that fake, and one
+    # left in a developer's shell (CRAZE_FAKE_GROK_FAST=true after a manual
+    # check) would change what it sees. A case that wants one sets it.
+    for name in ("CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"):
         monkeypatch.delenv(name, raising=False)
     # The shipped model catalog brings its providers' variable names into
     # every native table (plan 031 §3.13): a key exported in the developer's

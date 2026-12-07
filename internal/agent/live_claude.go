@@ -69,10 +69,9 @@ func (s *session) startRefusal() error {
 var unattendedDisallowedTools = []string{"ScheduleWakeup", "Monitor", "CronCreate"}
 
 // sessionParams is what session/new or session/load carries for this session
-// (§ B3). Cursor and grok carry nothing. Claude carries its start mode and
-// fast off; a load also carries the model its index row recorded unless
-// --model names one (§ C4), and an unattended session disallows the tools
-// that outlive its host.
+// (§ B3). Only claude's carries anything: its start mode and fast off; a load
+// also carries the model its index row recorded unless --model names one
+// (§ C4), and an unattended session disallows the tools that outlive its host.
 func (s *session) sessionParams(loading bool) acp.SessionParams {
 	p := s.provider()
 	if !p.isClaude() {

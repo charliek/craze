@@ -77,8 +77,8 @@ func AntigravityProvider() Provider {
 		modeKinds:   antigravityModeKinds,
 		startModes:  antigravityModes,
 		// A plan-mode turn ends at agy's plan file with no card: the offer
-		// leaves plan mode for default and sends cursor's sentence (§ C1).
-		implementPrompt: cursorImplementPrompt,
+		// leaves plan mode for default and sends the shared sentence (§ C1).
+		implementPrompt: implementPlanPrompt,
 		defaultBins:     []string{antigravityBin},
 		spawnArgs:       []string{"acp"},
 		forceAfter:      1,
@@ -282,9 +282,9 @@ func antigravityBrainCheck(root, sid string, feedback bool) (isPlan, isArtifact 
 // ------------------------------------------------------------ sub-agents (§ D4)
 
 // toolBackedRows reports whether p's sub-agents are rows backed by the tool
-// call that launched them, nothing else of theirs reaching the wire: cursor's
-// task (whose receipt fills in the rest) and agy's invoke_subagent.
-func (p Provider) toolBackedRows() bool { return p.dialect == acp.DialectCursor || p.isAntigravity() }
+// call that launched them, nothing else of theirs reaching the wire: agy's
+// invoke_subagent.
+func (p Provider) toolBackedRows() bool { return p.isAntigravity() }
 
 // rowsOutliveCall reports whether p's tool-backed rows run on past their
 // call, to the end of the turn that launched them (syncToolRowLocked): agy's,

@@ -116,31 +116,23 @@ func imageAtts(t *testing.T) []Attachment {
 	}
 }
 
-// TestPromptBlocksPutImagesAfterTheExpansions pins the order (plan 033 §3.4,
-// P6): block 1 the draft as typed, then the expansions in reference order,
-// then one image block per attachment in chip order — base64 of the bytes,
+// TestPromptBlocksPutImagesAfterTheDraft pins the order (plan 033 §3.4,
+// P6): block 1 the draft as typed, then one image block per attachment in chip order — base64 of the bytes,
 // the type, a file:// uri — then the one note for the downscaled image. Block
 // 1 is the draft exactly, so the correlation text is what it would be with no
 // images.
-func TestPromptBlocksPutImagesAfterTheExpansions(t *testing.T) {
-	entries := []PluginEntry{
-		entryOf("p", "one", PluginKindCommand, "first body"),
-		entryOf("p", "two", PluginKindSkill, "second body"),
-	}
+func TestPromptBlocksPutImagesAfterTheDraft(t *testing.T) {
 	draft := "/one a [Image #1]\n/two b [Image #2]"
 	atts := imageAtts(t)
-	blocks, cmds := promptBlocks(draft, pluginRefs(draft, lookupOf(entries)), promptImages{atts: atts})
-	if got := blockTypesOf(blocks); got != "text,text,text,image,image,text" {
+	blocks := promptBlocks(draft, promptImages{atts: atts})
+	if got := blockTypesOf(blocks); got != "text,image,image,text" {
 		t.Fatalf("block types %s", got)
 	}
 	if blocks[0].Text != draft || acpFirstBlock(blocks) != draft {
 		t.Fatalf("block 1 %q, want the draft as typed", blocks[0].Text)
 	}
-	if !strings.Contains(blocks[1].Text, "first body") || !strings.Contains(blocks[2].Text, "second body") || len(cmds) != 2 {
-		t.Fatalf("expansions out of place: %q %q (%d commands)", blocks[1].Text, blocks[2].Text, len(cmds))
-	}
 	for i, a := range atts {
-		b := blocks[3+i]
+		b := blocks[1+i]
 		raw, err := base64.StdEncoding.DecodeString(b.Data)
 		if err != nil || string(raw) != string(a.Data) {
 			t.Fatalf("image %d data does not decode to the file's bytes (%v)", a.N, err)
@@ -149,11 +141,11 @@ func TestPromptBlocksPutImagesAfterTheExpansions(t *testing.T) {
 			t.Fatalf("image %d block %+v", a.N, acp.ContentBlock{Type: b.Type, MimeType: b.MimeType, URI: b.URI, Text: b.Text})
 		}
 	}
-	if note := blocks[5].Text; note != "[Image #1 was downscaled from 3024×1964 to 2000×1299]" {
+	if note := blocks[3].Text; note != "[Image #1 was downscaled from 3024×1964 to 2000×1299]" {
 		t.Fatalf("the note is %q", note)
 	}
 	// No images, no image blocks and no note: the prompt is what it always was.
-	plain, _ := promptBlocks(draft, nil, promptImages{})
+	plain := promptBlocks(draft, promptImages{})
 	if len(plain) != 1 || plain[0].Text != draft {
 		t.Fatalf("a prompt with no images: %+v", plain)
 	}
@@ -181,7 +173,7 @@ func acpFirstBlock(blocks []acp.ContentBlock) string {
 // its block's place, block 1 untouched, the note kept.
 func TestPromptBlocksPathTextInsteadOfImages(t *testing.T) {
 	draft := "look at [Image #1] and [Image #2]"
-	blocks, _ := promptBlocks(draft, nil, promptImages{atts: imageAtts(t), asText: true})
+	blocks := promptBlocks(draft, promptImages{atts: imageAtts(t), asText: true})
 	want := []acp.ContentBlock{
 		{Type: "text", Text: draft},
 		{Type: "text", Text: "[Image #1: /h/attachments/0123456789abcdef.png]"},
@@ -201,7 +193,7 @@ func TestPromptBlocksPutFallbacksInBlockOne(t *testing.T) {
 	fallback := "[Image #2: /h/attachments/fedcba9876543210.jpg (not attached: no longer available)]"
 	atts := imageAtts(t)[:1]
 	atts[0].OW, atts[0].OH = 0, 0
-	blocks, _ := promptBlocks(shell+"see [Image #1] and [Image #2]", nil, promptImages{atts: atts, fallbacks: []string{fallback}})
+	blocks := promptBlocks(shell+"see [Image #1] and [Image #2]", promptImages{atts: atts, fallbacks: []string{fallback}})
 	if got := blockTypesOf(blocks); got != "text,image" {
 		t.Fatalf("block types %s", got)
 	}
@@ -222,12 +214,12 @@ func TestImageBlockURIIsAFileURL(t *testing.T) {
 }
 
 // TestImagesDespiteCapabilityIsGrok: the dialect flag is on for grok
-// (P5) and off for cursor; native never reaches the ACP path.
+// (P5); native never reaches the ACP path.
 func TestImagesDespiteCapabilityIsGrok(t *testing.T) {
 	for _, tc := range []struct {
 		p    Provider
 		want bool
-	}{{GrokProvider(), true}, {CursorProvider(), false}, {NativeProvider(), false}} {
+	}{{GrokProvider(), true}, {NativeProvider(), false}} {
 		if got := tc.p.imagesDespiteCapability; got != tc.want {
 			t.Errorf("%s: imagesDespiteCapability = %v, want %v", tc.p.Name(), got, tc.want)
 		}
@@ -249,7 +241,7 @@ func TestReplayDropsImageChunks(t *testing.T) {
 // --- the live session over the fake agent --------------------------------
 
 // TestPromptDumpReceivesTheImageBlocks is the whole path with the fake in the
-// middle (prompt-dump, cursor: image:true): the envelope never reaches the
+// middle (grok-prompt-dump, the unified grok build: image:true): the envelope never reaches the
 // agent, block 1 is the visible text, the image follows as an image block
 // whose data decodes to the stored file's bytes, and the downscale note the
 // envelope's untrusted original size allows comes last.
@@ -257,7 +249,7 @@ func TestPromptDumpReceivesTheImageBlocks(t *testing.T) {
 	imageHome(t)
 	ref, data := savedImage(t, 1, 40, 30)
 	ref.OW, ref.OH = 3024, 1964
-	s := startScript(t, "prompt-dump", false)
+	s := startGrokScript(t, "grok-prompt-dump", false)
 	log := collect(t, s)
 	res, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"look at [Image #1]")
 	if err != nil || res.StopReason != acp.StopEndTurn {
@@ -270,18 +262,25 @@ func TestPromptDumpReceivesTheImageBlocks(t *testing.T) {
 	log.waitTexts(t, want)
 }
 
-// TestTheDialectFlagDecidesImagesAgainstImageFalse: grok-prompt-dump
+// TestTheDialectFlagDecidesImagesAgainstImageFalse: grok-legacy-prompt-dump
 // advertises image:false, as grok 1.0.30 does. grok sends the image
 // block regardless (imagesDespiteCapability, P5); a provider without the flag
-// sends the image as [Image #1: <path>] text in the block's place.
+// sends the image as [Image #1: <path>] text in the block's place. The
+// unified build (grok-prompt-dump) advertises image:true, so there the image
+// block goes even without the flag.
 func TestTheDialectFlagDecidesImagesAgainstImageFalse(t *testing.T) {
 	noFlag := GrokProvider()
 	noFlag.imagesDespiteCapability = false
 	for _, tc := range []struct {
-		name  string
-		p     Provider
-		image bool
-	}{{"grok", GrokProvider(), true}, {"image:false without the flag", noFlag, false}} {
+		name   string
+		script string
+		p      Provider
+		image  bool
+	}{
+		{"grok", "grok-legacy-prompt-dump", GrokProvider(), true},
+		{"image:false without the flag", "grok-legacy-prompt-dump", noFlag, false},
+		{"unified image:true without the flag", "grok-prompt-dump", noFlag, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			imageHome(t)
 			t.Setenv("XAI_API_KEY", "")
@@ -289,7 +288,7 @@ func TestTheDialectFlagDecidesImagesAgainstImageFalse(t *testing.T) {
 			dump := promptDumpFile(t)
 			ref, data := savedImage(t, 1, 24, 24)
 			p := tc.p
-			s := startScriptOpts(t, "grok-prompt-dump", Options{Force: true, Provider: &p})
+			s := startScriptOpts(t, tc.script, Options{Force: true, Provider: &p})
 			if _, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"what is [Image #1]?"); err != nil {
 				t.Fatal(err)
 			}
@@ -325,55 +324,6 @@ func eventsOf(evs []Event, typ EventType) []Event {
 	return out
 }
 
-// TestRejectImageIsResentOnceWithPathText (plan 033 §3.4, A5): reject-image
-// refuses the image block with -32602 before saying anything; craze sends the
-// prompt once more, block 1 and the expansion unchanged and the image as
-// [Image #1: <path>] text, and that is the turn's answer. The expansion is
-// announced once, there is no error event, and the journal records the resend.
-func TestRejectImageIsResentOnceWithPathText(t *testing.T) {
-	imageHome(t)
-	dump := promptDumpFile(t)
-	ref, _ := savedImage(t, 1, 40, 30)
-	dir := probeFixtureDir(t)
-	s, w := journaledScript(t, "reject-image", Options{PluginDirs: []string{dir}})
-	log := collect(t, s)
-	draft := "/probe-plugin:probe-echo banana [Image #1]"
-	res, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+draft)
-	if err != nil || res.StopReason != acp.StopEndTurn {
-		t.Fatalf("Prompt = %+v, %v; want the resend's end_turn", res, err)
-	}
-	prompts := dumpedPrompts(t, dump)
-	if len(prompts) != 2 {
-		t.Fatalf("the agent read %d prompts, want the refused one and one resend", len(prompts))
-	}
-	first, again := prompts[0], prompts[1]
-	if blockTypes(first) != "text,text,image" || blockTypes(again) != "text,text,text" {
-		t.Fatalf("prompts %s then %s", blockTypes(first), blockTypes(again))
-	}
-	if first[0].Text != draft || again[0].Text != draft || first[1].Text != again[1].Text {
-		t.Fatalf("block 1 or the expansion changed: %+v then %+v", first[:2], again[:2])
-	}
-	if again[2].Text != "[Image #1: "+ref.Path+"]" {
-		t.Fatalf("the resend's image is %q", again[2].Text)
-	}
-	log.waitType(t, EventDone)
-	evs := log.snapshot()
-	if reply := texts(evs); !strings.HasPrefix(reply, "prompt 2: 3 blocks\n") {
-		t.Fatalf("the turn's answer is %q, want the resend's", reply)
-	}
-	if n := len(commandEvents(evs)); n != 1 {
-		t.Fatalf("%d expansion events, want 1", n)
-	}
-	if errs := eventsOf(evs, EventError); len(errs) != 0 {
-		t.Fatalf("error events %+v", errs)
-	}
-	_, lines := journaledAttemptsOf(t, s, w)
-	resends := diags(lines, diagImageResend)
-	if len(resends) != 1 || resends[0]["images"] != float64(1) || !strings.Contains(fmt.Sprint(resends[0]["refusal"]), "-32602") {
-		t.Fatalf("image_resend diags %v", resends)
-	}
-}
-
 // TestAGrokResendEndsOnItsReply is the image resend on grok's fake (plan 033
 // C6r2, r4 #2): grok-reject-image refuses the image block, and the path-text
 // resend first gets a queue/changed naming the refused prompt alone, by the
@@ -388,8 +338,7 @@ func TestAGrokResendEndsOnItsReply(t *testing.T) {
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	p := GrokProvider()
-	s := startScriptOpts(t, "grok-reject-image", Options{Force: true, Provider: &p})
+	s, w := journaledGrok(t, "grok-reject-image")
 	log := collect(t, s)
 	// A watchdog, not a schedule: the reply follows the resend's completion
 	// at once.
@@ -411,12 +360,23 @@ func TestAGrokResendEndsOnItsReply(t *testing.T) {
 	if errs := eventsOf(evs, EventError); len(errs) != 0 {
 		t.Fatalf("error events %+v", errs)
 	}
+	// The half of the resend that is no dialect's:
+	// block 1 unchanged, the image as path text, and the resend journaled.
+	if prompts[0][0].Text != "look at [Image #1]" || prompts[1][0].Text != prompts[0][0].Text || prompts[1][1].Text != "[Image #1: "+ref.Path+"]" {
+		t.Fatalf("the resend %+v after %+v", prompts[1], prompts[0])
+	}
+	_, lines := journaledAttemptsOf(t, s, w)
+	resends := diags(lines, diagImageResend)
+	if len(resends) != 1 || resends[0]["images"] != float64(1) || !strings.Contains(fmt.Sprint(resends[0]["refusal"]), "-32602") {
+		t.Fatalf("image_resend diags %v", resends)
+	}
 }
 
 // TestALateCatalogStillResends is the C3 gate flake as a forced schedule
 // (plan 033 C3r): the catalog session/new advertises reaches craze after the
-// first prompt's turn has opened — cursor's lands seconds after session/new,
-// and under -race the fake's could too — and is followed by the -32602.
+// first prompt's turn has opened — a real agent's can land seconds after
+// session/new, and under -race the fake's could too — and is followed by the
+// -32602.
 // CRAZE_FAKE_LATE_CATALOG holds the update back until the fake has read the
 // prompt, so it is read inside the turn every time. The catalog is about the
 // session, not the agent doing anything with the prompt, so the refusal is
@@ -426,7 +386,7 @@ func TestALateCatalogStillResends(t *testing.T) {
 	dump := promptDumpFile(t)
 	t.Setenv("CRAZE_FAKE_LATE_CATALOG", "1")
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	s.mu.Lock()
 	early := s.commandsSeen
 	s.mu.Unlock()
@@ -456,7 +416,7 @@ func TestARejectionAfterActivityIsNotResent(t *testing.T) {
 	imageHome(t)
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	log := collect(t, s)
 	_, err := s.Prompt(t.Context(), AttachmentBlock([]AttachmentRef{ref})+"SAY-FIRST [Image #1]")
 	var rpc *acp.RPCError
@@ -484,7 +444,7 @@ func TestACancelBetweenTheAttemptsIsNotResent(t *testing.T) {
 	imageHome(t)
 	dump := promptDumpFile(t)
 	ref, _ := savedImage(t, 1, 40, 30)
-	s := startScript(t, "reject-image", false)
+	s := startGrokScript(t, "grok-reject-image", false)
 	cancelled := make(chan error, 1)
 	testBeforeResend = func(s *session) {
 		go func() {
@@ -520,7 +480,7 @@ func TestHostReadRefusalsReachTheAgentAsPathText(t *testing.T) {
 	dump := promptDumpFile(t)
 	outside := plantFile(t, t.TempDir(), "0123456789abcdef.png", testPNG(t, 24, 24))
 	unseen, _ := savedImage(t, 2, 40, 30)
-	s, w := journaledScript(t, "prompt-dump", Options{})
+	s, w := journaledGrok(t, "grok-prompt-dump")
 	refs := []AttachmentRef{{N: 1, Path: outside, MIME: "image/png"}, unseen}
 	if _, err := s.Prompt(t.Context(), AttachmentBlock(refs)+"see [Image #1]"); err != nil {
 		t.Fatal(err)

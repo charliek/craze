@@ -24,7 +24,7 @@ import (
 const slashMaxRows = 8
 
 // slashNameCap is the widest the name column ever grows, in cells. Names this
-// long are pathological — cursor's and grok's run to about twenty — and without
+// long are pathological — grok's run to about twenty — and without
 // a ceiling one of them would push every description off the row it shares the
 // band with. Past the cap the name is clamped with an ellipsis, so the cost
 // stays on the row that earned it.
@@ -220,8 +220,9 @@ func (m Model) slashHosted() bool {
 //     "effort" where the current model has an effort option, or a model
 //     switch of this client's is pending (effortClaimed, plan 047 D4).
 //   - Of each name, case-insensitively, the first row shown is kept (plan 043
-//     A1): a hidden row claims nothing, so a cursor session's menu shows an
-//     agent's own /btw where the builtin's is hidden.
+//     A1): a hidden row claims nothing, so the menu of a session without
+//     aside (claude's, codex's, antigravity's) shows an agent's own /btw
+//     where the builtin's is hidden.
 //   - /sessions is this client's own row (P13), added before /exit where
 //     there is a session list, and it wins over a catalog row of its name,
 //     which it hides; without a list, an agent's own /sessions shows.
@@ -526,8 +527,8 @@ func slashBuiltinsEligible(value string, start int) bool {
 // bucket only, case insensitive. A row craze does not own has no second
 // spelling, so it can only land in buckets 1 and 3, which is 009's pin 3
 // unchanged. The qualified buckets are what make /git-commands: a query at
-// all: cursor's own name class has no colon, so the spelling exists only
-// because craze resolves it. No fuzzy matcher and no cap — the band windows
+// all: an agent's own rows answer to their advertised name alone, so the
+// spelling exists only because craze resolves it. No fuzzy matcher and no cap — the band windows
 // onto this list, so the whole catalog stays reachable by scrolling.
 func (m Model) filteredSlash() []slashItem {
 	value := m.input.Value()
@@ -869,9 +870,9 @@ type effortNotAppliedMsg struct {
 // The effort, when there is one, is a candidate until the model step has
 // landed, and is then judged against the catalog the session installed for the
 // model the command names (plan 025 design 5, runModelEffort) — never the
-// catalog the session was on when the command was typed, which on cursor is
-// another model's, with its own effort option or none, under its own id and
-// with its own values. The model the command names is the destination even
+// catalog the session was on when the command was typed, which on a per-model
+// catalog such as the unified grok build's is another model's, with its own
+// effort option or none, under its own id and with its own values. The model the command names is the destination even
 // when it is the one the session is already on, and whatever model the
 // session reports back (X13).
 func (m Model) applyModelEffort(id, effort string) (tea.Model, tea.Cmd) {

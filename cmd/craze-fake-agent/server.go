@@ -61,6 +61,9 @@ const stubbornMax = 90 * time.Second
 type server struct {
 	conn   *acp.Conn
 	script string
+	// behaviour is what the script does beside its dialect: script itself,
+	// or <name> for a grok-<name> variant (grokvariants.go).
+	behaviour string
 
 	mu        sync.Mutex
 	promptN   int
@@ -80,15 +83,17 @@ type server struct {
 	// replay on it and every later stream uses it, so a craze that loads some
 	// other id than fakeSessionID still sees its own session.
 	loadedID string
-	// pm is the permodel scripts' per-model catalog state (permodel.go), and
-	// nil for every other script.
-	pm *permodelState
 	// claude is the claude scripts' session state (claude.go), nil for every
 	// other script.
 	claude *claudeState
 	// agy is the antigravity scripts' session state (antigravity.go), nil for
 	// every other script.
 	agy *agyState
+	// grokUnified is every grok- script but the grok-legacy variants: the
+	// unified grok build (grok.go). grok is its catalog state per session id,
+	// under mu.
+	grokUnified bool
+	grok        map[string]*grokState
 	// order is every session/set_mode and session/prompt in arrival order, with
 	// the mode each set_mode asked for. It is what lets the planmode scripts
 	// prove craze chained the two rather than racing them; recording it anywhere
@@ -129,98 +134,26 @@ const (
 	orderSetMode = "set_mode"
 	orderPrompt  = "prompt"
 	orderCancel  = "cancel"
-	// implementModeID is the mode craze switches to on its way out of plan mode,
-	// so a prompt preceded by a set_mode to it is the implement turn.
+	// implementModeID is the implement mode of a server that is not the
+	// unified grok build: only TestPlanTurnFor's bare &server{} reaches it,
+	// recording set_mode("agent") (server_test.go). No script does: planmode
+	// runs only as grok-planmode.
 	implementModeID = "agent"
+	// grokImplementModeID is the mode craze switches to on its way out of plan
+	// mode over the unified grok dialect, whose sessions start in it, so a
+	// prompt preceded by a set_mode to it is the implement turn.
+	grokImplementModeID = "default"
 )
 
-func defaultConfigOptions() []map[string]any {
-	return []map[string]any{
-		{
-			"id":           "effort",
-			"name":         "Effort",
-			"category":     "thought_level",
-			"type":         "select",
-			"currentValue": "medium",
-			"options": []map[string]string{
-				{"value": "low", "name": "Low"},
-				{"value": "medium", "name": "Medium"},
-				{"value": "high", "name": "High"},
-			},
-		},
-		{
-			// Cursor's fast toggle, verbatim from the live captures: string
-			// values, and two U+200B in the on label.
-			"id":           "fast",
-			"name":         "Fast",
-			"category":     "model_config",
-			"type":         "select",
-			"currentValue": "false",
-			"options": []map[string]string{
-				{"value": "false", "name": "Off"},
-				{"value": "true", "name": "Fast\u200b\u200b"},
-			},
-		},
-	}
-}
-
-// modelConfigScript names the scripts that advertise the model option, and
-// refusesSetModel the one of them that is the whole of such an agent: it
-// answers session/set_model with -32601, the live wire for a method an agent
-// does not implement, so a model change that reaches it by set_model is refused
-// end to end instead of being simulated (r25 finding 3). craze itself now changes
-// the model through the model option wherever the catalog has one (plan 025), so
-// against this script the model moves by set_config_option without a refusal.
-func modelConfigScript(script string) bool {
-	return script == "modelconfig" || script == "modelconfig-refuse" || script == "preinstall"
-}
-
-func refusesSetModel(script string) bool { return script == "modelconfig-refuse" }
+// refusesSetModel names the behaviour that answers session/set_model with
+// -32601, the live wire for a method an agent does not implement: its model
+// moves through set_config_option alone, as craze moves it wherever the
+// catalog has a model option (plan 025).
+func refusesSetModel(behaviour string) bool { return behaviour == "modelconfig-refuse" }
 
 // preinstallTitle is the title the `preinstall` script sends before it answers
 // session/new, named here because the test reads it back.
 const preinstallTitle = "named before the reply"
-
-// preinstallUpdates are the three settings updates `preinstall` sends BEFORE it
-// answers session/new: a mode, a title and its whole option list with the model
-// moved. craze's ACP client has no session id yet, so it buffers them and
-// dispatches them inside NewSession — on Start's own goroutine, before the
-// snapshot that reply carries is installed. Every one of them contradicts that
-// snapshot on purpose (r27 finding 1).
-func (s *server) preinstallUpdates() {
-	s.update(fakeSessionID, acp.SessionUpdate{
-		SessionUpdate: acp.UpdateCurrentMode,
-		CurrentModeID: "plan",
-	})
-	s.update(fakeSessionID, map[string]any{
-		"sessionUpdate": acp.UpdateSessionInfo,
-		"title":         preinstallTitle,
-	})
-	cfg := modelConfigOptions()
-	cfg[len(cfg)-1]["currentValue"] = "composer"
-	s.update(fakeSessionID, map[string]any{
-		"sessionUpdate": acp.UpdateConfigOption,
-		"configOptions": cfg,
-	})
-}
-
-// modelConfigOptions is defaultConfigOptions plus the option a provider that
-// has no session/set_model keeps its MODEL in: category "model", whose values
-// are the models the session advertises. It belongs to the `modelconfig`
-// scripts alone, so no other script's chips or dialog rows move.
-func modelConfigOptions() []map[string]any {
-	return append(defaultConfigOptions(), map[string]any{
-		"id":           "model",
-		"name":         "Model",
-		"category":     "model",
-		"type":         "select",
-		"currentValue": "default",
-		"options": []map[string]string{
-			{"value": "default", "name": "Default"},
-			{"value": "composer", "name": "Composer"},
-		},
-	})
-}
 
 func run(script string) error {
 	stubborn := os.Getenv("CRAZE_FAKE_STUBBORN") == "1"
@@ -255,19 +188,16 @@ func run(script string) error {
 // which is not started yet: run's, over stdio, and the in-process tests', over
 // a pipe, so the two cannot drift.
 func newServer(conn *acp.Conn, script string) *server {
-	cfg := defaultConfigOptions()
-	switch {
-	case grokScript(script):
-		cfg = grokConfigOptions()
-	case modelConfigScript(script):
-		cfg = modelConfigOptions()
+	script, legacy := grokLegacyBase(canonicalScript(script))
+	var cfg []map[string]any
+	if grokScript(script) {
+		cfg = grokLegacyConfigOptions()
 	}
-	s := &server{conn: conn, script: script, config: cfg}
+	s := &server{conn: conn, script: script, behaviour: behaviourOf(script), config: cfg}
+	// The unified build (grok.go); a legacy variant keeps grok 1.0.x's
+	// shape.
+	s.grokUnified = grokScript(script) && !legacy
 	conn.SetRequestHandler(withCalls(s.onRequest))
-	if permodelScript(script) {
-		s.pm = newPermodelState(script)
-		conn.SetRequestHandler(withCalls(s.onPermodelRequest))
-	}
 	if claudeScript(script) {
 		s.claude = newClaudeState()
 		conn.SetRequestHandler(withCalls(s.onClaudeRequest))
@@ -292,7 +222,7 @@ func grokScript(script string) bool {
 // hang and hang-ack stay silent by house rule — the exclusion is the knob's,
 // not the caller's, so nothing else has to remember it.
 func (s *server) writeFakeStderr() {
-	if s.script == "hang" || s.script == "hang-ack" {
+	if s.behaviour == "hang" || s.behaviour == "hang-ack" {
 		return
 	}
 	if line := os.Getenv("CRAZE_FAKE_STDERR"); line != "" {
@@ -307,12 +237,13 @@ func (s *server) writeFakeStderr() {
 // window, so the band's columns, its scroll marks and its one-row-per-entry
 // rule all have a golden to stand on, and `nocommands` sends nothing at all.
 func (s *server) advertiseCommands() {
-	if silentCatalogScript(s.script) {
-		// An agent that never advertises a catalog. Plugin rows stay
-		// provisional for the whole session then (plan 010 §3.2), which is the
-		// one state a golden cannot otherwise reach: the update lands the
-		// instant session/new is answered, so "before the catalog" is a race
-		// against the reader goroutine rather than a frame anyone can capture.
+	if silentCatalogScript(s.behaviour) {
+		// An agent that never advertises a catalog: the session learns no
+		// agent commands, and no catalog update asks for a skill rescan, so
+		// every rescan a test sees is one it caused. Otherwise the update
+		// lands the instant session/new is answered, and "before the
+		// catalog" is a race against the reader goroutine rather than a
+		// state a test can hold.
 		return
 	}
 	if os.Getenv("CRAZE_FAKE_LATE_CATALOG") == "1" {
@@ -329,7 +260,7 @@ func (s *server) advertiseCommands() {
 // sendCatalog is the available_commands_update itself.
 func (s *server) sendCatalog() {
 	cmds := []acp.AvailableCommand{{Name: "research", Description: "Agent-advertised command"}}
-	if s.script == "commands" {
+	if s.behaviour == "commands" {
 		cmds = commandsCatalog()
 	}
 	s.update(fakeSessionID, acp.SessionUpdate{
@@ -394,8 +325,8 @@ func (s *server) releaseLateCatalog() {
 }
 
 // silentCatalogScript names the scripts whose session/new advertises no
-// commands at all, so craze's own plugin rows stay provisionally qualified for
-// the whole session — the state the catalog wait of plan 010 §3.3 exists for.
+// commands at all (a SET-COMMANDS directive aside), so the session never
+// learns an agent command.
 func silentCatalogScript(script string) bool {
 	return script == "nocommands" || script == "callorder"
 }
@@ -436,136 +367,85 @@ func commandsCatalog() []acp.AvailableCommand {
 	}
 }
 
-func grokConfigOptions() []map[string]any {
-	return []map[string]any{
-		{
-			"id":           "reasoning_effort",
-			"name":         "Effort",
-			"category":     "model_option",
-			"type":         "select",
-			"currentValue": "high",
-			"options": []map[string]string{
-				{"value": "low", "name": "Low"},
-				{"value": "high", "name": "High"},
-			},
-		},
-	}
-}
-
-func grokModels() map[string]any {
-	return map[string]any{
-		"currentModelId": "grok-4.6",
-		"availableModels": []map[string]string{
-			{"modelId": "grok-4.6", "name": "Grok 4.6"},
-		},
-	}
-}
-
 func (s *server) onRequest(msg *acp.Message) {
 	switch msg.Method {
 	case acp.MethodInitialize:
-		auth := []map[string]string{{"id": acp.AuthCursorLogin, "name": "Cursor Login"}}
-		if s.script == "noauth" {
+		auth := s.grokAuthMethods()
+		if s.behaviour == "noauth" {
 			auth = []map[string]string{}
-		}
-		if grokScript(s.script) {
-			auth = []map[string]string{
-				{"id": acp.AuthXAIAPIKey, "name": "API Key"},
-				{"id": acp.AuthCachedToken, "name": "Cached Token"},
-			}
 		}
 		result := map[string]any{
 			"protocolVersion": acp.ProtocolVersion,
 			"agentInfo":       map[string]string{"name": "craze-fake-agent", "version": "test"},
 			"authMethods":     auth,
 			"agentCapabilities": map[string]any{
-				// The permodel scripts advertise it too, and answer session/new
-				// as well: their own handler takes both (permodel.go), so
-				// loadScript's refusal of session/new never applies to them.
-				"loadSession": loadScript(s.script) || permodelScript(s.script),
+				"loadSession": loadScript(s.behaviour),
 				// Each dialect's live shape (images.go).
-				"promptCapabilities": promptCapabilities(s.script),
+				"promptCapabilities": s.promptCapabilities(),
 			},
 		}
-		if grokScript(s.script) {
-			result["_meta"] = map[string]any{"modelState": grokModels()}
-		}
+		result["_meta"] = s.grokInitMeta()
 		s.reply(msg.ID, result)
 	case acp.MethodAuthenticate:
 		if p := os.Getenv("CRAZE_FAKE_DUMP_AUTH"); p != "" {
 			_ = os.WriteFile(p, msg.Params, 0o644)
 		}
-		if s.script == "noauth" {
+		if s.behaviour == "noauth" {
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "authenticate must not be called"})
 			return
 		}
-		if s.script == "authfail" {
+		if s.behaviour == "authfail" {
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "authentication failed"})
+			return
+		}
+		if why := s.grokAuthRefused(msg.Params); why != "" {
+			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: why})
 			return
 		}
 		s.reply(msg.ID, map[string]any{})
 	case acp.MethodSessionNew:
-		if loadScript(s.script) {
+		if loadScript(s.behaviour) {
 			// A load script has exactly one session and craze must reach it
 			// with session/load. Refusing here is what lets a test prove no
 			// fallback to session/new happened.
 			_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "session/new must not be called"})
 			return
 		}
-		s.mu.Lock()
-		cfg := s.config
-		s.mu.Unlock()
-		if grokScript(s.script) {
-			s.reply(msg.ID, map[string]any{
-				"sessionId": fakeSessionID,
-				"modes": map[string]any{
-					"currentModeId": "default",
-					"availableModes": []map[string]string{
-						{"id": "default", "name": "Default"},
-						{"id": "plan", "name": "Plan"},
-						{"id": "ask", "name": "Ask"},
-					},
-				},
-				"models":        grokModels(),
-				"configOptions": grokConfigOptions(),
-			})
-			s.advertiseCommands()
-			return
+		result := map[string]any{
+			"sessionId":     fakeSessionID,
+			"models":        s.grokModels(fakeSessionID, true),
+			"configOptions": s.grokConfigOptions(fakeSessionID),
 		}
-		// The plan-exit scripts have to start where the offer can be made.
-		currentMode := "agent"
-		if planExitScript(s.script) {
-			currentMode = "plan"
-		}
-		if s.script == "preinstall" {
-			s.preinstallUpdates()
-		}
-		if s.script == "edit-race" {
-			s.editRaceBuffered()
-			go s.editRaceLive()
-		}
-		s.reply(msg.ID, map[string]any{
-			"sessionId": fakeSessionID,
-			"modes": map[string]any{
-				"currentModeId": currentMode,
+		if s.grokUnified {
+			// The unified build advertises its modes; grok 1.0.x did
+			// not, and took set_mode for them all the same.
+			// grok-planmode starts where the plan-exit offer can be
+			// made.
+			current := grokImplementModeID
+			if planExitScript(s.behaviour) {
+				current = "plan"
+			}
+			result["modes"] = map[string]any{
+				"currentModeId": current,
 				"availableModes": []map[string]string{
-					{"id": "agent", "name": "Agent"},
+					{"id": "default", "name": "Agent"},
 					{"id": "plan", "name": "Plan"},
 					{"id": "ask", "name": "Ask"},
 				},
-			},
-			"models": map[string]any{
-				"currentModelId": "default",
-				"availableModels": []map[string]string{
-					{"modelId": "default", "name": "Default"},
-					{"modelId": "composer", "name": "Composer"},
-				},
-			},
-			"configOptions": cfg,
-		})
+			}
+		}
+		// The two that speak before the reply (grokvariants.go).
+		switch s.behaviour {
+		case "preinstall":
+			s.grokPreinstallUpdates()
+		case "edit-race":
+			s.editRaceBuffered()
+			go s.editRaceLive()
+		}
+		s.reply(msg.ID, result)
 		s.advertiseCommands()
 	case acp.MethodSessionLoad:
-		if !loadScript(s.script) {
+		if !loadScript(s.behaviour) {
 			// Every other script is an agent without the capability, and the
 			// live wire for one of those is -32601.
 			_ = s.conn.ReplyErr(msg.ID, acp.MethodNotFound(msg.Method))
@@ -597,9 +477,9 @@ func (s *server) onRequest(msg *acp.Message) {
 		go s.handlePrompt(msg)
 	case acp.MethodGrokInterject, acp.MethodGrokInterjectWrapped:
 		dumpInterject(msg.Params)
-		// Only grok answers it. The cursor scripts fall through to the
-		// -32601 every other unknown method gets, which is the live wire.
-		if !grokScript(s.script) || !queueScript(s.script) {
+		// Only the queue scripts answer it; the rest fall through to the
+		// -32601 every other unknown method gets.
+		if !queueScript(s.script) {
 			_ = s.conn.ReplyErr(msg.ID, acp.MethodNotFound(msg.Method))
 			return
 		}
@@ -607,10 +487,15 @@ func (s *server) onRequest(msg *acp.Message) {
 	case acp.MethodGrokBtw, acp.MethodGrokBtwWrapped:
 		s.handleBtw(msg)
 	case acp.MethodSessionSetModel:
-		if refusesSetModel(s.script) {
+		if refusesSetModel(s.behaviour) {
 			// An agent that has no session/set_model at all: the live wire for
 			// one of those is -32601, and the model moves through set_config.
 			_ = s.conn.ReplyErr(msg.ID, acp.MethodNotFound(msg.Method))
+			return
+		}
+		// grok-modellate answers as below.
+		if s.grokUnified && s.behaviour != "modellate" {
+			s.grokSetModel(msg)
 			return
 		}
 		s.reply(msg.ID, map[string]any{})
@@ -644,10 +529,14 @@ func (s *server) onRequest(msg *acp.Message) {
 	}
 }
 
-// setConfig is session/set_config_option for every script but the permodel
-// family: the option takes the value, the whole list is pushed, and the
-// answer is {}.
+// setConfig is session/set_config_option: a unified grok script's is
+// grokSetConfig's; on a grok-legacy script the option takes the value, the
+// whole list is pushed, and the answer is {}.
 func (s *server) setConfig(msg *acp.Message) {
+	if s.grokUnified {
+		s.grokSetConfig(msg)
+		return
+	}
 	var p struct {
 		ConfigID string `json:"configId"`
 		Value    string `json:"value"`
@@ -704,7 +593,7 @@ func (s *server) handlePrompt(msg *acp.Message) {
 	n := s.promptN
 	s.mu.Unlock()
 
-	switch s.script {
+	switch s.behaviour {
 	case "review-complete-on-cancel":
 		if s.waitCancelled(msg.ID) {
 			s.echo(msg.ID, "review finished during cancellation")
@@ -740,34 +629,22 @@ func (s *server) handlePrompt(msg *acp.Message) {
 		s.tasks(msg.ID)
 	case "permission":
 		s.permission(msg.ID)
-	case "ask":
-		s.ask(msg.ID)
-	case "plan":
-		s.plan(msg.ID)
 	case "grok-ask":
 		s.grokAsk(msg.ID, false)
 	case "grok-ask-wrapped":
 		s.grokAsk(msg.ID, true)
 	case "grok-plan":
 		s.grokPlan(msg.ID)
-	case "edits":
-		s.edits(msg.ID)
 	case "grok-edits":
 		s.grokEdits(msg.ID)
-	case "todos":
-		s.todos(msg.ID, true)
-	case "todos-notify":
-		s.todos(msg.ID, false)
+	case "edit-paths":
+		s.editPaths(msg.ID)
 	case "diff":
 		s.diff(msg.ID)
 	case "bigdiff":
 		s.bigdiff(msg.ID)
 	case "bash":
 		s.bash(msg.ID)
-	case "task":
-		s.task(msg.ID, false)
-	case "task-late":
-		s.task(msg.ID, true)
 	case "grok-subagent":
 		s.grokSubagent(msg.ID, grokSubagentSingle)
 	case "grok-subagent-fail":
@@ -794,8 +671,6 @@ func (s *server) handlePrompt(msg *acp.Message) {
 		s.title(msg.ID, text)
 	case "planmode":
 		s.planmode(msg.ID, text, n)
-	case "planmode-card":
-		s.planmodeCard(msg.ID, text, n)
 	case "callorder":
 		s.callOrder(msg.ID, text)
 	case "env":
@@ -806,10 +681,8 @@ func (s *server) handlePrompt(msg *acp.Message) {
 		// The session is up, so this is an error mid-session: the turn's
 		// ending is the error, with no stop reason at all.
 		_ = s.conn.ReplyErr(msg.ID, &acp.RPCError{Code: -32000, Message: "the turn failed"})
-	case "prompt-dump", "grok-prompt-dump":
+	case "grok-prompt-dump":
 		s.promptDump(msg.ID, msg.Params, n)
-	case "reject-image":
-		s.rejectImage(msg.ID, msg.Params, n)
 	case "grok-reject-image":
 		s.grokRejectImage(msg.ID, msg.Params, n)
 	case "grok-btw", "grok-btw-missing", "grok-btw-escape":
@@ -1264,92 +1137,6 @@ func (s *server) permission(id json.RawMessage) {
 		Content:       &acp.ContentBlock{Type: "text", Text: "decision:" + result.Outcome.OptionID},
 	})
 	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-func (s *server) ask(id json.RawMessage) {
-	params := acp.AskQuestionRequest{
-		ToolCallID: askToolCallID,
-		Title:      "Question",
-		Questions: []acp.AskQuestion{
-			{
-				ID:     "q1",
-				Prompt: "Pick one",
-				Options: []acp.AskOption{
-					{ID: "opt-a", Label: "A"},
-					{ID: "opt-b", Label: "B"},
-				},
-			},
-			{
-				ID:            "q2",
-				Prompt:        "Pick any",
-				AllowMultiple: true,
-				Options: []acp.AskOption{
-					{ID: "opt-x", Label: "X"},
-					{ID: "opt-y", Label: "Y"},
-					{ID: "opt-z", Label: "Z"},
-				},
-			},
-		},
-	}
-	var result struct {
-		Outcome struct {
-			Outcome string `json:"outcome"`
-			Answers []struct {
-				QuestionID        string   `json:"questionId"`
-				SelectedOptionIDs []string `json:"selectedOptionIds"`
-			} `json:"answers"`
-		} `json:"outcome"`
-	}
-	err := s.conn.Call(context.Background(), acp.MethodCursorAskQuestion, params, &result)
-	if err != nil || result.Outcome.Outcome == "cancelled" {
-		s.reply(id, map[string]any{"stopReason": acp.StopCancelled})
-		return
-	}
-	picks := make([]string, 0, len(result.Outcome.Answers))
-	for _, a := range result.Outcome.Answers {
-		picks = append(picks, a.QuestionID+"="+strings.Join(a.SelectedOptionIDs, ","))
-	}
-	s.update(fakeSessionID, acp.SessionUpdate{
-		SessionUpdate: acp.UpdateAgentMessage,
-		Content: &acp.ContentBlock{
-			Type: "text",
-			Text: "asked:" + result.Outcome.Outcome + ":" + strings.Join(picks, ";"),
-		},
-	})
-	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-func (s *server) plan(id json.RawMessage) {
-	outcome, err := s.createPlan(map[string]any{
-		"name":     "Fake Plan",
-		"overview": "Two steps, then stop.",
-		"plan":     "## Steps\n\n- read main.go\n- edit main.go\n",
-		"todos": []map[string]string{
-			{"id": "1", "content": "Read main.go", "status": "pending"},
-			{"id": "2", "content": "Edit main.go", "status": "pending"},
-		},
-	})
-	if err != nil || outcome == "cancelled" {
-		s.reply(id, map[string]any{"stopReason": acp.StopCancelled})
-		return
-	}
-	s.say("planned:" + outcome)
-	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-// createPlan raises a cursor/create_plan card and returns the outcome the
-// client answered with. Conn.Call blocks until that answer arrives, which is
-// what makes a card a card.
-func (s *server) createPlan(params map[string]any) (string, error) {
-	var result struct {
-		Outcome struct {
-			Outcome string `json:"outcome"`
-		} `json:"outcome"`
-	}
-	if err := s.conn.Call(context.Background(), acp.MethodCursorCreatePlan, params, &result); err != nil {
-		return "", err
-	}
-	return result.Outcome.Outcome, nil
 }
 
 // say is one agent_message_chunk, the smallest thing a turn can put in the
@@ -1984,69 +1771,20 @@ func promptText(params json.RawMessage) string {
 			parts = append(parts, b.Text)
 		}
 	}
-	// A newline between blocks, not nothing: craze sends the draft and then one
-	// block per plugin expansion, and an echo that ran them together would hide
-	// exactly the boundary a golden is there to show.
+	// A newline between blocks, not nothing: a prompt of several text blocks
+	// echoed run together would hide exactly the boundary a golden is there
+	// to show.
 	return strings.Join(parts, "\n")
 }
 
-// Real cursor toolCallIds carry a literal newline; the new scripts keep that
-// shape so craze is exercised against it.
+// A toolCallId may carry a literal newline; the scripts keep that shape so
+// craze is exercised against it.
 const (
 	askToolCallID  = "call-ask-0\nfc_ask"
-	todoToolCallID = "call-todo-0\nfc_todo"
 	readToolCallID = "call-read-1\nfc_read"
 	editToolCallID = "call-edit-2\nfc_edit"
 	bashToolCallID = "call-bash-3\nfc_bash"
-	taskToolCallID = "call-task-4\nfc_task"
 )
-
-// todos drives the cursor/update_todos stream: a full list, then a merge that
-// closes #1 and starts #2. asRequest picks the envelope.
-func (s *server) todos(id json.RawMessage, asRequest bool) {
-	s.sendTodos(asRequest, false, []map[string]string{
-		{"id": "1", "content": "Read main.go", "status": "in_progress"},
-		{"id": "2", "content": "Edit main.go", "status": "pending"},
-		{"id": "3", "content": "Run go vet", "status": "pending"},
-	})
-	s.update(fakeSessionID, acp.SessionUpdate{
-		SessionUpdate: acp.UpdateAgentMessage,
-		Content:       &acp.ContentBlock{Type: "text", Text: "planning"},
-	})
-	s.sendTodos(asRequest, true, []map[string]string{
-		{"id": "1", "content": "Read main.go", "status": "completed"},
-		{"id": "2", "content": "Edit main.go", "status": "in_progress"},
-	})
-	s.update(fakeSessionID, acp.SessionUpdate{
-		SessionUpdate: acp.UpdateAgentMessage,
-		Content:       &acp.ContentBlock{Type: "text", Text: "done todos"},
-	})
-	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-func (s *server) sendTodos(asRequest, merge bool, todos []map[string]string) {
-	params := map[string]any{
-		"toolCallId": todoToolCallID,
-		"todos":      todos,
-		"merge":      merge,
-	}
-	if !asRequest {
-		_ = s.conn.Notify(context.Background(), acp.MethodCursorUpdateTodos, params)
-		return
-	}
-	var result struct {
-		Outcome struct {
-			Outcome string `json:"outcome"`
-		} `json:"outcome"`
-	}
-	if err := s.conn.Call(context.Background(), acp.MethodCursorUpdateTodos, params, &result); err != nil {
-		fmt.Fprintf(os.Stderr, "craze-fake-agent: update_todos failed: %v\n", err)
-		return
-	}
-	if result.Outcome.Outcome != "accepted" {
-		fmt.Fprintf(os.Stderr, "craze-fake-agent: update_todos outcome %q\n", result.Outcome.Outcome)
-	}
-}
 
 const (
 	diffOldText = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n"
@@ -2149,7 +1887,7 @@ func bigFile(prefix string) string {
 	return b.String()
 }
 
-// bash completes an execute tool the way cursor does: output only at the end.
+// bash completes an execute tool with its output only at the end.
 func (s *server) bash(id json.RawMessage) {
 	s.update(fakeSessionID, map[string]any{
 		"sessionUpdate": acp.UpdateToolCall,
@@ -2179,71 +1917,6 @@ func (s *server) bash(id json.RawMessage) {
 		Content:       &acp.ContentBlock{Type: "text", Text: "done bash"},
 	})
 	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-// task runs a sub-agent tool with its cursor/task receipt. late sends the
-// receipt before the tool_call, the order craze must also survive.
-func (s *server) task(id json.RawMessage, late bool) {
-	if late {
-		s.taskReceipt()
-	}
-	s.update(fakeSessionID, map[string]any{
-		"sessionUpdate": acp.UpdateToolCall,
-		"toolCallId":    taskToolCallID,
-		"title":         "Task: Count main.go lines",
-		"kind":          "other",
-		"status":        "pending",
-		"rawInput": map[string]any{
-			"_toolName":    "task",
-			"prompt":       "Count the number of lines in main.go and report only the number.",
-			"description":  "Count main.go lines",
-			"subagentType": map[string]any{"unspecified": map[string]any{}},
-		},
-	})
-	s.update(fakeSessionID, map[string]any{
-		"sessionUpdate": acp.UpdateToolCallUpd,
-		"toolCallId":    taskToolCallID,
-		"status":        "in_progress",
-	})
-	time.Sleep(taskRunFor)
-	if !late {
-		s.taskReceipt()
-	}
-	s.update(fakeSessionID, map[string]any{
-		"sessionUpdate": acp.UpdateToolCallUpd,
-		"toolCallId":    taskToolCallID,
-		"status":        "completed",
-		"rawOutput":     map[string]any{"durationMs": 8010, "isBackground": false},
-	})
-	s.update(fakeSessionID, acp.SessionUpdate{
-		SessionUpdate: acp.UpdateAgentMessage,
-		Content:       &acp.ContentBlock{Type: "text", Text: "done task"},
-	})
-	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-}
-
-func (s *server) taskReceipt() {
-	params := map[string]any{
-		"toolCallId":   taskToolCallID,
-		"description":  "Count main.go lines",
-		"prompt":       "Count the number of lines in main.go and report only the number.",
-		"subagentType": map[string]any{"custom": map[string]any{"unspecified": map[string]any{}}},
-		"model":        "cursor-grok-4.6-high-fast",
-		"agentId":      "agent-1234",
-		"durationMs":   8010,
-	}
-	var result struct {
-		Outcome struct {
-			Outcome string `json:"outcome"`
-		} `json:"outcome"`
-	}
-	if err := s.conn.Call(context.Background(), acp.MethodCursorTask, params, &result); err != nil {
-		fmt.Fprintf(os.Stderr, "craze-fake-agent: cursor/task failed: %v\n", err)
-		return
-	}
-	if result.Outcome.Outcome != "completed" {
-		fmt.Fprintf(os.Stderr, "craze-fake-agent: cursor/task outcome %q\n", result.Outcome.Outcome)
-	}
 }
 
 const markdownReply = "## Heading\n\n" +
@@ -2302,7 +1975,7 @@ func (s *server) promptMode(n int) (mode string, overtaken bool) {
 		}
 		if e.method == orderSetMode {
 			if prompts == n {
-				overtaken = overtaken || (mode == "" && e.mode == implementModeID)
+				overtaken = overtaken || (mode == "" && e.mode == s.implementMode())
 				continue
 			}
 			last = e.mode
@@ -2343,7 +2016,7 @@ const (
 func (s *server) planTurnFor(n int) planTurn {
 	mode, overtaken := s.promptMode(n)
 	switch {
-	case mode == implementModeID:
+	case mode == s.implementMode():
 		return planTurnImplement
 	case overtaken:
 		return planTurnRaced
@@ -2369,60 +2042,20 @@ func (s *server) planmode(id json.RawMessage, text string, n int) {
 	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
 }
 
+// implementMode is the mode craze leaves plan mode for: grok's default
+// (grok-planmode), or implementModeID for the unit test's bare server
+// (server_test.go).
+func (s *server) implementMode() string {
+	if s.grokUnified {
+		return grokImplementModeID
+	}
+	return implementModeID
+}
+
 // planExitScript reports whether a script's session starts in plan mode, which
 // is where the plan-exit offer can be reached at all.
 func planExitScript(script string) bool {
-	switch script {
-	case "planmode", "planmode-card":
-		return true
-	}
-	return false
-}
-
-// planmodeCard is the plan-mode turn cursor actually sends, which `planmode`
-// alone does not model. Driving a real cursor-agent (005's
-// live/{acp.out,step2-plan-offer.txt}) showed a plan turn answering with
-// assistant text, then a cursor/create_plan card, then more assistant text, and
-// only then the turn's ending — so the card always lands *before* the events
-// that arm the plan offer. That order is what made craze retire the offer
-// before it could ever be made, and this script is the wire-level guard on the
-// fix: the offer survives the card and stands once the card has been answered.
-//
-// One honest difference from the live turn: Conn.Call blocks until the card is
-// answered, so the chunk after the card follows it on the wire (as live) but
-// reaches craze once the card is gone rather than while it is still up. The
-// ordering the offer depends on — card before the ending — is the same either
-// way.
-//
-// The implement turn gets no card, because cursor sent create_plan for the plan
-// turn only; the ordering rules are `planmode`'s, so WRONG ORDER still catches a
-// prompt that overtook its own set_mode.
-func (s *server) planmodeCard(id json.RawMessage, text string, n int) {
-	switch s.planTurnFor(n) {
-	case planTurnImplement:
-		s.say("implementing: " + text)
-		s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-		return
-	case planTurnRaced:
-		s.say("WRONG ORDER")
-		s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
-		return
-	}
-	s.say("drafting: " + text)
-	// Name, overview and body, the three fields the live card carried; todos is
-	// empty there too, so the plan turn draws a card and not a task panel.
-	outcome, err := s.createPlan(map[string]any{
-		"name":     "Print current time",
-		"overview": "Change main.go so it prints the current time instead of hi.",
-		"plan":     "# Print current time\n\nReplace the `hi` print with the current time. No other files.\n",
-		"todos":    []map[string]string{},
-	})
-	if err != nil || outcome == "cancelled" {
-		s.reply(id, map[string]any{"stopReason": acp.StopCancelled})
-		return
-	}
-	s.say("planned: " + text)
-	s.reply(id, map[string]any{"stopReason": acp.StopEndTurn})
+	return script == "planmode"
 }
 
 func (s *server) title(id json.RawMessage, text string) {

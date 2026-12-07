@@ -12,8 +12,8 @@ import (
 )
 
 // Fixed identity and wording of craze's roost reports (plan 015 §3.4). source
-// is roost's open string, rendered verbatim; craze never borrows "cursor" or
-// "grok", which would collide with roost's own adapters for those agents.
+// is roost's open string, rendered verbatim; craze never borrows
+// "grok", which would collide with roost's own adapter for that agent.
 const (
 	roostSource       = "craze"
 	roostOp           = "tab.agent_report"

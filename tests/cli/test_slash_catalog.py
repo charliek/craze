@@ -48,7 +48,7 @@ from test_client_recipe import (  # noqa: F401 -- recipe_procs is a fixture, use
     recipe_procs,
 )
 
-# The builtin rows of a session whose provider is grok (or cursor) with modes
+# The builtin rows of a session whose provider is grok with modes
 # and an aside: a fake grok advertises modes default/plan/ask, so the agent row
 # runs mode "default". Descriptions are the TUI's own words.
 _HELP = {"name": "help", "description": "Keybindings and commands", "source": "builtin", "whileWorking": True,

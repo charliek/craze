@@ -56,7 +56,7 @@ func spawnShell(t *testing.T, script string, stderr io.Writer) *Client {
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	c, err := Spawn(SpawnOptions{Binary: "/bin/sh", Args: []string{"-c", script}, Stderr: stderr})
+	c, err := Spawn(SpawnOptions{Binary: "/bin/sh", Args: []string{"-c", script}, Stderr: stderr, Dialect: DialectGrok})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestAWriteBlockedOnTheAgentsStdinFailsAtItsExit(t *testing.T) {
 	exe, args := helperArgs(t)
 	stderr := &syncBuffer{}
 	c, err := Spawn(SpawnOptions{
-		Binary: exe, Args: args, Stderr: stderr,
+		Binary: exe, Args: args, Stderr: stderr, Dialect: DialectGrok,
 		Env: append(os.Environ(), helperEnv+"=hold-stdin-exit-7"),
 	})
 	if err != nil {

@@ -18,10 +18,10 @@ def configure(work: Path, fake: Path, codex_script: str) -> None:
     wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(str(fake))} -script {codex_script} \"$@\"\n")
     wrapper.chmod(0o700)
     (home / "config.toml").write_text(
-        f'[agents]\ncodex = "{wrapper}"\ncursor = "{fake}"\n'
+        f'[agents]\ncodex = "{wrapper}"\ngrok = "{fake}"\n'
         '[targets.test]\nmaker = "test"\neffort = "low"\n'
         '[[targets.test.routes]]\nprovider = "codex"\nmodel = "gpt-6.2-sol"\nbilling = "subscription"\n'
-        '[[targets.test.routes]]\nprovider = "cursor"\nmodel = "m-1"\nbilling = "subscription"\n'
+        '[[targets.test.routes]]\nprovider = "grok"\nmodel = "kimi-k3"\nbilling = "subscription"\n'
     )
 
 
@@ -49,7 +49,7 @@ def test_real_host_fallback(craze_bin, fake_agent_bin, tmp_path, script, code, k
     if kind:
         assert doc["attempts"][0]["kind"] == kind, doc
     if code == 0:
-        assert doc["route"]["provider"] == "cursor" and doc["message"], doc
+        assert doc["route"]["provider"] == "grok" and doc["message"], doc
     if script == "codex-dirty-quota":
         assert doc["error"]["kind"] == "dirty_tree" and doc["dirtyFiles"], doc
 
@@ -102,13 +102,13 @@ def test_signal_during_second_host_start(craze_bin, fake_agent_bin, tmp_path):
     configure(work, fake_agent_bin, "codex-quota")
     home = Path(os.environ["CRAZE_HOME"])
     marker = tmp_path / "second-started"
-    delayed = tmp_path / "slow-cursor"
+    delayed = tmp_path / "slow-grok"
     # The marker proves the first attempt was already cleaned up and the
     # second provider is in its startup handshake when the signal arrives.
     delayed.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$$\" > {shlex.quote(str(marker))}\nexec sleep 90\n")
     delayed.chmod(0o700)
     cfg = home / "config.toml"
-    cfg.write_text(cfg.read_text().replace(f'cursor = "{fake_agent_bin}"', f'cursor = "{delayed}"'))
+    cfg.write_text(cfg.read_text().replace(f'grok = "{fake_agent_bin}"', f'grok = "{delayed}"'))
     proc = subprocess.Popen(
         [str(craze_bin), "review", "-C", str(work), "--target", "test", "--allow-same-provider",
          "--timeout", "2m", "--json", "check"],
@@ -124,7 +124,7 @@ def test_signal_during_second_host_start(craze_bin, fake_agent_bin, tmp_path):
         out, err = proc.communicate(timeout=30)
         doc = json.loads(out)
         assert proc.returncode == 3 and doc["status"] == "cancelled", (doc, err)
-        assert [a["provider"] for a in doc["attempts"]] == ["codex", "cursor"], doc
+        assert [a["provider"] for a in doc["attempts"]] == ["codex", "grok"], doc
         with pytest.raises(ProcessLookupError):
             os.kill(int(marker.read_text()), 0)
     finally:
@@ -147,7 +147,7 @@ def test_codex_subscription_refusal_falls_back_to_native_plan(
     cfg = home / "config.toml"
     cfg.write_text(
         cfg.read_text().replace(
-            'provider = "cursor"\nmodel = "m-1"',
+            'provider = "grok"\nmodel = "kimi-k3"',
             'provider = "native"\nmodel = "chatgpt/gpt-6.2-sol"',
         )
     )
@@ -287,7 +287,9 @@ def test_paid_second_candidate_requires_opt_in(craze_bin, fake_agent_bin, tmp_pa
     work = tmp_path / "work"
     configure(work, fake_agent_bin, "codex-quota")
     args = ("--target", "test", "--allow-same-provider", "inspect")
-    env = {"CURSOR_API_KEY": "fixture-paid-credential"}
+    # grok bills the API when an xAI key is set and no grok sign-in is stored
+    # (resolve_cmd.go's billing facts): the isolated HOME has none.
+    env = {"XAI_API_KEY": "fixture-paid-credential"}
     proc, doc = review(craze_bin, work, *args, env=env)
     assert proc.returncode == 3 and [a["provider"] for a in doc["attempts"]] == [
         "codex"
@@ -310,7 +312,7 @@ def test_closed_stdout_preserves_full_file(craze_bin, fake_agent_bin, tmp_path):
                 "-C",
                 str(work),
                 "--provider",
-                "cursor",
+                "grok",
                 "--allow-same-provider",
                 "--out",
                 str(out),
@@ -335,7 +337,7 @@ def test_index_damage_preserves_review(craze_bin, fake_agent_bin, tmp_path):
         craze_bin,
         work,
         "--provider",
-        "cursor",
+        "grok",
         "--allow-same-provider",
         "--out",
         str(out),
@@ -444,7 +446,7 @@ def test_settled_text_survives_command_end_during_integrity_check(
     )
     git_wrapper.chmod(0o700)
     path = tmp_path / "report.md"
-    args = [str(craze_bin), "review", "--json", "-C", str(work), "--provider", "cursor",
+    args = [str(craze_bin), "review", "--json", "-C", str(work), "--provider", "grok",
             "--allow-same-provider", "--out", str(path), "--dirty-check", "fail" if check == "unverified" else "warn",
             "--timeout", "20s" if interrupt else "4s", "inspect"]
     started = time.monotonic()
@@ -542,7 +544,7 @@ def test_blocked_stdout_keeps_file_and_observes_command_end(
     path = tmp_path / "review.md"
     brief = tmp_path / "brief"
     brief.write_text("r" * (180 * 1024) + " end of report")
-    args = [str(craze_bin), "review", "-C", str(work), "--provider", "cursor",
+    args = [str(craze_bin), "review", "-C", str(work), "--provider", "grok",
             "--allow-same-provider", "--out", str(path), "--prompt-file", str(brief),
             "--timeout", "25s" if interrupt else "5s"]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -571,7 +573,7 @@ def test_review_finishing_during_signal_preserves_completed_attempt(craze_bin, f
     configure(work, fake_agent_bin, "codex-basic")
     received, report = tmp_path / "submitted", tmp_path / "review.md"
     proc = subprocess.Popen(
-        [str(craze_bin), "review", "--json", "-C", str(work), "--provider", "cursor",
+        [str(craze_bin), "review", "--json", "-C", str(work), "--provider", "grok",
          "--allow-same-provider", "--out", str(report), "inspect"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env={**os.environ, "CRAZE_FAKE_SCRIPT": "review-complete-on-cancel",
@@ -599,7 +601,7 @@ def test_unfinished_review_preserves_prior_file(craze_bin, fake_agent_bin, tmp_p
     configure(work, fake_agent_bin, "codex-basic")
     report = tmp_path / "review.md"
     report.write_text("earlier complete review")
-    args = ["--provider", "cursor", "--allow-same-provider", "--out", str(report), "inspect"]
+    args = ["--provider", "grok", "--allow-same-provider", "--out", str(report), "inspect"]
     env = {"CRAZE_FAKE_SCRIPT": "review-short"}
     proc, doc = review(craze_bin, work, *args, env=env)
     assert proc.returncode == 3 and doc["message"] == "unfinished review" and "outPath" not in doc
@@ -614,7 +616,7 @@ def test_infrastructure_json_waits_for_slow_reader(craze_bin, fake_agent_bin, tm
     work = tmp_path / "repo"
     configure(work, fake_agent_bin, "codex-basic")
     config = Path(os.environ["CRAZE_HOME"]) / "config.toml"
-    config.write_text('[agents]\ncursor="/no/such/craze-test-adapter"\n')
+    config.write_text('[agents]\ngrok="/no/such/craze-test-adapter"\n')
     rd, wr = os.pipe()
     with os.fdopen(rd, "rb", buffering=0) as reader, os.fdopen(wr, "wb", buffering=0) as writer:
         os.set_blocking(wr, False)
@@ -625,7 +627,7 @@ def test_infrastructure_json_waits_for_slow_reader(craze_bin, fake_agent_bin, tm
         except BlockingIOError:
             pass
         os.set_blocking(wr, True)
-        args = [str(craze_bin), "review", "--json", "--provider", "cursor", "--allow-same-provider",
+        args = [str(craze_bin), "review", "--json", "--provider", "grok", "--allow-same-provider",
                 "--timeout", "10s", "-C", str(work), "inspect"]
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE)
         try:

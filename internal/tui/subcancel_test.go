@@ -274,8 +274,8 @@ func TestStopHintAndHelpNeedTheCapability(t *testing.T) {
 		m, _ := stopModel(t, p)
 		return slices.Contains(m.helpKeyLines(), helpLine{key: "del, backspace", desc: "stop the selected running sub-agent, or the one in view"})
 	}
-	if !helpHas(agent.NativeProvider()) || helpHas(agent.GrokProvider()) || helpHas(agent.CursorProvider()) {
-		t.Fatalf("the help line: native %v, grok %v, cursor %v; want native alone",
-			helpHas(agent.NativeProvider()), helpHas(agent.GrokProvider()), helpHas(agent.CursorProvider()))
+	if !helpHas(agent.NativeProvider()) || helpHas(agent.GrokProvider()) || helpHas(agent.AntigravityProvider()) {
+		t.Fatalf("the help line: native %v, grok %v, antigravity %v; want native alone",
+			helpHas(agent.NativeProvider()), helpHas(agent.GrokProvider()), helpHas(agent.AntigravityProvider()))
 	}
 }

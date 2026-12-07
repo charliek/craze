@@ -57,7 +57,7 @@ var vendorDefaultSkills = map[string]bool{
 // already applies inside one plugin, for the same reason: somebody who wrote
 // both under one name meant the command.
 //
-// Like DiscoverPlugins it never fails. A half-written directory, a file that
+// It never fails. A half-written directory, a file that
 // cannot be read, a settings file that is not JSON: each contributes nothing
 // and, where craze can say something useful about it, one line through warn. A
 // session is better off without a skill than refusing to start over one.
@@ -102,9 +102,8 @@ func discoverNativeContent(src contentSources, warn func(string)) ([]PluginEntry
 // at expansion time, after substitution, which is the first point at which
 // what goes out is known.
 //
-// It is native's alone, and it runs at Start rather than inside discovery:
-// cursor's rows are what cursor's own loader would offer, byte for byte, and
-// cursor has no harness redactor to run anything through.
+// It runs at Start rather than inside discovery, over what discovery found,
+// with the redactor the opened harness hands back (hs.Redact).
 func redactNativeEntries(entries []PluginEntry, redact func(string) string) []PluginEntry {
 	if redact == nil {
 		return entries
@@ -153,7 +152,7 @@ func newNativeScan(src contentSources, warn func(string)) *nativeScan {
 func (n *nativeScan) run() []PluginEntry {
 	n.scanChain()
 	n.scanUserRoot()
-	n.d.scanSources(n.src.Plugins, nil)
+	n.d.scanSources(n.src.Plugins)
 	return n.d.out
 }
 
@@ -222,9 +221,9 @@ func (n *nativeScan) scanChain() {
 // What is refused is a symlink *inside* a root, never a root itself. A chain
 // directory and the user root are where the owner said their content is —
 // UserRoot is configuration, and a ~/.claude that is a link into a dotfiles
-// checkout is the ordinary arrangement — so those are followed, exactly as
-// cursor follows a --plugin-dir the user pointed at a link while refusing a
-// link within the plugin (scanDirs, pluginSubdir).
+// checkout is the ordinary arrangement — so those are followed, exactly as a
+// plugin root that is a link is followed (installDir) while a link within the
+// plugin is refused (pluginSubdir).
 //
 // An empty name is refused here rather than left to resolve to the directory
 // itself, so a contentSources assembled without a layout finds nothing instead

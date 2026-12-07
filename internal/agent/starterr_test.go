@@ -134,7 +134,7 @@ func TestAFailedStartSaysTheAgentsLastLines(t *testing.T) {
 		exited = "acp: agent exited: exit status 1"
 		said   = exited + ": Error: KEYCHAIN LOCKED / Run unlock and retry."
 		hint   = "; a hint the host built"
-		alive  = "json-rpc error -32000: authentication failed (run `agent login`)"
+		alive  = "json-rpc error -32000: authentication failed (run `grok login`)"
 	)
 	for _, tc := range []struct {
 		name, script, stderr string

@@ -23,11 +23,9 @@ func nativeRefNames(refs []pluginRef) []string {
 	return out
 }
 
-// TestNativeRefsStartOfLineOnly is §3.3's one deliberate departure from
-// cursor's scan. Native's content is full of shell, and a command called
-// "build" would otherwise turn every `cd /build` in a draft into an expansion
-// of somebody's build runbook. Cursor's whitespace rule is unchanged and its
-// own tests pin it; this is the other rule, beside it.
+// TestNativeRefsStartOfLineOnly is §3.3's start-of-line rule. Native's content
+// is full of shell, and a command called "build" would otherwise turn every
+// `cd /build` in a draft into an expansion of somebody's build runbook.
 func TestNativeRefsStartOfLineOnly(t *testing.T) {
 	entries := []PluginEntry{
 		entryOf("project", "build", PluginKindCommand, "build body"),
@@ -110,8 +108,8 @@ func TestNativeHiddenEntryIsUnreachable(t *testing.T) {
 }
 
 // TestExpandNativeBody is every substitution of §3.3, for a command and for a
-// skill alike — native substitutes into both, where cursor substitutes into
-// neither's skill — and the one-based rule craze keeps against grok's.
+// skill alike — native substitutes into both — and the one-based rule craze
+// keeps against grok's.
 func TestExpandNativeBody(t *testing.T) {
 	vars := pluginVars{Root: "/root", Skill: "/root/skills/s", Session: "sess-1", Extras: true}
 	for _, tc := range []struct {
@@ -142,43 +140,24 @@ func TestExpandNativeBody(t *testing.T) {
 }
 
 // TestNativeDollarZeroStaysLiteral (round-2 review): the positional arguments
-// are one-based, so $0 names none of them. Cursor's regex matches it anyway
-// and consumes it — which deletes the two characters the author wrote and
-// counts as a placeholder the body spent, suppressing the fallback that would
-// have carried the arguments instead — and cursor's bytes are frozen, so the
-// literal reading is native's alone. $01 is a leading zero on a real index and
-// keeps meaning $1 for both.
+// are one-based, so $0 names none of them: it stays as the author wrote it and
+// spends no placeholder, so the fallback still carries the arguments. $01 is
+// a leading zero on a real index and keeps meaning $1.
 func TestNativeDollarZeroStaysLiteral(t *testing.T) {
 	vars := pluginVars{Root: "/root", Extras: true}
 	for _, tc := range []struct {
-		name, body, args, native, cursor string
+		name, body, args, want string
 	}{
-		{"$0", "run $0", "alpha", "run $0\n\n**ARGUMENTS:** alpha", "run "},
-		{"$00", "run $00", "alpha", "run $00\n\n**ARGUMENTS:** alpha", "run "},
-		{"$0 with no arguments at all", "run $0", "", "run $0", "run "},
-		{"$01 is $1 for both", "run $01", "alpha", "run alpha", "run alpha"},
+		{"$0", "run $0", "alpha", "run $0\n\n**ARGUMENTS:** alpha"},
+		{"$00", "run $00", "alpha", "run $00\n\n**ARGUMENTS:** alpha"},
+		{"$0 with no arguments at all", "run $0", "", "run $0"},
+		{"$01 is $1", "run $01", "alpha", "run alpha"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := expandNativeBody(tc.body, vars, tc.args); got != tc.native {
-				t.Fatalf("native\n got %q\nwant %q", got, tc.native)
-			}
-			if got := expandCommandBody(tc.body, "/root", tc.args); got != tc.cursor {
-				t.Fatalf("cursor\n got %q\nwant %q", got, tc.cursor)
+			if got := expandNativeBody(tc.body, vars, tc.args); got != tc.want {
+				t.Fatalf("native\n got %q\nwant %q", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestCursorBodyIgnoresNativesVariables is the other side of that seam: a
-// plugin body craze expands for cursor reaches cursor's agent as its author
-// wrote it, so the two variables only native fills stay literal there.
-func TestCursorBodyIgnoresNativesVariables(t *testing.T) {
-	body := "in ${CLAUDE_SKILL_DIR} as ${CLAUDE_SESSION_ID}"
-	if got := expandCommandBody(body, "/root", ""); got != body {
-		t.Fatalf("cursor's command body %q, want it unchanged", got)
-	}
-	if got := expandSkillBody(body, "/root"); got != body {
-		t.Fatalf("cursor's skill body %q, want it unchanged", got)
 	}
 }
 
@@ -202,8 +181,7 @@ func nativeFraming(e PluginEntry, typed, sessionID string, redact func(string) s
 
 // TestNativeBlockNamesItsSource is the new golden of §3.3: the sentence says
 // where the content came from, and native's two pseudo sources are not
-// plugins, so they do not claim to be. A real plugin reads exactly as it does
-// for cursor — those bytes are pinned by expand_test.go and must not move.
+// plugins, so they do not claim to be. A real plugin is named as one.
 func TestNativeBlockNamesItsSource(t *testing.T) {
 	for _, tc := range []struct {
 		id, want string

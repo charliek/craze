@@ -195,7 +195,7 @@ type menuSession struct {
 	prep func(*Stub)
 	list bool
 	// commands and entries decorate the session after it starts; skills are
-	// written under .cursor/skills or .grok/skills as the provider walks.
+	// written under .grok/skills or .agents/skills as the provider walks.
 	commands []string
 	entries  []agent.PluginEntry
 	skills   map[string]string
@@ -249,9 +249,9 @@ func startMenuSession(t *testing.T, c menuSession, publish bool, ws, skillsWS st
 // collide with builtins and with each other, untypable names — the menu the
 // host's slash section projects to and the menu built here without one are
 // row for row the menu this package built before the catalog existed: on
-// cursor, on a session that answers side questions, on native, with no modes,
-// with a session list, and on grok, whose skills keep their frontmatter
-// names. The hosted model's own walk finds no skill at all, so the skill rows
+// the default provider (a Stub naming none), on a session that answers side
+// questions, on native, with no modes, with a session list, and on grok with
+// side questions and skills of its own. The hosted model's own walk finds no skill at all, so the skill rows
 // on its menu came through the section; and each model says which path it
 // drew.
 //
@@ -270,15 +270,15 @@ func TestTheMenuIsTheSameWithTheSectionAndWithout(t *testing.T) {
 		pluginEntry("side", "btw", "a plugin btw"),
 		pluginEntry("ops", "deploy", "shadowed by the advertised Deploy"),
 	}
-	cursorSkills := map[string]string{
-		".cursor/skills/on-disk/SKILL.md":    "---\nname: on-disk\ndescription: found\tby the   walk\n---\n",
-		".cursor/skills/research/SKILL.md":   "---\nname: research\ndescription: shadowed\n---\n",
-		".cursor/skills/probe-echo/SKILL.md": "---\nname: probe-echo\ndescription: shadowed by the plugin\n---\n",
-		".agents/skills/fromdir/SKILL.md":    "---\ndescription: named by its directory\n---\n",
+	defaultSkills := map[string]string{
+		".grok/skills/on-disk/SKILL.md":    "---\nname: on-disk\ndescription: found\tby the   walk\n---\n",
+		".grok/skills/research/SKILL.md":   "---\nname: research\ndescription: shadowed\n---\n",
+		".grok/skills/probe-echo/SKILL.md": "---\nname: probe-echo\ndescription: shadowed by the plugin\n---\n",
+		".agents/skills/fromdir/SKILL.md":  "---\ndescription: named by its directory\n---\n",
 	}
 	native := func(s *Stub) { s.SetProvider(agent.NativeProvider()) }
 	for _, c := range []menuSession{
-		{name: "cursor"},
+		{name: "the default provider"},
 		{name: "side questions", wrap: func(s *Stub) agent.Session { return AsidingStub{Stub: s} }},
 		{name: "native", prep: native},
 		{name: "no modes", prep: func(s *Stub) { s.snap.Modes = nil }},
@@ -294,7 +294,7 @@ func TestTheMenuIsTheSameWithTheSectionAndWithout(t *testing.T) {
 			isolateSkillsHome(t)
 			c.commands, c.entries = commands, entries
 			if c.skills == nil {
-				c.skills = cursorSkills
+				c.skills = defaultSkills
 			}
 			skillsWS := t.TempDir()
 			for rel, body := range c.skills {

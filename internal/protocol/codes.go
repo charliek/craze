@@ -179,8 +179,8 @@ const (
 	// 034 §3.4). A host from before the method answers it unknown_method.
 	ReasonModelsRefreshUnsupported Reason = "models_refresh_unsupported"
 	// ReasonAsideUnsupported is session.aside or session.aside.cancel on a
-	// session whose capability aside is false — cursor's host (plan 040
-	// §3.2) — and session.aside on one whose agent turns out not to serve it
+	// session whose capability aside is false — a claude, antigravity or
+	// codex session's host (plan 040 §3.2) — and session.aside on one whose agent turns out not to serve it
 	// (an older grok). A host from before the methods answers them
 	// unknown_method.
 	ReasonAsideUnsupported Reason = "aside_unsupported"

@@ -17,7 +17,6 @@ import (
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/engine"
 	"github.com/charliek/craze/internal/harness/modeltable"
-	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/tui"
 )
 
@@ -25,9 +24,7 @@ import (
 // availability over injected inputs, one case per rule of §3.1's table; the
 // native cases run the real Load and StartModel on scratch native
 // directories; the builders' cases resolve real files on a scratch PATH and
-// in a scratch CRAZE_HOME. No case reads the owner's ~/.craze, PATH or
-// session: TestMain pins the login session to the GUI's, and a case that
-// needs another sets it.
+// in a scratch CRAZE_HOME. No case reads the owner's ~/.craze or PATH.
 
 // availConfig is the config path the injected cases' fixes name.
 const availConfig = "/cfg/config.toml"
@@ -47,19 +44,13 @@ func availEntries(as []providerAvail) []availEntry {
 
 // The missing-binary texts the cases expect (plan 036 §3.1, X2).
 var (
-	cursorOnPath = availEntry{"cursor", "unavailable", "cursor-agent not found on PATH",
-		"install cursor-agent, or set [agents].cursor in " + availConfig}
 	grokOnPath = availEntry{"grok", "unavailable", "grok not found on PATH",
 		"install grok, or set [agents].grok in " + availConfig}
-	cursorReady  = availEntry{"cursor", "ready", "", ""}
-	grokReady    = availEntry{"grok", "ready", "", ""}
-	nativeReady  = availEntry{"native", "ready", "", ""}
-	claudeReady  = availEntry{"claude", "ready", "", ""}
-	agyReady     = availEntry{"antigravity", "ready", "", ""}
-	codexReady   = availEntry{"codex", "ready", "", ""}
-	cursorNotGUI = availEntry{"cursor", "unavailable",
-		"this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain",
-		"run craze from a terminal on the Mac"}
+	grokReady   = availEntry{"grok", "ready", "", ""}
+	nativeReady = availEntry{"native", "ready", "", ""}
+	claudeReady = availEntry{"claude", "ready", "", ""}
+	agyReady    = availEntry{"antigravity", "ready", "", ""}
+	codexReady  = availEntry{"codex", "ready", "", ""}
 )
 
 // resolvesAs is an injected resolve: each provider's resolution by id, and
@@ -73,26 +64,18 @@ func resolvesAs(m map[string]binResolution) func(agent.Provider) binResolution {
 	}
 }
 
-// session is an injected login session.
-func session(gui, known bool) func() (uint32, bool, bool) {
-	return func() (uint32, bool, bool) { return 0, gui, known }
-}
-
 // nativeAs is an injected native check.
 func nativeAs(state availState, reason, fix string) func() (availState, string, string) {
 	return func() (availState, string, string) { return state, reason, fix }
 }
 
 // TestAvailabilityRules (plan 036 §3.1, A1): every row of §3.1's table, over
-// injected inputs — cursor and grok missing on PATH and through each override,
-// found each way; cursor outside the login session (unavailable, with the
-// TUI's or CLI's fix, and the hub's naming its pid), in a session that is not
-// known (ready), and missing while outside (the missing binary wins); native's
-// state as its check gives it. The rows come back in rows' order.
+// injected inputs — grok missing on PATH and through each override, found
+// each way; native's state as its check gives it. The rows come back in rows'
+// order. No rule reads the macOS login session (plan 060 A8).
 func TestAvailabilityRules(t *testing.T) {
 	miss := func(source, path string) binResolution { return binResolution{Source: source, Path: path} }
 	hit := func(source, path string) binResolution { return binResolution{OK: true, Source: source, Path: path} }
-	gui, notGUI, unknown := session(true, true), session(false, true), session(false, false)
 	native := nativeAs(availReady, "", "")
 	// claude's companion, Claude Code's own claude, is found wherever the
 	// case is run (TestClaudeAvailability has its own rules).
@@ -109,86 +92,57 @@ func TestAvailabilityRules(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		resolve map[string]binResolution
-		gui     func() (uint32, bool, bool)
-		hubPID  int
 		native  func() (availState, string, string)
 		want    []availEntry
 	}{
 		{
 			name: "everything found on PATH",
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, nativeReady},
+			want: []availEntry{grokReady, claudeReady, agyReady, codexReady, nativeReady},
 		},
 		{
-			name:    "cursor and grok missing on PATH",
-			resolve: map[string]binResolution{"cursor": miss(binFromPath, ""), "grok": miss(binFromPath, "")},
-			want:    []availEntry{cursorOnPath, grokOnPath, claudeReady, agyReady, codexReady, nativeReady},
+			name:    "grok missing on PATH",
+			resolve: map[string]binResolution{"grok": miss(binFromPath, "")},
+			want:    []availEntry{grokOnPath, claudeReady, agyReady, codexReady, nativeReady},
 		},
 		{
 			name:    "missing through --agent-bin",
-			resolve: map[string]binResolution{"cursor": miss(binFromFlag, "/opt/x/cursor-agent")},
+			resolve: map[string]binResolution{"grok": miss(binFromFlag, "/opt/x/grok")},
 			want: []availEntry{
-				{"cursor", "unavailable", "--agent-bin /opt/x/cursor-agent not found", "point --agent-bin at an existing binary"},
-				grokReady, claudeReady, agyReady, codexReady, nativeReady,
+				{"grok", "unavailable", "--agent-bin /opt/x/grok not found", "point --agent-bin at an existing binary"},
+				claudeReady, agyReady, codexReady, nativeReady,
 			},
 		},
 		{
 			name:    "missing through CRAZE_AGENT_BIN",
 			resolve: map[string]binResolution{"grok": miss(binFromEnv, "/opt/x/grok")},
 			want: []availEntry{
-				cursorReady,
 				{"grok", "unavailable", "CRAZE_AGENT_BIN /opt/x/grok not found", "point CRAZE_AGENT_BIN at an existing binary, or unset it"},
 				claudeReady, agyReady, codexReady, nativeReady,
 			},
 		},
 		{
 			name:    "missing through [agents]",
-			resolve: map[string]binResolution{"cursor": miss(binFromAgents, "/opt/x/cursor-agent")},
+			resolve: map[string]binResolution{"grok": miss(binFromAgents, "/opt/x/grok")},
 			want: []availEntry{
-				{"cursor", "unavailable", "[agents].cursor /opt/x/cursor-agent not found",
-					"point [agents].cursor at an existing binary in " + availConfig},
-				grokReady, claudeReady, agyReady, codexReady, nativeReady,
+				{"grok", "unavailable", "[agents].grok /opt/x/grok not found",
+					"point [agents].grok at an existing binary in " + availConfig},
+				claudeReady, agyReady, codexReady, nativeReady,
 			},
 		},
 		{
 			name:    "found through each override",
-			resolve: map[string]binResolution{"cursor": hit(binFromFlag, "/a/cursor-agent"), "grok": hit(binFromEnv, "/a/grok")},
-			want:    []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, nativeReady},
-		},
-		{
-			name: "cursor outside the login session, the TUI's or CLI's answer",
-			gui:  notGUI,
-			want: []availEntry{cursorNotGUI, grokReady, claudeReady, agyReady, codexReady, nativeReady},
-		},
-		{
-			name:   "cursor outside the login session, the hub's answer",
-			gui:    notGUI,
-			hubPID: 4242,
-			want: []availEntry{
-				{"cursor", "unavailable", cursorNotGUI.Reason, `kill 4242 (no session ends), then run "craze ps" in a terminal on the Mac`},
-				grokReady, claudeReady, agyReady, codexReady, nativeReady,
-			},
-		},
-		{
-			name: "a login session that is not known marks nothing",
-			gui:  unknown,
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, nativeReady},
-		},
-		{
-			name:    "missing while outside the login session: the missing binary wins",
-			resolve: map[string]binResolution{"cursor": miss(binFromPath, "")},
-			gui:     notGUI,
-			hubPID:  4242,
-			want:    []availEntry{cursorOnPath, grokReady, claudeReady, agyReady, codexReady, nativeReady},
+			resolve: map[string]binResolution{"grok": hit(binFromEnv, "/a/grok"), "codex": hit(binFromFlag, "/a/codex")},
+			want:    []availEntry{grokReady, claudeReady, agyReady, codexReady, nativeReady},
 		},
 		{
 			name:   "native needs setup",
 			native: nativeAs(availNeedsSetup, nativeNoKeyReason, nativeNoKeyFix),
-			want:   []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, {"native", "needs_setup", nativeNoKeyReason, nativeNoKeyFix}},
+			want:   []availEntry{grokReady, claudeReady, agyReady, codexReady, {"native", "needs_setup", nativeNoKeyReason, nativeNoKeyFix}},
 		},
 		{
 			name:   "native unavailable",
 			native: nativeAs(availUnavailable, "models.toml could not be read", nativeUnreadFix),
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady,
+			want: []availEntry{grokReady, claudeReady, agyReady, codexReady,
 				{"native", "unavailable", "models.toml could not be read", nativeUnreadFix}},
 		},
 	} {
@@ -196,13 +150,8 @@ func TestAvailabilityRules(t *testing.T) {
 			in := availInputs{
 				resolve:    resolvesAs(tc.resolve),
 				native:     native,
-				gui:        gui,
-				hubPID:     tc.hubPID,
 				configPath: availConfig,
 				getenv:     getenv,
-			}
-			if tc.gui != nil {
-				in.gui = tc.gui
 			}
 			if tc.native != nil {
 				in.native = tc.native
@@ -221,22 +170,21 @@ func TestAvailabilityRules(t *testing.T) {
 // config path cannot make a row of any length, and a newline in one cannot
 // make two.
 func TestAvailabilityCapsReasonAndFix(t *testing.T) {
-	long := "/" + strings.Repeat("a/", 150) + "cursor-agent"
+	long := "/" + strings.Repeat("a/", 150) + "grok"
 	in := availInputs{
-		resolve:    resolvesAs(map[string]binResolution{"cursor": {Source: binFromAgents, Path: long}}),
+		resolve:    resolvesAs(map[string]binResolution{"grok": {Source: binFromAgents, Path: long}}),
 		native:     nativeAs(availUnavailable, "first line\nsecond line", nativeUnreadFix),
-		gui:        session(true, true),
 		configPath: "/" + strings.Repeat("c/", 150) + "config.toml",
 	}
 	got := availability(in, agent.Providers())
-	cursor, native := got[0], got[len(got)-1]
-	for _, s := range []string{cursor.Reason, cursor.Fix} {
+	grok, native := got[0], got[len(got)-1]
+	for _, s := range []string{grok.Reason, grok.Fix} {
 		if w := uniseg.StringWidth(s); w > engine.RowTextCells || !strings.HasSuffix(s, "…") {
 			t.Fatalf("%q: %d cells, want at most %d and cut", s, w, engine.RowTextCells)
 		}
 	}
-	if !strings.HasPrefix(cursor.Reason, "[agents].cursor /a/a/") {
-		t.Fatalf("the cut reason %q does not start with the knob and the path", cursor.Reason)
+	if !strings.HasPrefix(grok.Reason, "[agents].grok /a/a/") {
+		t.Fatalf("the cut reason %q does not start with the knob and the path", grok.Reason)
 	}
 	if native.Reason != "first line" {
 		t.Fatalf("native's reason %q, want its first line alone", native.Reason)
@@ -541,12 +489,12 @@ func availPath(t *testing.T, names ...string) string {
 // launch's own provider only (env when the agent's own lookup is left to read
 // the variable), then [agents], then PATH — with the override it tried.
 func TestProcessResolution(t *testing.T) {
-	cursor, grok := agent.CursorProvider(), agent.GrokProvider()
+	agy, grok := agent.AntigravityProvider(), agent.GrokProvider()
 	for _, tc := range []struct {
 		name     string
 		p        agent.Provider
 		launch   agent.Provider
-		onPath   bool   // cursor-agent / grok on PATH
+		onPath   bool   // agy / grok on PATH
 		flag     string // "ok", "missing" or ""
 		env      string
 		agents   string
@@ -554,17 +502,17 @@ func TestProcessResolution(t *testing.T) {
 		wantFrom string
 		wantPath string // "flag", "env", "agents" for that override's path
 	}{
-		{name: "on PATH", p: cursor, launch: cursor, onPath: true, wantOK: true, wantFrom: binFromPath},
-		{name: "missing on PATH", p: cursor, launch: cursor, wantFrom: binFromPath},
-		{name: "--agent-bin found", p: cursor, launch: cursor, flag: "ok", wantOK: true, wantFrom: binFromFlag, wantPath: "flag"},
-		{name: "--agent-bin missing, PATH not consulted", p: cursor, launch: cursor, onPath: true, flag: "missing", wantFrom: binFromFlag, wantPath: "flag"},
+		{name: "on PATH", p: agy, launch: agy, onPath: true, wantOK: true, wantFrom: binFromPath},
+		{name: "missing on PATH", p: agy, launch: agy, wantFrom: binFromPath},
+		{name: "--agent-bin found", p: agy, launch: agy, flag: "ok", wantOK: true, wantFrom: binFromFlag, wantPath: "flag"},
+		{name: "--agent-bin missing, PATH not consulted", p: agy, launch: agy, onPath: true, flag: "missing", wantFrom: binFromFlag, wantPath: "flag"},
 		{name: "CRAZE_AGENT_BIN found", p: grok, launch: grok, env: "ok", wantOK: true, wantFrom: binFromEnv, wantPath: "env"},
 		{name: "CRAZE_AGENT_BIN missing", p: grok, launch: grok, onPath: true, env: "missing", wantFrom: binFromEnv, wantPath: "env"},
-		{name: "CRAZE_AGENT_BIN is the launch's, not grok's", p: grok, launch: cursor, env: "ok", wantFrom: binFromPath},
-		{name: "--agent-bin is the launch's, not grok's", p: grok, launch: cursor, flag: "ok", onPath: true, wantOK: true, wantFrom: binFromPath},
-		{name: "[agents] found", p: grok, launch: cursor, agents: "ok", wantOK: true, wantFrom: binFromAgents, wantPath: "agents"},
-		{name: "[agents] missing, PATH not consulted", p: grok, launch: cursor, onPath: true, agents: "missing", wantFrom: binFromAgents, wantPath: "agents"},
-		{name: "the launch's --agent-bin wins over [agents]", p: cursor, launch: cursor, flag: "missing", agents: "ok", wantFrom: binFromFlag, wantPath: "flag"},
+		{name: "CRAZE_AGENT_BIN is the launch's, not grok's", p: grok, launch: agy, env: "ok", wantFrom: binFromPath},
+		{name: "--agent-bin is the launch's, not grok's", p: grok, launch: agy, flag: "ok", onPath: true, wantOK: true, wantFrom: binFromPath},
+		{name: "[agents] found", p: grok, launch: agy, agents: "ok", wantOK: true, wantFrom: binFromAgents, wantPath: "agents"},
+		{name: "[agents] missing, PATH not consulted", p: grok, launch: agy, onPath: true, agents: "missing", wantFrom: binFromAgents, wantPath: "agents"},
+		{name: "the launch's --agent-bin wins over [agents]", p: agy, launch: agy, flag: "missing", agents: "ok", wantFrom: binFromFlag, wantPath: "flag"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var names []string
@@ -613,13 +561,13 @@ func TestHubColumnIgnoresCrazeAgentBin(t *testing.T) {
 	if r := processResolution(agent.GrokProvider(), agent.GrokProvider(), ""); !r.OK || r.Source != binFromEnv {
 		t.Fatalf("the TUI's grok: %+v, want found through CRAZE_AGENT_BIN", r)
 	}
-	hub := availEntries(availability(hubAvailInputs(4242), agent.Providers()))
-	if hub[1].ID != "grok" || hub[1].State != "unavailable" || hub[1].Reason != "grok not found on PATH" {
-		t.Fatalf("the hub's answer for grok: %+v", hub[1])
+	hub := availEntries(availability(hubAvailInputs(), agent.Providers()))
+	if hub[0].ID != "grok" || hub[0].State != "unavailable" || hub[0].Reason != "grok not found on PATH" {
+		t.Fatalf("the hub's answer for grok: %+v", hub[0])
 	}
 	own := availEntries(availability(processAvailInputs(agent.GrokProvider(), ""), agent.Providers()))
-	if own[1] != grokReady {
-		t.Fatalf("the TUI's answer for grok: %+v", own[1])
+	if own[0] != grokReady {
+		t.Fatalf("the TUI's answer for grok: %+v", own[0])
 	}
 }
 
@@ -645,39 +593,32 @@ func TestHubResolution(t *testing.T) {
 }
 
 // TestAvailabilityInputsFromTheProcess (plan 036 §3.1): the two columns'
-// builders over a real scratch PATH, CRAZE_HOME and forced login session —
-// the not-GUI rule from rundir.GUISession, with the TUI's and CLI's fix in
-// one and the hub's naming its pid in the other; a long [agents] path cut
-// to the cap; native from the process's craze directory, and unavailable
-// with no home directory at all.
+// builders over a real scratch PATH and CRAZE_HOME — every binary found, the
+// same answer in both; a long [agents] path cut to the cap; native from the
+// process's craze directory, and unavailable with no home directory at all.
 func TestAvailabilityInputsFromTheProcess(t *testing.T) {
-	availPath(t, "cursor-agent", "grok", "claude-agent-acp", "claude", "agy", "codex")
+	availPath(t, "grok", "claude-agent-acp", "claude", "agy", "codex")
 	crazeHome(t)
 	t.Setenv(envAgentBin, "")
 	t.Setenv(agent.ClaudeExecutableEnv, "")
-	t.Setenv(rundir.GUISessionEnv, "0")
-	cursor := agent.CursorProvider()
+	grok := agent.GrokProvider()
 
 	needsSetup := availEntry{"native", "needs_setup", nativeNoKeyReason, nativeNoKeyFix}
-	own := availEntries(availability(processAvailInputs(cursor, ""), agent.Providers()))
-	if want := []availEntry{cursorNotGUI, grokReady, claudeReady, agyReady, codexReady, needsSetup}; !reflect.DeepEqual(own, want) {
-		t.Fatalf("the TUI's answer outside the login session:\n%+v\nwant:\n%+v", own, want)
+	want := []availEntry{grokReady, claudeReady, agyReady, codexReady, needsSetup}
+	if own := availEntries(availability(processAvailInputs(grok, ""), agent.Providers())); !reflect.DeepEqual(own, want) {
+		t.Fatalf("the TUI's answer:\n%+v\nwant:\n%+v", own, want)
 	}
-	hub := availEntries(availability(hubAvailInputs(4242), agent.Providers()))
-	hubCursor := cursorNotGUI
-	hubCursor.Fix = `kill 4242 (no session ends), then run "craze ps" in a terminal on the Mac`
-	if want := []availEntry{hubCursor, grokReady, claudeReady, agyReady, codexReady, needsSetup}; !reflect.DeepEqual(hub, want) {
-		t.Fatalf("the hub's answer outside the login session:\n%+v\nwant:\n%+v", hub, want)
+	if hub := availEntries(availability(hubAvailInputs(), agent.Providers())); !reflect.DeepEqual(hub, want) {
+		t.Fatalf("the hub's answer:\n%+v\nwant:\n%+v", hub, want)
 	}
 
-	t.Setenv(rundir.GUISessionEnv, "1")
-	long := "/" + strings.Repeat("a/", 150) + "cursor-agent"
-	writeCrazeConfig(t, fmt.Sprintf("[agents]\ncursor = %q\n", long))
-	for name, in := range map[string]availInputs{"TUI": processAvailInputs(cursor, ""), "hub": hubAvailInputs(4242)} {
+	long := "/" + strings.Repeat("a/", 150) + "grok"
+	writeCrazeConfig(t, fmt.Sprintf("[agents]\ngrok = %q\n", long))
+	for name, in := range map[string]availInputs{"TUI": processAvailInputs(grok, ""), "hub": hubAvailInputs()} {
 		got := availability(in, agent.Providers())[0]
-		if got.State != availUnavailable || !strings.HasPrefix(got.Reason, "[agents].cursor /a/a/") ||
+		if got.State != availUnavailable || !strings.HasPrefix(got.Reason, "[agents].grok /a/a/") ||
 			uniseg.StringWidth(got.Reason) > engine.RowTextCells || !strings.HasSuffix(got.Reason, "…") {
-			t.Fatalf("the %s's cursor with a long [agents] path: %+v", name, got)
+			t.Fatalf("the %s's grok with a long [agents] path: %+v", name, got)
 		}
 	}
 
@@ -694,13 +635,13 @@ func TestAvailabilityInputsFromTheProcess(t *testing.T) {
 // stored after the first call show in the second — so a picker, a list or a
 // hub that keeps its inputs still lists what is there now.
 func TestAvailabilityIsNeverCached(t *testing.T) {
-	path := availPath(t, "cursor-agent", "claude")
+	path := availPath(t, "claude")
 	native := authNative(t)
 	t.Setenv(envAgentBin, "")
 	t.Setenv(agent.ClaudeExecutableEnv, "")
-	in := processAvailInputs(agent.CursorProvider(), "")
+	in := processAvailInputs(agent.GrokProvider(), "")
 	before := availEntries(availability(in, agent.Providers()))
-	if before[1].State != "unavailable" || before[2].State != "unavailable" || before[3].State != "unavailable" || before[4].State != "unavailable" || before[5].State != "needs_setup" {
+	if before[0].State != "unavailable" || before[1].State != "unavailable" || before[2].State != "unavailable" || before[3].State != "unavailable" || before[4].State != "needs_setup" {
 		t.Fatalf("before: %+v", before)
 	}
 	writeExecutable(t, path, "grok")
@@ -710,7 +651,7 @@ func TestAvailabilityIsNeverCached(t *testing.T) {
 	writeNativeFile(t, native, modeltable.ProvidersFile,
 		"version = 1\n\n[providers.openrouter]\napi_key = \"sk-avail-canary-0003\"\n")
 	after := availEntries(availability(in, agent.Providers()))
-	if want := []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, nativeReady}; !reflect.DeepEqual(after, want) {
+	if want := []availEntry{grokReady, claudeReady, agyReady, codexReady, nativeReady}; !reflect.DeepEqual(after, want) {
 		t.Fatalf("after a grok, the claude adapter, agy, codex and a key:\n%+v\nwant:\n%+v", after, want)
 	}
 }
@@ -733,32 +674,31 @@ func pickerEntries(as []tui.ProviderAvail) []availEntry {
 // providers there are. Native needing setup carries the TUI's fix (X23),
 // while the check itself — craze providers', the hub's — keeps the CLI's.
 func TestPickerAvailability(t *testing.T) {
-	cursor, grok := agent.CursorProvider(), agent.GrokProvider()
+	grok, claude := agent.GrokProvider(), agent.ClaudeProvider()
 	needsSetup := availEntry{"native", "needs_setup", nativeNoKeyReason, nativeNoKeyFixTUI}
-	rows := []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}
+	rows := []string{"grok", "claude", "antigravity", "codex", "native"}
 	agyMissing := availEntry{"antigravity", "unavailable", "agy not found on PATH", ""}
 	codexMissing := availEntry{"codex", "unavailable", "codex not found on PATH", ""}
 	claudeMissing := availEntry{"claude", "unavailable", "claude-agent-acp not found on PATH", ""}
+	grokMissing := availEntry{"grok", "unavailable", "grok not found on PATH", ""}
 	for _, tc := range []struct {
 		name   string
 		onPath []string
 		def    agent.Provider
 		want   []availEntry
 	}{
-		{name: "everything installed", onPath: []string{"cursor-agent", "grok", "claude-agent-acp", "claude", "agy", "codex"}, def: cursor,
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexReady, needsSetup}},
-		{name: "grok missing stays a row, unavailable", onPath: []string{"cursor-agent", "claude-agent-acp", "claude", "agy", "codex"}, def: cursor,
-			want: []availEntry{cursorReady, {"grok", "unavailable", "grok not found on PATH", ""}, claudeReady, agyReady, codexReady, needsSetup}},
-		{name: "grok missing and the default", onPath: []string{"cursor-agent", "claude-agent-acp", "claude", "agy", "codex"}, def: grok,
-			want: []availEntry{cursorReady, {"grok", "unavailable", "grok not found on PATH", ""}, claudeReady, agyReady, codexReady, needsSetup}},
-		{name: "cursor missing and grok the default", onPath: []string{"grok", "claude-agent-acp", "claude", "agy", "codex"}, def: grok,
-			want: []availEntry{{"cursor", "unavailable", "cursor-agent not found on PATH", ""}, grokReady, claudeReady, agyReady, codexReady, needsSetup}},
-		{name: "claude's adapter missing stays a row, unavailable", onPath: []string{"cursor-agent", "grok", "claude", "agy", "codex"}, def: cursor,
-			want: []availEntry{cursorReady, grokReady, claudeMissing, agyReady, codexReady, needsSetup}},
-		{name: "agy missing stays a row, unavailable", onPath: []string{"cursor-agent", "grok", "claude-agent-acp", "claude", "codex"}, def: cursor,
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyMissing, codexReady, needsSetup}},
-		{name: "codex missing stays a row, unavailable", onPath: []string{"cursor-agent", "grok", "claude-agent-acp", "claude", "agy"}, def: cursor,
-			want: []availEntry{cursorReady, grokReady, claudeReady, agyReady, codexMissing, needsSetup}},
+		{name: "everything installed", onPath: []string{"grok", "claude-agent-acp", "claude", "agy", "codex"}, def: grok,
+			want: []availEntry{grokReady, claudeReady, agyReady, codexReady, needsSetup}},
+		{name: "grok missing stays a row, unavailable", onPath: []string{"claude-agent-acp", "claude", "agy", "codex"}, def: claude,
+			want: []availEntry{grokMissing, claudeReady, agyReady, codexReady, needsSetup}},
+		{name: "grok missing and the default", onPath: []string{"claude-agent-acp", "claude", "agy", "codex"}, def: grok,
+			want: []availEntry{grokMissing, claudeReady, agyReady, codexReady, needsSetup}},
+		{name: "claude's adapter missing stays a row, unavailable", onPath: []string{"grok", "claude", "agy", "codex"}, def: grok,
+			want: []availEntry{grokReady, claudeMissing, agyReady, codexReady, needsSetup}},
+		{name: "agy missing stays a row, unavailable", onPath: []string{"grok", "claude-agent-acp", "claude", "codex"}, def: grok,
+			want: []availEntry{grokReady, claudeReady, agyMissing, codexReady, needsSetup}},
+		{name: "codex missing stays a row, unavailable", onPath: []string{"grok", "claude-agent-acp", "claude", "agy"}, def: grok,
+			want: []availEntry{grokReady, claudeReady, agyReady, codexMissing, needsSetup}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			availPath(t, tc.onPath...)
@@ -805,9 +745,9 @@ func TestSessionListAvailabilityFollowsTheBinaries(t *testing.T) {
 	path := availPath(t)
 	crazeHome(t)
 	t.Setenv(envAgentBin, "")
-	cursor := agent.CursorProvider()
+	agy := agent.AntigravityProvider()
 	own := writeExecutable(t, t.TempDir(), "some-agent")
-	list := sessionList{&launcher{flags: tuiFlags{agentBin: own}, resolved: resolvedProvider{Provider: cursor}, own: cursor}}
+	list := sessionList{&launcher{flags: tuiFlags{agentBin: own}, resolved: resolvedProvider{Provider: agy}, own: agy}}
 	ids := func(as []tui.ProviderAvail) []string {
 		var out []string
 		for _, a := range as {
@@ -815,52 +755,59 @@ func TestSessionListAvailabilityFollowsTheBinaries(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := ids(list.ProviderAvailability()), []string{"cursor:ready", "grok:unavailable", "claude:unavailable", "antigravity:unavailable", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
+	if got, want := ids(list.ProviderAvailability()), []string{"grok:unavailable", "claude:unavailable", "antigravity:ready", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
 		t.Fatalf("first opening: %v, want %v", got, want)
 	}
 	bin := writeExecutable(t, path, "grok")
-	if got, want := ids(list.ProviderAvailability()), []string{"cursor:ready", "grok:ready", "claude:unavailable", "antigravity:unavailable", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
+	if got, want := ids(list.ProviderAvailability()), []string{"grok:ready", "claude:unavailable", "antigravity:ready", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
 		t.Fatalf("grok installed: %v, want %v", got, want)
 	}
 	if err := os.Remove(bin); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ids(list.ProviderAvailability()), []string{"cursor:ready", "grok:unavailable", "claude:unavailable", "antigravity:unavailable", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
+	if got, want := ids(list.ProviderAvailability()), []string{"grok:unavailable", "claude:unavailable", "antigravity:ready", "codex:unavailable", "native:needs_setup"}; !slices.Equal(got, want) {
 		t.Fatalf("grok removed: %v, want %v", got, want)
 	}
 }
 
 // TestExplicitProviderSkipsAvailability (plan 036 A9, decision 3): an explicit
 // --provider starts its provider whatever availability says — no picker, no
-// refusal. cursor is made unavailable for real: the login session forced
-// outside the GUI's, its binary the fake agent through --agent-bin, so it
-// resolves and the not-GUI rule is what marks it. `--provider cursor` then
-// starts a session of it, which comes up.
+// refusal. claude is made unavailable for real: its adapter the fake agent
+// through --agent-bin, so it resolves, and Claude Code's own claude pointed
+// at nothing, which is what marks it. `--provider claude` then hands the TUI
+// a locked session of it, unrefused; its start fails on its own, in the
+// companion's words, not availability's.
 func TestExplicitProviderSkipsAvailability(t *testing.T) {
 	_, ws := serveHome(t)
-	t.Setenv(rundir.GUISessionEnv, "0")
-	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
+	t.Setenv("CRAZE_FAKE_SCRIPT", "claude-basic")
+	t.Setenv(agent.ClaudeExecutableEnv, "/no/claude")
 	fake := fakeAgentPath(t)
 	ran := false
 	fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
 		ran = true
-		// The premise: the check this TUI would show marks cursor unavailable.
+		// The premise: the check this TUI would show marks claude unavailable.
 		avail := cfg.Availability()
-		if len(avail) == 0 || avail[0].ID != "cursor" || avail[0].State != tui.AvailUnavailable || avail[0].Reason != notGUIReason {
-			t.Fatalf("the premise: cursor is not unavailable outside the login session: %+v", avail)
+		var claude *tui.ProviderAvail
+		for i := range avail {
+			if avail[i].ID == "claude" {
+				claude = &avail[i]
+			}
 		}
-		if !cfg.ProviderLocked || cfg.Provider.Name() != "cursor" || cfg.Session == nil {
-			t.Fatalf("locked %v, provider %q, session %v: want cursor started with no picker",
+		if claude == nil || claude.State != tui.AvailUnavailable || !strings.Contains(claude.Reason, "CLAUDE_CODE_EXECUTABLE /no/claude not found") {
+			t.Fatalf("the premise: claude is not unavailable: %+v", avail)
+		}
+		if !cfg.ProviderLocked || cfg.Provider.Name() != "claude" || cfg.Session == nil {
+			t.Fatalf("locked %v, provider %q, session %v: want claude started with no picker",
 				cfg.ProviderLocked, cfg.Provider.Name(), cfg.Session != nil)
 		}
 		s := cfg.Session
 		defer func() { _ = s.Close() }()
-		if err := s.Start(stepCtx(t)); err != nil {
-			t.Fatalf("the explicit cursor session did not start: %v", err)
+		if err := s.Start(stepCtx(t)); err == nil || !strings.Contains(err.Error(), "/no/claude") {
+			t.Fatalf("the explicit claude session's start: %v, want its own companion failure", err)
 		}
 		return tui.Result{}, nil
 	})
-	cmd, f := parseTUIFlags(t, "--provider", "cursor", "--agent-bin", fake, "--workspace", ws)
+	cmd, f := parseTUIFlags(t, "--provider", "claude", "--agent-bin", fake, "--workspace", ws)
 	if err := runTUI(cmd, f, hostEnv{}); err != nil {
 		t.Fatalf("runTUI refused the explicit provider: %v", err)
 	}

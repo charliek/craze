@@ -165,7 +165,6 @@ const (
 // Update constant of this package to being here or outbound only.
 var inboundMethods = []string{
 	MethodRequestPermission, MethodSessionUpdate,
-	MethodCursorAskQuestion, MethodCursorCreatePlan, MethodCursorUpdateTodos, MethodCursorTask,
 	MethodGrokAskUserQuestion, MethodGrokAskUserQuestionWrapped,
 	MethodGrokExitPlanMode, MethodGrokExitPlanModeWrapped,
 	MethodGrokPromptComplete, MethodGrokPromptCompleteWrapped,
@@ -187,14 +186,14 @@ var inboundMethods = []string{
 // dialectHandles is the one table of what each dialect does with each method
 // it may receive (plan 052 § B1). The client's dispatch asks it before its own
 // switch, so a method a dialect has no business sending is refused or ignored
-// in one place. Cursor's and grok's rows are what their branches always did:
-// cursor/* is cursor's (and, as before, any dialect but grok's), x.ai/* is
-// grok's. Claude refuses or ignores both families, reads its auth pushes, and
+// in one place. Grok's rows are what its branches always did: x.ai/* is
+// grok's. Claude refuses or ignores that family, reads its auth pushes, and
 // handles elicitation/create, the form it declares it renders. Antigravity
 // (plan 053 § B1) is claude's row without the auth pushes or the request
-// withdrawal: it refuses cursor/* and x.ai's ask and plan, ignores the rest of
-// both families, and handles elicitation/create, which it too is told it may
-// send.
+// withdrawal: it refuses x.ai's ask and plan, ignores the rest of the family,
+// and handles elicitation/create, which it too is told it may send. A method
+// no row names (cursor/* among them, since plan 060) is decisionNone: a
+// request gets method-not-found, a notification is dropped.
 func dialectHandles(d DialectID, method string) decision {
 	if kind, ok := strings.CutPrefix(method, MethodSessionUpdate+"#"); ok {
 		return updateDecision(kind)
@@ -202,11 +201,6 @@ func dialectHandles(d DialectID, method string) decision {
 	switch method {
 	case MethodRequestPermission, MethodSessionUpdate:
 		return decisionHandle
-	case MethodCursorAskQuestion, MethodCursorCreatePlan, MethodCursorUpdateTodos, MethodCursorTask:
-		if d == DialectCursor {
-			return decisionHandle
-		}
-		return decisionRefuse
 	case MethodGrokAskUserQuestion, MethodGrokAskUserQuestionWrapped,
 		MethodGrokExitPlanMode, MethodGrokExitPlanModeWrapped:
 		if d == DialectGrok {

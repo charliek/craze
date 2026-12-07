@@ -45,23 +45,23 @@ func read(t *testing.T, dir, provider string) Catalog {
 // order — as a 0600 file beside its lock; another provider's is its own file.
 func TestAWrittenCatalogReadsBack(t *testing.T) {
 	dir := t.TempDir()
-	want := catalog("cursor", t0, "grok-4.6", "composer-2.5")
+	want := catalog("claude", t0, "grok-4.6", "composer-2.5")
 	want.Models[1].Name = ""
 	if ok, err := Write(dir, want); !ok || err != nil {
 		t.Fatalf("write: %v, %v", ok, err)
 	}
 	want.Version = Version
-	if got := read(t, dir, "cursor"); !reflect.DeepEqual(got, want) {
+	if got := read(t, dir, "claude"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("read back %+v, want %+v", got, want)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "cursor.json"))
+	raw, err := os.ReadFile(filepath.Join(dir, "claude.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(raw), `{"version":1,"observedAt":"2026-09-01T12:00:00Z","provider":"cursor","models":[{"id":"grok-4.6","name":"GROK-4.6"},{"id":"composer-2.5"}]}`) {
+	if !strings.HasPrefix(string(raw), `{"version":1,"observedAt":"2026-09-01T12:00:00Z","provider":"claude","models":[{"id":"grok-4.6","name":"GROK-4.6"},{"id":"composer-2.5"}]}`) {
 		t.Fatalf("the file is %s", raw)
 	}
-	for name, perm := range map[string]os.FileMode{"cursor.json": 0o600, "cursor.lock": 0o600} {
+	for name, perm := range map[string]os.FileMode{"claude.json": 0o600, "claude.lock": 0o600} {
 		if st, err := os.Stat(filepath.Join(dir, name)); err != nil || st.Mode().Perm() != perm {
 			t.Fatalf("%s: %v, %v", name, st, err)
 		}
@@ -178,7 +178,7 @@ func TestTheNewerObservationWinsWhicheverWriterFinishesLast(t *testing.T) {
 	saved := lockWait
 	lockWait = time.Minute
 	t.Cleanup(func() { lockWait = saved })
-	older, newer := catalog("cursor", t0, "older"), catalog("cursor", t0.Add(time.Second), "newer")
+	older, newer := catalog("claude", t0, "older"), catalog("claude", t0.Add(time.Second), "newer")
 
 	t.Run("the older writer holds the lock", func(t *testing.T) {
 		dir := t.TempDir()
@@ -198,7 +198,7 @@ func TestTheNewerObservationWinsWhicheverWriterFinishesLast(t *testing.T) {
 		if r := await(t, nd, "the newer writer"); !r.written || r.err != nil {
 			t.Fatalf("the newer writer, after the older's replace: %+v", r)
 		}
-		if got := read(t, dir, "cursor"); got.Models[0].ID != "newer" {
+		if got := read(t, dir, "claude"); got.Models[0].ID != "newer" {
 			t.Fatalf("the file holds %q, want the newer observation", got.Models[0].ID)
 		}
 	})
@@ -221,7 +221,7 @@ func TestTheNewerObservationWinsWhicheverWriterFinishesLast(t *testing.T) {
 		if r := await(t, od, "the older writer"); r.written || r.err != nil {
 			t.Fatalf("the older writer, finishing last: %+v, want it to leave the newer file", r)
 		}
-		if got := read(t, dir, "cursor"); got.Models[0].ID != "newer" {
+		if got := read(t, dir, "claude"); got.Models[0].ID != "newer" {
 			t.Fatalf("the file holds %q, want the newer observation", got.Models[0].ID)
 		}
 	})
@@ -259,7 +259,7 @@ func TestABusyLockIsAnErrorNotAWait(t *testing.T) {
 // package writes is an error from Read — none to offer — and the next Write
 // replaces it, whatever time it claims.
 func TestReadIgnoresWhatItDidNotWrite(t *testing.T) {
-	good := `{"version":1,"observedAt":"2026-09-30T12:00:00Z","provider":"cursor","models":[{"id":"a"}]}`
+	good := `{"version":1,"observedAt":"2026-09-30T12:00:00Z","provider":"claude","models":[{"id":"a"}]}`
 	for _, tc := range []struct {
 		name, body string
 		want       error
@@ -270,7 +270,7 @@ func TestReadIgnoresWhatItDidNotWrite(t *testing.T) {
 		{"an array", `[` + good + `]`, ErrCorrupt},
 		{"another version", strings.Replace(good, `"version":1`, `"version":2`, 1), ErrCorrupt},
 		{"no version", strings.Replace(good, `"version":1,`, ``, 1), ErrCorrupt},
-		{"another provider's", strings.Replace(good, `"provider":"cursor"`, `"provider":"grok"`, 1), ErrCorrupt},
+		{"another provider's", strings.Replace(good, `"provider":"claude"`, `"provider":"grok"`, 1), ErrCorrupt},
 		{"no time", strings.Replace(good, `"observedAt":"2026-09-30T12:00:00Z",`, ``, 1), ErrCorrupt},
 		{"a bad time", strings.Replace(good, `2026-09-30T12:00:00Z`, `yesterday`, 1), ErrCorrupt},
 		{"no models", strings.Replace(good, `[{"id":"a"}]`, `[]`, 1), ErrCorrupt},
@@ -281,22 +281,22 @@ func TestReadIgnoresWhatItDidNotWrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "cursor.json"), []byte(tc.body), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "claude.json"), []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Read(dir, "cursor"); !errors.Is(err, tc.want) {
+			if _, err := Read(dir, "claude"); !errors.Is(err, tc.want) {
 				t.Fatalf("read: %v, want %v", err, tc.want)
 			}
 			// Replaced by a write however old its observation.
-			if ok, err := Write(dir, catalog("cursor", time.Unix(1, 0), "fresh")); !ok || err != nil {
+			if ok, err := Write(dir, catalog("claude", time.Unix(1, 0), "fresh")); !ok || err != nil {
 				t.Fatalf("a write over it: %v, %v", ok, err)
 			}
-			if got := read(t, dir, "cursor"); got.Models[0].ID != "fresh" {
+			if got := read(t, dir, "claude"); got.Models[0].ID != "fresh" {
 				t.Fatalf("after the write: %+v", got)
 			}
 		})
 	}
-	if _, err := Read(t.TempDir(), "cursor"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Read(t.TempDir(), "claude"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("no file: %v", err)
 	}
 }
@@ -307,13 +307,13 @@ func TestReadIgnoresWhatItDidNotWrite(t *testing.T) {
 func TestReadIgnoresAnythingButARegularFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(t.TempDir(), "elsewhere.json")
-	if ok, err := Write(filepath.Dir(target), catalog("cursor", t0, "a")); !ok || err != nil {
+	if ok, err := Write(filepath.Dir(target), catalog("claude", t0, "a")); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if err := os.Symlink(filepath.Join(filepath.Dir(target), "cursor.json"), filepath.Join(dir, "cursor.json")); err != nil {
+	if err := os.Symlink(filepath.Join(filepath.Dir(target), "claude.json"), filepath.Join(dir, "claude.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(dir, "cursor"); err == nil {
+	if _, err := Read(dir, "claude"); err == nil {
 		t.Fatal("a symlink was followed")
 	}
 	if err := os.Mkdir(filepath.Join(dir, "grok.json"), 0o700); err != nil {
@@ -341,7 +341,7 @@ func TestReadIgnoresAnythingButARegularFile(t *testing.T) {
 // written — no file, no lock — and a provider id that is not one cannot name
 // a file at all.
 func TestWriteRefusesWhatItWouldNotRead(t *testing.T) {
-	big := catalog("cursor", t0)
+	big := catalog("claude", t0)
 	for i := 0; len(big.Models)*40 < MaxBytes; i++ {
 		big.Models = append(big.Models, Model{ID: strings.Repeat("m", 30) + string(rune('a'+i%26)), Name: strings.Repeat("n", 10)})
 	}
@@ -350,14 +350,14 @@ func TestWriteRefusesWhatItWouldNotRead(t *testing.T) {
 		c    Catalog
 		want error
 	}{
-		{"no models", catalog("cursor", t0), ErrCorrupt},
-		{"no time", catalog("cursor", time.Time{}, "a"), ErrCorrupt},
-		{"a model with no id", Catalog{ObservedAt: t0, Provider: "cursor", Models: []Model{{Name: "A"}}}, ErrCorrupt},
-		{"a control character", Catalog{ObservedAt: t0, Provider: "cursor", Models: []Model{{ID: "a\tb"}}}, ErrCorrupt},
-		{"invalid UTF-8", Catalog{ObservedAt: t0, Provider: "cursor", Models: []Model{{ID: "a\xffb"}}}, ErrCorrupt},
-		{"a path for a provider", catalog("../cursor", t0, "a"), ErrCorrupt},
+		{"no models", catalog("claude", t0), ErrCorrupt},
+		{"no time", catalog("claude", time.Time{}, "a"), ErrCorrupt},
+		{"a model with no id", Catalog{ObservedAt: t0, Provider: "claude", Models: []Model{{Name: "A"}}}, ErrCorrupt},
+		{"a control character", Catalog{ObservedAt: t0, Provider: "claude", Models: []Model{{ID: "a\tb"}}}, ErrCorrupt},
+		{"invalid UTF-8", Catalog{ObservedAt: t0, Provider: "claude", Models: []Model{{ID: "a\xffb"}}}, ErrCorrupt},
+		{"a path for a provider", catalog("../claude", t0, "a"), ErrCorrupt},
 		{"an empty provider", catalog("", t0, "a"), ErrCorrupt},
-		{"a capital in the provider", catalog("Cursor", t0, "a"), ErrCorrupt},
+		{"a capital in the provider", catalog("Claude", t0, "a"), ErrCorrupt},
 		{"larger than the bound", big, ErrTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -378,7 +378,7 @@ func TestWriteRefusesWhatItWouldNotRead(t *testing.T) {
 			t.Errorf("read %q: %v", id, err)
 		}
 	}
-	for _, id := range []string{"cursor", "grok", "native", "a", "x-1_y"} {
+	for _, id := range []string{"claude", "grok", "native", "a", "x-1_y"} {
 		if !ValidProvider(id) {
 			t.Errorf("%q is not a provider id", id)
 		}

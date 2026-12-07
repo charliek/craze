@@ -376,15 +376,6 @@ func encodeOne(t *testing.T, ev agent.Event) string {
 	return strings.TrimSuffix(line, "\n")
 }
 
-func TestPromptJSONTodos(t *testing.T) {
-	evs := runPromptJSON(t, "todos")
-	got := pick(t, evs, "todos", nil)
-	wantLine(t, got, `{"type":"todos","todos":[`+
-		`{"id":"1","content":"Read main.go","status":"completed"},`+
-		`{"id":"2","content":"Edit main.go","status":"in_progress"},`+
-		`{"id":"3","content":"Run go vet","status":"pending"}]}`)
-}
-
 func TestPromptJSONDiff(t *testing.T) {
 	evs := runPromptJSON(t, "diff")
 	edit := pick(t, evs, "tool", func(ev map[string]any) bool { return ev["kind"] == "edit" && ev["diffs"] != nil })
@@ -411,19 +402,6 @@ func TestPromptJSONBash(t *testing.T) {
 	if tool.m["status"] != "completed" || tool.m["kind"] != "execute" {
 		t.Fatalf("tool %s", tool.raw)
 	}
-}
-
-func TestPromptJSONTask(t *testing.T) {
-	evs := runPromptJSON(t, "task")
-	tool := pick(t, evs, "tool", func(ev map[string]any) bool { return ev["task"] != nil && ev["status"] == "completed" })
-	wantContains(t, tool, `"task":{"description":"Count main.go lines",`+
-		`"model":"cursor-grok-4.6-high-fast","agentId":"agent-1234","durationMs":8010,"status":"completed"}`)
-	assertSubagentLifecycle(t, evs, "")
-}
-
-func TestPromptJSONTaskLate(t *testing.T) {
-	evs := runPromptJSON(t, "task-late")
-	assertSubagentLifecycle(t, evs, "")
 }
 
 func assertSubagentLifecycle(t *testing.T, evs []jsonLineEvent, id string) {
@@ -513,12 +491,12 @@ func TestPromptJSONAutoAnswers(t *testing.T) {
 	t.Run("question", func(t *testing.T) {
 		evs := runPromptJSON(t, "ask")
 		wantLine(t, pick(t, evs, "question", nil),
-			`{"type":"question","id":"ask-1","title":"Question","auto":true,"answers":{"q1":["opt-a"],"q2":["opt-x"]}}`)
+			`{"type":"question","id":"ask-1","auto":true,"answers":{"Pick any":["X"],"Pick one":["A"]}}`)
 	})
 	t.Run("plan", func(t *testing.T) {
 		evs := runPromptJSON(t, "plan")
 		wantLine(t, pick(t, evs, "plan", nil),
-			`{"type":"plan","name":"Fake Plan","id":"plan-1","auto":true,"accepted":true}`)
+			`{"type":"plan","id":"plan-1","auto":true,"accepted":true}`)
 	})
 }
 
@@ -640,42 +618,6 @@ func pluginFixture(t *testing.T, plugin string, files map[string]string) string 
 	return root
 }
 
-// TestPromptJSONPluginCommand is the command line a headless caller reads: the
-// bare name and the qualified one side by side — two plugins ship gauntlet
-// here, so the row is only reachable qualified — and the block as it was sent.
-func TestPromptJSONPluginCommand(t *testing.T) {
-	forge := pluginFixture(t, "forge", map[string]string{
-		"commands/gauntlet.md": "---\ndescription: the forge one\n---\nRun the gauntlet on $ARGUMENTS.\n",
-	})
-	flows := pluginFixture(t, "flows", map[string]string{
-		"commands/gauntlet.md": "---\ndescription: the flows one\n---\nSomething else.\n",
-	})
-	evs := runPromptJSONArgs(t, "echo", []string{"--plugin-dir", forge, "--plugin-dir", flows}, "/forge:gauntlet craze")
-	got := pick(t, evs, "command", nil)
-	prefix := `{"type":"command","name":"gauntlet","qualified":"forge:gauntlet","plugin":"forge","kind":"command","path":"` +
-		filepath.Join(forge, "commands", "gauntlet.md") + `","text":"The user invoked /forge:gauntlet craze `
-	if rest := sessionLine(t, got); !strings.HasPrefix(rest, prefix) {
-		t.Fatalf("line\n got %s\nwant it to start %s", rest, prefix)
-	}
-	wantContains(t, got, `Run the gauntlet on craze.`)
-	// The flows entry was never invoked, so it has no line.
-	for _, ev := range evs {
-		if ev.m["type"] == "command" && ev.m["plugin"] != "forge" {
-			t.Fatalf("unexpected command line %s", ev.raw)
-		}
-	}
-	// The echo is the draft, then a newline, then the block that went with it.
-	var text strings.Builder
-	for _, ev := range evs {
-		if ev.m["type"] == "text" {
-			text.WriteString(fmtString(ev.m["text"]))
-		}
-	}
-	if !strings.HasPrefix(text.String(), "echo: /forge:gauntlet craze\nThe user invoked ") {
-		t.Fatalf("echo %q", text.String())
-	}
-}
-
 // TestPromptJSONUnknownSlashHasNoCommandLine: a name craze did not resolve is
 // the agent's own, and nothing about it is craze's to report.
 func TestPromptJSONUnknownSlashHasNoCommandLine(t *testing.T) {
@@ -691,25 +633,6 @@ func TestPromptJSONUnknownSlashHasNoCommandLine(t *testing.T) {
 	got := pick(t, evs, "text", func(m map[string]any) bool { return strings.Contains(fmtString(m["text"]), "nope") })
 	if fmtString(got.m["text"]) != "/nope banana" {
 		t.Fatalf("echo %s", got.raw)
-	}
-}
-
-// TestPromptPlainSaysNothingAboutCommands: plain mode is the agent's text and
-// nothing else, expansion included.
-func TestPromptPlainSaysNothingAboutCommands(t *testing.T) {
-	dir := pluginFixture(t, "probe-plugin", map[string]string{
-		"commands/probe-echo.md": "---\ndescription: probe\n---\nSay PROBE-COMMAND-EXPANDED args=[$ARGUMENTS].\n",
-	})
-	got := runPromptStdout(t, "echo", []string{"--plugin-dir", dir}, "/probe-plugin:probe-echo banana")
-	if strings.Contains(got, `"type":"command"`) {
-		t.Fatalf("plain mode wrote an event line: %q", got)
-	}
-	// The expansion still happened; it is only craze's own line that is absent.
-	if !strings.HasPrefix(got, "echo: /probe-plugin:probe-echo banana\nThe user invoked ") {
-		t.Fatalf("plain output %q", got)
-	}
-	if !strings.Contains(got, "PROBE-COMMAND-EXPANDED args=[banana]") {
-		t.Fatalf("plain output %q", got)
 	}
 }
 

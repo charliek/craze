@@ -85,9 +85,9 @@ func TestHerdrOrdinarySequence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(h.Report(ctx, Status{Kind: Idle, Provider: "cursor", Model: "gpt-5"}, 1))
-	must(h.Report(ctx, Status{Kind: Working, Provider: "cursor", Model: "gpt-5"}, 2))
-	must(h.Report(ctx, Status{Kind: Idle, Provider: "cursor", Model: "gpt-5"}, 3))
+	must(h.Report(ctx, Status{Kind: Idle, Provider: "claude", Model: "gpt-5"}, 1))
+	must(h.Report(ctx, Status{Kind: Working, Provider: "claude", Model: "gpt-5"}, 2))
+	must(h.Report(ctx, Status{Kind: Idle, Provider: "claude", Model: "gpt-5"}, 3))
 	must(h.Release(ctx, 4))
 
 	reqs := srv.requests()
@@ -128,7 +128,7 @@ func TestHerdrOrdinarySequence(t *testing.T) {
 		"id": "craze:1:metadata", "method": "pane.report_metadata",
 		"params": map[string]any{
 			"pane_id": "w1:p1", "source": "custom:craze", "agent": "craze",
-			"tokens": map[string]any{"provider": "cursor", "model": "gpt-5"},
+			"tokens": map[string]any{"provider": "claude", "model": "gpt-5"},
 		},
 	})
 	assertJSONEqual(t, decoded[2], map[string]any{
@@ -252,9 +252,9 @@ func TestHerdrMetadataOnlyOnChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(h.Report(ctx, Status{Kind: Working, Provider: "cursor", Model: "gpt-5"}, 1))   // sends
-	must(h.Report(ctx, Status{Kind: Idle, Provider: "cursor", Model: "gpt-5"}, 2))      // unchanged: none
-	must(h.Report(ctx, Status{Kind: Working, Provider: "cursor", Model: "gpt-5.1"}, 3)) // model changed: sends
+	must(h.Report(ctx, Status{Kind: Working, Provider: "claude", Model: "gpt-5"}, 1))   // sends
+	must(h.Report(ctx, Status{Kind: Idle, Provider: "claude", Model: "gpt-5"}, 2))      // unchanged: none
+	must(h.Report(ctx, Status{Kind: Working, Provider: "claude", Model: "gpt-5.1"}, 3)) // model changed: sends
 
 	want := []string{
 		"pane.report_agent", "pane.report_metadata",
@@ -309,7 +309,7 @@ func TestHerdrMetadataTimeoutDoesNotFailStateLine(t *testing.T) {
 	})
 	h := &Herdr{socket: srv.socket, pane: "w1:p1"}
 
-	err := h.Report(context.Background(), Status{Kind: Idle, Provider: "cursor", Model: "m1"}, 1)
+	err := h.Report(context.Background(), Status{Kind: Idle, Provider: "claude", Model: "m1"}, 1)
 	if err == nil {
 		t.Fatal("want an error: metadata timed out")
 	}
@@ -323,7 +323,7 @@ func TestHerdrMetadataTimeoutDoesNotFailStateLine(t *testing.T) {
 	// The next Report still sends its own state line, and retries metadata
 	// since lastProvider/lastModel were never updated (the send never got an
 	// ok reply).
-	err = h.Report(context.Background(), Status{Kind: Working, Provider: "cursor", Model: "m1"}, 2)
+	err = h.Report(context.Background(), Status{Kind: Working, Provider: "claude", Model: "m1"}, 2)
 	if err == nil {
 		t.Fatal("want an error: metadata still times out")
 	}
@@ -517,7 +517,7 @@ func TestHerdrHubReleaseIsLastUnderCloseRace(t *testing.T) {
 	h := &Herdr{socket: srv.socket, pane: "w1:p2"}
 	g := newRig(t, nil, h)
 
-	g.h.Publish(Status{Kind: Working, Provider: "cursor", Model: "gpt-5"})
+	g.h.Publish(Status{Kind: Working, Provider: "claude", Model: "gpt-5"})
 	waitFor(t, "the first report_agent and its metadata", func() bool { return len(srv.requests()) >= 2 })
 
 	g.h.Publish(Status{Kind: Blocked, Message: "b"})

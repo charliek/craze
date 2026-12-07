@@ -42,7 +42,7 @@ func registerSessionFlags(cmd *cobra.Command, f *tuiFlags) {
 	// settings, set by its Start after --model and before any prompt.
 	registerStartSettingFlags(cmd, &f.effort, &f.fast, &f.noFast)
 	cmd.Flags().StringVar(&f.agentBin, "agent-bin", "", "path to the agent binary for this launch's provider (or CRAZE_AGENT_BIN)")
-	registerPluginDirFlag(cmd, &f.pluginDirs)
+	registerPluginDirFlag(cmd)
 	cmd.Flags().BoolVar(&f.force, "force", true, "bypass tool permission prompts (yolo)")
 	cmd.Flags().BoolVar(&f.noForce, "no-force", false, "disable yolo and handle permission requests")
 	cmd.Flags().BoolVar(&f.ask, "ask", false, "start session in ask mode")

@@ -55,14 +55,11 @@ type promptOpts struct {
 	provider    string
 	followUps   []string
 	decisions   []string
-	// pluginDirs are extra plugin roots, cursor-agent's --plugin-dir spelled
-	// the same way. They are craze's own: the child agent is never told.
-	pluginDirs []string
-	force      bool
-	noForce    bool
-	ask        bool
-	plan       bool
-	json       bool
+	force       bool
+	noForce     bool
+	ask         bool
+	plan        bool
+	json        bool
 	// attachProbePath is --attach-probe's value, hidden (plan 024 §5 row C4):
 	// "" is the flag's own off state, which newAttachProbe turns into a nil
 	// *attachProbe so every other call site is a no-op.
@@ -147,7 +144,7 @@ func newPromptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&o.agentBin, "agent-bin", "", "path to the agent binary for this launch's provider (or CRAZE_AGENT_BIN)")
 	cmd.Flags().StringArrayVar(&o.followUps, "follow-up", nil, "additional prompt on the same session (repeatable)")
 	cmd.Flags().StringArrayVar(&o.decisions, "permission-decision", nil, "headless permission answer: allow-once or reject-once (repeatable)")
-	registerPluginDirFlag(cmd, &o.pluginDirs)
+	registerPluginDirFlag(cmd)
 	cmd.Flags().BoolVar(&o.force, "force", true, "bypass tool permission prompts (yolo)")
 	cmd.Flags().BoolVar(&o.noForce, "no-force", false, "disable yolo and handle permission requests")
 	cmd.Flags().BoolVar(&o.ask, "ask", false, "start session in ask mode")
@@ -197,7 +194,6 @@ func (o *promptOpts) agentOptions(ws string, approval *agent.ApprovalPolicy, pro
 		Fast:            fastFlags(o.fast, o.noFast),
 		Mode:            o.mode(),
 		Stderr:          o.stderr,
-		PluginDirs:      o.pluginDirs,
 		Provider:        prov,
 		Compat:          compatClaude(o.stderr),
 		ProviderRetries: providerRetries(o.stderr),
@@ -208,7 +204,7 @@ func (o *promptOpts) agentOptions(ws string, approval *agent.ApprovalPolicy, pro
 		WebFlag:       webFlag(o.webSearch, o.noWebSearch),
 		WebFlagOrigin: agent.WebFlagGiven,
 		// Headless craze has one stream for its own notes, stderr, as it
-		// does for discoverPlugins' (Options.Diag falls back to it).
+		// does for the session's (Options.Diag falls back to Stderr).
 		JournalDir: journalDir(o.stderr),
 	}
 }
@@ -260,13 +256,6 @@ func (o *promptOpts) run() (retErr error) {
 		}
 		return err
 	}
-	// The one line a start that may sit unanswered says before it starts
-	// (LM-2(a), plan 037 §3.5): the not-GUI verdict alone, on stderr, and
-	// nothing refused — stdout and the exit status are the run's as ever.
-	if reason, fix := startWarning(processAvailInputs(resolved.Provider, o.agentBin), resolved.Provider); reason != "" {
-		fmt.Fprintf(o.stderr, "craze prompt: %s may not start here: %s; %s\n", resolved.Provider.Name(), reason, fix)
-	}
-
 	parent := context.Background()
 	if o.cmd != nil {
 		parent = o.cmd.Context()

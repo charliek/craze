@@ -4,8 +4,22 @@
 make lint && make test && make test-race && make build && make test-cli
 ```
 
-Everything below that talks to an agent uses `craze-fake-agent`, so no Cursor
-credentials are needed.
+The automated tests below, the [tmux smoke](#tmux-smoke) included, use
+`craze-fake-agent` wherever they talk to an agent, so none of them needs an
+agent's sign-in. A live check against a real, signed-in agent follows the
+`craze-live-smoke` skill ([Verification scripts](#verification-scripts)).
+
+The fake's base dialect is grok's unified build: an unprefixed script `<name>`
+is `grok-<name>`, the `grok-` prefix staying as an alias, and `grok-legacy`
+(and `grok-legacy-prompt-dump`) answer as grok 1.0.x did (`xai.api_key`, no images, no
+modes, one model) for the tests that cover an older build. The `claude-`,
+`antigravity-` and `codex-` scripts speak those agents' own dialects.
+`craze-fake-agent --help` describes most of the ACP scripts. The full lists
+are in the code: the base and grok scripts are the `grokNative` and
+`grokBehaviours` maps in `cmd/craze-fake-agent/grokvariants.go`, the
+`claude-` and `antigravity-` ones the `knownOtherScript` switch in
+`cmd/craze-fake-agent/main.go`, and the `codex-` ones the codex script
+`switch` in `main()` (their turns are in `cmd/craze-fake-agent/codex.go`).
 
 ## Go tests
 
@@ -56,26 +70,6 @@ grok run — snake_case `_x.ai/session_notification` with `attempt_id`,
 | `grok-subagent-cancel` | Cancel with a running child: `prompt_complete{cancelled}` first, `subagent_finished{cancelled}` 400 ms later |
 | `grok-subagent-cancel-early` | The other live cancel order: `finished{completed}` before `prompt_complete{cancelled}` |
 
-### Queue scripts
-
-The 008 scripts are the long turns the message queue needs: a turn has to
-outlive several frames before anything can be typed into it.
-
-| Script | What it proves |
-|--------|----------------|
-| `long-turn` | Cursor: two execute tools, then `DONE step1 step2`. A second `session/prompt` during a turn answers the first `cancelled` and runs instead — the live cursor wire craze's queue exists to avoid, reachable only through a raw `acp.Conn` |
-| `grok-long-turn` | The same over the grok dialect, with `x.ai/queue/changed` at turn start (which is where craze learns its own `promptId`) and `x.ai/interject` merged at the next tool result: the reply reads `DONE step1 <interjection> step2` |
-| `grok-long-turn-fallback` | Interjections are never merged: each becomes grok's own `interject-fallback-…` turn once the session is idle, announced by `queue/changed` and ended by `turn_completed` **alone** — no `prompt_complete`, no trailing `queue/changed`, exactly as the live capture shows. A prompt whose text contains `STRAND-INTERJECTION` makes the fake strand one of its own as the turn ends, which is how the headless drain's wait is driven without craze interjecting. An interjection whose text contains `HOLD-FALLBACK` makes the fallback turn it becomes hold the session, with `CRAZE_FAKE_GATE` set, until the gate's next byte instead of for a fixed window, so a test can act during the foreign turn with no timing to fit into |
-
-Sanitized excerpts of those live captures are committed under
-`internal/acp/testdata/grok-queue/` (`fallback.jsonl` is the whole
-interject-fallback turn, `interject.jsonl` a merged one, `queue-changed.jsonl`
-the queue broadcast) and are replayed through a real client.
-
-Cursor's `task` / `task-late` / `tasks` scripts cover the receipt-only path:
-the session synthesizes the same sub-agent lifecycle from the `cursor/task`
-receipt, and the TUI view shows what the receipt carried.
-
 Sanitized excerpts of the live captures are committed under
 `internal/acp/testdata/grok-subagent/` (`subagent.jsonl`, `two.jsonl`,
 `cancel-late.jsonl` for a cancel while the child still runs, `cancel-early.jsonl`
@@ -83,31 +77,41 @@ for a cancel after the child completed) and are what the ACP parser tests and
 a replay through the client run against, so the repo
 does not depend on the capture directory.
 
-### Plugin scripts
+### Queue scripts
+
+The 008 scripts are the long turns the message queue needs: a turn has to
+outlive several frames before anything can be typed into it.
+
+| Script | What it proves |
+|--------|----------------|
+| `grok-long-turn` | Two execute tools, then `DONE step1 step2`, with `x.ai/queue/changed` at turn start (which is where craze learns its own `promptId`) and `x.ai/interject` merged at the next tool result: the reply reads `DONE step1 <interjection> step2` |
+| `grok-long-turn-fallback` | Interjections are never merged: each becomes grok's own `interject-fallback-…` turn once the session is idle, announced by `queue/changed` and ended by `turn_completed` **alone** — no `prompt_complete`, no trailing `queue/changed`, exactly as the live capture shows. A prompt whose text contains `STRAND-INTERJECTION` makes the fake strand one of its own as the turn ends, which is how the headless drain's wait is driven without craze interjecting. An interjection whose text contains `HOLD-FALLBACK` makes the fallback turn it becomes hold the session, with `CRAZE_FAKE_GATE` set, until the gate's next byte instead of for a fixed window, so a test can act during the foreign turn with no timing to fit into |
+
+Sanitized excerpts of those live captures are committed under
+`internal/acp/testdata/grok-queue/` (`fallback.jsonl` is the whole
+interject-fallback turn, `interject.jsonl` a merged one, `queue-changed.jsonl`
+the queue broadcast) and are replayed through a real client.
+
+### Command catalog scripts
 
 The fake's `commands` script advertises a full catalog from `session/new`
-(the same 24-entry catalog the slash-menu goldens use), so a plugin row
-resolves on turn one; `nocommands` never sends `available_commands_update`
-at all, so a session against it stays in the provisional window — every
-plugin row qualified — for its whole life, which is the one state a real
-Cursor session only holds for a few seconds and no golden could otherwise
-capture. `callorder` is `echo` with a receipt: a second text block naming
-every `session/prompt` and `session/cancel` the fake has read so far, in
-arrival order, which is how `internal/agent/expand_test.go`'s catalog-wait
-tests prove `Cancel` aborts the wait rather than racing the next queued
-prompt.
+(the same 24-entry catalog the slash-menu goldens use); `nocommands` never
+sends `available_commands_update` at all, so a session against it never
+learns the agent's commands. `callorder` is `nocommands` with a receipt: a
+second text block naming every `session/prompt` and `session/cancel` the fake
+has read so far, in arrival order.
 
-Fixture plugins live in two places: `tests/cli/fixtures/probe-plugin/` (one
-command, `probe-echo`, that spends its arguments, and one skill,
-`probe-skill`, that does not) is what the Python suite and the manual JSON
-checks drive; `internal/tui/testdata/plugins/` carries the same probe
-plugin for the Go goldens plus `alpha` and `beta`, which each ship a
-`rescue` command so a name collision — and the qualified spelling it
-forces — has a fixture of its own.
+No provider reads a `--plugin-dir` directory any more: the ACP plugin
+pipeline went with the cursor provider, and `--plugin-dir` is
+deprecated and ignored (`craze: --plugin-dir is deprecated and ignored (no
+provider reads it)` on stderr). Native sessions still read the plugins Claude
+Code has enabled ([Claude content](../reference/configuration.md#claude-content-compatclaude)).
+
+### Isolation
 
 Every test that starts a session or runs a binary isolates `HOME`: craze
-walks the plugin caches under `HOME` at session start, so a test that
-didn't would see whatever a developer happens to have installed. In Go
+walks the plugin caches and skill directories under `HOME` at session start,
+so a test that didn't would see whatever a developer happens to have installed. In Go
 that's `t.Setenv("HOME", t.TempDir())` in the test's own setup
 (`internal/agent/session_test.go`, `internal/cli/json_test.go`,
 `internal/cli/frame_test.go`, `internal/cli/tui_test.go`, …); in the Python
@@ -176,28 +180,6 @@ a catalog variable, so the catalog loop does not) and point
 `CRAZE_TEST_EXA_MCP` at a loopback port nothing serves. A test that wants the
 web starts a fake MCP server and points the variable at it.
 
-To drive a plugin command through the JSON interface:
-
-```bash
-CRAZE_FAKE_SCRIPT=commands ./bin/craze prompt --json \
-  --agent-bin ./bin/craze-fake-agent \
-  --plugin-dir tests/cli/fixtures/probe-plugin \
-  "/probe-echo banana"
-```
-
-and through `craze frame`:
-
-```bash
-./bin/craze frame --cols 100 --rows 30 \
-  --agent-bin ./bin/craze-fake-agent --fake-script commands \
-  --plugin-dir tests/cli/fixtures/probe-plugin \
-  --keys "/probe-echo banana<enter><wait:text:PROBE-COMMAND-EXPANDED>"
-```
-
-Both isolate `HOME` themselves in the test suites above; run by hand like
-this, they read whatever plugins your own `HOME` happens to have cached in
-addition to the fixture.
-
 ## craze frame
 
 `craze frame` is a hidden command that runs the real TUI model with no
@@ -206,8 +188,8 @@ what the goldens render against.
 
 ```bash
 ./bin/craze frame --cols 100 --rows 30 \
-  --agent-bin ./bin/craze-fake-agent --fake-script todos \
-  --keys "go<enter><wait:text:TASKS>"
+  --agent-bin ./bin/craze-fake-agent --fake-script tasks \
+  --keys "go<enter><wait:text:done tasks>"
 ```
 
 | Flag | Description |
@@ -216,13 +198,12 @@ what the goldens render against.
 | `--rows` | Terminal height (default 30) |
 | `--agent-bin` | Path to the agent binary for this launch's provider (or `CRAZE_AGENT_BIN`): the session frame starts, so the resolved provider, or on `--continue`/`--resume` the seeded row's. Tests pass the fake agent |
 | `--fake-script` | Sets `CRAZE_FAKE_SCRIPT` for the child |
-| `--keys` | Key script, e.g. `go<enter><wait:text:TASKS>` |
+| `--keys` | Key script, e.g. `go<enter><wait:text:done tasks>` |
 | `--ansi` | Print the raw frame with a forced true-colour profile |
 | `--theme` | TUI theme preset |
 | `--no-force` | Disable yolo and handle permission requests |
 | `--timeout` | Per-wait timeout (default 10s) |
 | `--print-frames` | Stream every frame to stderr |
-| `--plugin-dir` | Extra plugin directory whose commands and skills craze expands (repeatable); resolved against the current directory, since `craze frame` has no `--workspace` |
 | `--seed-session` | Write one session-index row before the model is built, as `provider:id:title` (repeatable; the title may contain `:`) |
 | `--continue` | Load the newest seeded row, the way `craze --continue` does |
 | `--resume` | Open the resume picker over the seeded rows |
@@ -235,11 +216,15 @@ never reads `~/.craze/config.toml`, so a saved theme cannot reach a golden.
 picker golden can never see — or touch — a developer's real
 `~/.craze/sessions.jsonl`, or the one an exported `CRAZE_HOME` points at.
 
-`craze frame` cannot drive the real `cursor-agent`. It points `HOME` at an
+`craze frame` is not for the real `grok`. It points `HOME` at an
 empty directory and unsets `CRAZE_HOME` for the duration of the run — that is
-what keeps a developer's config and skills out of a golden — and
-`cursor-agent` loses its credentials along with it. Use `./bin/craze-fake-agent`. To drive a live agent in a
-terminal, use the [tmux smoke](#tmux-smoke) or just run `craze`.
+what keeps a developer's config and skills out of a golden — so `grok` loses
+its sign-in (`~/.grok/auth.json`) unless `GROK_HOME`, `GROK_AUTH_PATH` or
+`GROK_AUTH` is exported, which `craze frame` leaves alone and a golden must
+never depend on. Use
+`./bin/craze-fake-agent`. To see the TUI in a real terminal, use the
+[tmux smoke](#tmux-smoke), which drives the fake too; to drive a live agent,
+just run `craze`, or follow the `craze-live-smoke` skill.
 
 In a key script, literal text is typed rune by rune and anything in angle
 brackets is a token:
@@ -331,7 +316,7 @@ gated on the run having failed.
 The `exit-two-lines` script is the fake's start failure: it reads craze's
 `initialize`, leaves it unanswered, writes `Error: KEYCHAIN LOCKED` and `Run
 unlock and retry.` to stderr and exits 1 — an agent that dies at its start the
-way cursor does on a locked keychain. It reads the request first so the call
+way one does on a locked keychain. It reads the request first so the call
 always fails with the exit's status, never with the broken pipe a write to an
 agent already gone would get. The start-failure tests
 (`internal/cli/starterr_test.go`) use it, with `CRAZE_TEST_GUI_SESSION=0` or
@@ -367,21 +352,21 @@ usage with `--help`, ends with a `<NAME>_EXIT=` line, and writes its output to
 | `selftest.sh` | The scripts' own failure paths, in a scratch module |
 
 A failure is diagnosed, not re-run. A live check against the real
-`cursor-agent`, `grok` or native in a dedicated tmux server, on Linux or
+`grok`, `claude` or native in a dedicated tmux server, on Linux or
 macOS, follows the `craze-live-smoke` skill (`.claude/skills/craze-live-smoke/`).
 
 ## tmux smoke
 
 `tests/cli/tmux_smoke.py` drives the real binary in a real terminal at 100x30
 and 80x24, one run per case: every fake script, plus cases for the model
-dialog, the sub-agent view (both providers), a real mouse drag, the queue band
+dialog, the sub-agent view, a real mouse drag, the queue band
 (`queue`) and a grok interjection (`grok-interject`). It is
 opt-in and never runs in CI — pytest only collects it when it is named
 explicitly, and it skips unless `tmux` is on `PATH` and `CRAZE_TMUX` is set.
 
 ```bash
 cd tests/cli && CRAZE_TMUX=1 uv run pytest -v tmux_smoke.py
-cd tests/cli && CRAZE_TMUX=1 uv run python tmux_smoke.py --cases echo,todos
+cd tests/cli && CRAZE_TMUX=1 uv run python tmux_smoke.py --cases echo,tasks
 ```
 
 Screen captures land in `./smoke-captures/` (git-ignored), overridden with

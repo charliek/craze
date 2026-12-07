@@ -64,9 +64,6 @@ func TestAsideProviderBits(t *testing.T) {
 	if !GrokProvider().Aside() || !NativeProvider().Aside() {
 		t.Fatal("grok and native should serve side questions")
 	}
-	if CursorProvider().Aside() {
-		t.Fatal("cursor should not")
-	}
 }
 
 func TestLiveAsideAnswersThroughTheWire(t *testing.T) {
@@ -80,7 +77,7 @@ func TestLiveAsideAnswersThroughTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Text != "btw: q1" || res.Usage != nil || res.Model != "Grok 4.6" || deltas != 0 {
+	if res.Text != "btw: q1" || res.Usage != nil || res.Model != "Muse Spark 1.3" || deltas != 0 {
 		t.Fatalf("result %+v, %d deltas", res, deltas)
 	}
 	res, err = s.Aside(t.Context(), AsideRequest{
@@ -123,20 +120,6 @@ func TestLiveAsideOlderGrokIsUnsupported(t *testing.T) {
 	_, err := s.Aside(t.Context(), AsideRequest{Question: "q"}, nil)
 	if !errors.Is(err, ErrAsideUnsupported) || !strings.Contains(err.Error(), "update") {
 		t.Fatalf("err %v", err)
-	}
-}
-
-func TestLiveAsideCursorSendsNothing(t *testing.T) {
-	dump := promptDumpFile(t)
-	s := startProviderScript(t, CursorProvider(), "echo")
-	if s.Asides() {
-		t.Fatal("a cursor session reports asides")
-	}
-	if _, err := s.Aside(t.Context(), AsideRequest{Question: "q"}, nil); !errors.Is(err, ErrAsideUnsupported) {
-		t.Fatalf("err %v", err)
-	}
-	if got := dumpedBtws(t, dump); len(got) != 0 {
-		t.Fatalf("sent %q", got)
 	}
 }
 

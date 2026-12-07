@@ -157,11 +157,11 @@ func TestNewNamesTheRemedyForAnOlderHub(t *testing.T) {
 				then = version.Version
 			}
 			staleHubThen(t, env, tc.version, then, tc.msg)
-			stdout, stderr, code := executeErr([]string{"new", "-C", t.TempDir(), "--provider", "cursor", "hello"})
+			stdout, stderr, code := executeErr([]string{"new", "-C", t.TempDir(), "--provider", "grok", "hello"})
 			if code != 1 || stdout != "" || stderr != tc.want {
 				t.Fatalf("craze new: exit %d, stdout %q, stderr %q; want exit 1 and %q", code, stdout, stderr, tc.want)
 			}
-			stdout, stderr, code = executeErr([]string{"new", "--json", "-C", t.TempDir(), "--provider", "cursor"})
+			stdout, stderr, code = executeErr([]string{"new", "--json", "-C", t.TempDir(), "--provider", "grok"})
 			var got struct {
 				Error protocol.Error `json:"error"`
 			}
@@ -180,7 +180,7 @@ func TestNewNamesTheRemedyForAnOlderHub(t *testing.T) {
 				then = version.Version
 			}
 			staleHubThen(t, env, tc.version, then, tc.msg)
-			writeSavedIndex(t, savedRow("0199c0de-aaaa-7000-8000-0000aaaa1111", "cursor", "s-a", env.Home, "", 0))
+			writeSavedIndex(t, savedRow("0199c0de-aaaa-7000-8000-0000aaaa1111", "grok", "s-a", env.Home, "", 0))
 			stdout, stderr, code := loadIn(noStdin(), "aaaa1111")
 			if code != 1 || stdout != "" || stderr != tc.want {
 				t.Fatalf("craze new --load: exit %d, stdout %q, stderr %q; want exit 1 and %q", code, stdout, stderr, tc.want)

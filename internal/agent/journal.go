@@ -98,8 +98,8 @@ func absWorkspace(ws string) (string, error) {
 }
 
 // diagWriter is where craze's own notes about a session go: Options.Diag,
-// falling back to Stderr as the sessions' other notes do (discoverPlugins,
-// nativeSession.note). nil when neither is set.
+// falling back to Stderr as the sessions' other notes do (nativeSession.note).
+// nil when neither is set.
 func diagWriter(opts Options) io.Writer {
 	if opts.Diag != nil {
 		return opts.Diag
@@ -141,7 +141,7 @@ func (l *EventLog) noteSession(n journal.SessionNote) {
 //	Begin refused, native's duplicate continuation      prompt_in_flight
 //	the wire refused it: another prompt in flight       prompt_in_flight
 //	the wire refused it: the agent's own turn is on     foreign_turn
-//	cancelled in the catalog wait, or withdrawn         prompt_cancelled
+//	withdrawn before the wire                           prompt_cancelled
 //	Interject with no turn to merge into                not_in_turn
 //	Interject on a provider without it, native's        unsupported
 //	the connection or the harness closed under the turn closed

@@ -35,7 +35,7 @@ func lineWith(t *testing.T, view, s string) string {
 func TestResumePickerTagsSubAgentRowsOnly(t *testing.T) {
 	m, _ := newResumePicker(t, []sessions.Row{
 		resumeRow("s-1", "grok", "the person's session", 3*time.Minute),
-		markedResumeRow("s-2", "cursor", "the delegated session", 2*time.Hour),
+		markedResumeRow("s-2", "claude", "the delegated session", 2*time.Hour),
 	}, 100, 30)
 	view := plainView(m)
 
@@ -43,7 +43,7 @@ func TestResumePickerTagsSubAgentRowsOnly(t *testing.T) {
 	if !strings.Contains(marked, "the delegated session "+subAgentTag) {
 		t.Fatalf("the marked row has no tag after its title: %q", marked)
 	}
-	if !strings.Contains(marked, "cursor") || !strings.Contains(marked, "2h") {
+	if !strings.Contains(marked, "claude") || !strings.Contains(marked, "2h") {
 		t.Fatalf("the tag crowded out the provider or age: %q", marked)
 	}
 	if plain := lineWith(t, view, "the person's session"); strings.Contains(plain, subAgentTag) {
@@ -54,9 +54,9 @@ func TestResumePickerTagsSubAgentRowsOnly(t *testing.T) {
 // TestResumePickerTagSurvivesALongTitle: the title is clamped, not the tag.
 func TestResumePickerTagSurvivesALongTitle(t *testing.T) {
 	long := strings.Repeat("delegated work ", 12)
-	m, _ := newResumePicker(t, []sessions.Row{markedResumeRow("s-1", "cursor", long, time.Hour)}, 80, 30)
+	m, _ := newResumePicker(t, []sessions.Row{markedResumeRow("s-1", "claude", long, time.Hour)}, 80, 30)
 	line := lineWith(t, plainView(m), "delegated")
-	if !strings.Contains(line, subAgentTag) || !strings.Contains(line, "cursor") {
+	if !strings.Contains(line, subAgentTag) || !strings.Contains(line, "claude") {
 		t.Fatalf("a long title lost the tag or the provider: %q", line)
 	}
 }

@@ -140,15 +140,6 @@ func countType(evs []Event, typ EventType) int {
 	return n
 }
 
-// TestInterjectOnCursorFailsBeforeTheWire: the capability decides, so nothing
-// is written and the text stays with the caller.
-func TestInterjectOnCursorFailsBeforeTheWire(t *testing.T) {
-	s := startScript(t, "long-turn", true)
-	if err := s.Interject(t.Context(), "BANANA"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err %v", err)
-	}
-}
-
 // TestInterjectLandsAsAUserEventFromTheBroadcast: the ack only says the text
 // was accepted; the transcript entry comes from the broadcast.
 func TestInterjectLandsAsAUserEventFromTheBroadcast(t *testing.T) {

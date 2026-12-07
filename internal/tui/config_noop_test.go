@@ -9,12 +9,12 @@ import (
 // configWithComments is a config.toml as a person keeps it: comments, an
 // inline one, a table, the layout their own.
 const configWithComments = `# my own notes on this file
-provider = "cursor" # the one I use
+provider = "grok" # the one I use
 theme = "gruvbox"
 
 [agents]
   # an override
-  cursor = "/opt/cursor/agent"
+  grok = "/opt/grok/grok"
 `
 
 // TestConfigSaveOfTheStoredValueWritesNothing is plan 037 LC-5: saving the
@@ -28,7 +28,7 @@ func TestConfigSaveOfTheStoredValueWritesNothing(t *testing.T) {
 		save func(string) error
 		same string
 	}{
-		{"provider", SaveProvider, "cursor"},
+		{"provider", SaveProvider, "grok"},
 		{"theme", SaveTheme, "gruvbox"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,10 +67,10 @@ func TestConfigSaveOfTheStoredValueWritesNothing(t *testing.T) {
 // TestSaveProviderComparesUnderTheLock: whether the value is already stored
 // is decided against the file as it is under the lock — read after another
 // writer's change, not before it. Another writer holds the lock and stores
-// grok; a save of cursor, the value the file held when it started waiting,
+// grok; a save of claude, the value the file held when it started waiting,
 // must still be written, and a save of what the other writer stored must not.
 func TestSaveProviderComparesUnderTheLock(t *testing.T) {
-	path := writeConfigFile(t, "provider = \"cursor\"\n")
+	path := writeConfigFile(t, "provider = \"claude\"\n")
 	unlock, err := lockConfig(path)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestSaveProviderComparesUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := make(chan error, 1)
-	go func() { saved <- SaveProvider("cursor") }()
+	go func() { saved <- SaveProvider("claude") }()
 	// Long enough for the save to reach the lock and block on it.
 	time.Sleep(100 * time.Millisecond)
 	other["provider"] = "grok"
@@ -101,7 +101,7 @@ func TestSaveProviderComparesUnderTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg["provider"] != "cursor" || cfg["mouse"] != false {
+	if cfg["provider"] != "claude" || cfg["mouse"] != false {
 		t.Fatalf("the save judged a stale read: %v", cfg)
 	}
 
@@ -109,7 +109,7 @@ func TestSaveProviderComparesUnderTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveProvider("cursor"); err != nil {
+	if err := SaveProvider("claude"); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {

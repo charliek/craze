@@ -215,6 +215,8 @@ func TestSessionsLeftWithoutACardKeepsItsPlace(t *testing.T) {
 // returns to the view with the card still over it.
 func TestSessionsLeftThroughACardInTheSubagentView(t *testing.T) {
 	m, _, stub := sessModel(t, 80, 24)
+	stub.SetProvider(agent.AntigravityProvider()) // receipt-only children
+	m.recompute()
 	m = applyInFlight(t, m, []agent.ToolEvent{taskTool("task-1", "count lines", "in_progress")})
 	m = openView(t, m)
 	if back, _ := press(m, left()); back.viewing != "" || back.sessList.open {

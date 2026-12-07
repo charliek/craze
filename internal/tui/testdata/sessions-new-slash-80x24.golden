@@ -15,10 +15,10 @@ failed 1 ───────────────────────�
 idle 2 ─────────────────────────────────────────────────────────────────────────
     ↓ more below                                                                
 ───────────────────────────────────────────────────────────────────── commands ─
-❯ /provider  provider for new sessions    cursor                                
+❯ /provider  provider for new sessions    grok                                  
   /model     model for new sessions       Grok                                  
   /exit      quit; sessions keep running                                        
-─────────────────────────────── new session → ~/projects/craze · cursor · Grok ─
+───────────────────────────────── new session → ~/projects/craze · grok · Grok ─
 ❯ /                                                                             
 ────────────────────────────────────────────────────────────────────────────────
  ↑↓ choose · type to narrow · tab/enter use it · esc close                      

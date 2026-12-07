@@ -69,7 +69,7 @@ type gateOpts struct {
 	// foreign: the agent is running a turn of its own (the session's flag, and
 	// its event).
 	foreign bool
-	// noInterject: the provider cannot interject (cursor), where every other
+	// noInterject: the provider cannot interject (antigravity), where every other
 	// rig's can (grok).
 	noInterject bool
 	// armed: a send-now is armed against the running turn, and the cancel it
@@ -665,7 +665,7 @@ func newGateRig(t *testing.T, row gateRow, opts gateOpts) *gateRig {
 	t.Helper()
 	stub := tui.NewStubNoPrimary()
 	if opts.noInterject {
-		stub.SetProvider(agent.CursorProvider())
+		stub.SetProvider(agent.AntigravityProvider())
 	} else {
 		stub.SetProvider(agent.GrokProvider())
 	}

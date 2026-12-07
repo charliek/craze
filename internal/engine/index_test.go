@@ -241,7 +241,7 @@ func indexedHooked(t *testing.T, idx Index, craze string, h *hooks) *rig {
 		Index: IndexOptions{
 			Store:     idx,
 			CWD:       "/w",
-			Provider:  "cursor",
+			Provider:  "grok",
 			Unindexed: func(p string) bool { return p == "native" },
 			TitleLine: func(s string) string { return strings.TrimSpace(s) },
 		},
@@ -263,7 +263,7 @@ func writerOn(t *testing.T, idx Index) (w *indexWriter, reported func() []string
 	var out []string
 	w = newIndexWriter(
 		IndexOptions{
-			Store: idx, CWD: "/w", Provider: "cursor",
+			Store: idx, CWD: "/w", Provider: "grok",
 			TitleLine: func(s string) string { return strings.TrimSpace(s) },
 		},
 		"018f-the-thread",
@@ -288,7 +288,7 @@ func writerOn(t *testing.T, idx Index) (w *indexWriter, reported func() []string
 // a picker will read.
 func wrote(craze, title string, kind sessions.TitleKind) sessions.Row {
 	return sessions.Row{
-		SessionID: "fake-1", Provider: "cursor", CWD: "/w",
+		SessionID: "fake-1", Provider: "grok", CWD: "/w",
 		CrazeID: craze, Title: title, TitleKind: kind,
 	}
 }
@@ -440,7 +440,7 @@ func TestTheFirstPromptSeedsTheRow(t *testing.T) {
 		t.Fatal("Submit returned with nothing written: the seed is not on the caller's goroutine")
 	}
 	want := sessions.Row{
-		SessionID: "fake-1", Provider: "cursor", CWD: "/w",
+		SessionID: "fake-1", Provider: "grok", CWD: "/w",
 		CrazeID: "018f-the-thread", Title: "the first line",
 		TitleKind: sessions.TitleKindFallback,
 	}
@@ -468,7 +468,7 @@ func TestADrainedFirstPromptIsSeededByTheWorker(t *testing.T) {
 	boom := errors.New("the index is busy")
 	idx.setErr(boom)
 	r, returned := newRigReturning(t, Options{Index: IndexOptions{
-		Store: idx, CWD: "/w", Provider: "cursor",
+		Store: idx, CWD: "/w", Provider: "grok",
 	}})
 	turn := r.s.script(held())
 	r.submit("the first prompt")
@@ -1227,7 +1227,7 @@ func TestARetriedClaimsFailedSeedNamesItsCommandToo(t *testing.T) {
 	returned := make(chan string, 16)
 	r := newRigHooked(t, Options{
 		Chain: ChainPolicy{RetryForeignTurn: true},
-		Index: IndexOptions{Store: idx, CWD: "/w", Provider: "cursor"},
+		Index: IndexOptions{Store: idx, CWD: "/w", Provider: "grok"},
 	}, agent.EventLogOptions{NoPrimary: true},
 		&hooks{retryTick: ticks, turnReturned: func(id string) { returned <- id }})
 
@@ -2017,7 +2017,7 @@ func TestBothKindsOfWriteContendOnARealFileLock(t *testing.T) {
 
 	store := newCountingStore()
 	r := newRig(t, Options{CrazeSessionID: "018f-the-thread", Index: IndexOptions{
-		Store: store, CWD: "/w", Provider: "cursor",
+		Store: store, CWD: "/w", Provider: "grok",
 		TitleLine: func(s string) string { return strings.TrimSpace(s) },
 	}})
 
@@ -2057,7 +2057,7 @@ func TestBothKindsOfWriteContendOnARealFileLock(t *testing.T) {
 	await(t, renamed, "SetTitle to return once the lock is free")
 	store.waitWrites(t, 2)
 
-	rows, err := (&sessions.Store{}).Recent("/w", "cursor", 0)
+	rows, err := (&sessions.Store{}).Recent("/w", "grok", 0)
 	if err != nil {
 		t.Fatalf("reading the index back: %v", err)
 	}
@@ -2104,7 +2104,7 @@ func TestFallbackTitleIsTheFirstLine(t *testing.T) {
 // TestIndexRecordsClaudesModel (plan 052 § C4): a claude session's row carries
 // the model it is on, every write; another provider's carries none.
 func TestIndexRecordsClaudesModel(t *testing.T) {
-	for _, tc := range []struct{ provider, want string }{{"claude", "haiku"}, {"cursor", ""}} {
+	for _, tc := range []struct{ provider, want string }{{"claude", "haiku"}, {"grok", ""}} {
 		idx := newFakeIndex()
 		w := newIndexWriter(IndexOptions{Store: idx, CWD: "/w", Provider: tc.provider}, "018f-the-thread",
 			func() agent.Snapshot { return agent.Snapshot{SessionID: "fake-1", CurrentModel: "haiku"} },
@@ -2127,7 +2127,7 @@ func TestIndexRecordsClaudesModel(t *testing.T) {
 
 // TestAModelChangeRewritesAClaudeRow (plan 052 § C4): a delta that moves the
 // model is, on its own, a write of the row for a provider whose rows carry the
-// model (cursor's never do: TestIndexRecordsClaudesModel).
+// model (grok's never do: TestIndexRecordsClaudesModel).
 func TestAModelChangeRewritesAClaudeRow(t *testing.T) {
 	idx := newFakeIndex()
 	r := newRigHooked(t, Options{Index: IndexOptions{
@@ -2149,7 +2149,7 @@ func TestAModelChangeRewritesAClaudeRow(t *testing.T) {
 // it.
 func TestIndexRecordsClaudesEffort(t *testing.T) {
 	effort := []agent.ConfigOption{{ID: "effort", Type: "select", Current: "low", SelectValues: []agent.SelectValue{{Value: "low"}, {Value: "high"}}}}
-	for _, tc := range []struct{ provider, want string }{{"claude", "low"}, {"cursor", ""}} {
+	for _, tc := range []struct{ provider, want string }{{"claude", "low"}, {"grok", ""}} {
 		idx := newFakeIndex()
 		w := newIndexWriter(IndexOptions{Store: idx, CWD: "/w", Provider: tc.provider}, "018f-the-thread",
 			func() agent.Snapshot {

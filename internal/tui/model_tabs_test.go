@@ -21,14 +21,14 @@ import (
 // chain ends on, re-resolving the steps on the model it switched to (X3) and
 // writing a note for each one it did not apply (X4).
 
-// cursorCatalogs is cursor's per-model catalog in the Stub (plan 025 §1.1, the
-// shapes F1's permodel fixtures carry): mode and model, then grok-4.6's effort
-// and fast, composer-2.5's fast alone, claude-opus-5's thinking, context,
-// effort and fast in the order cursor answers them, and glm-5.2's reasoning
-// select, whose vocabulary is not grok's. The current values are chosen so a
-// preselected value is never simply the first one, and each model's fast
-// starts off so a step that turns it on can be seen to land.
-func cursorCatalogs() map[string][]agent.ConfigOption {
+// acpCatalogs is an ACP agent's per-model catalog in the Stub (plan 025 §1.1):
+// mode and model, then grok-4.6's effort and fast, composer-2.5's fast alone,
+// claude-opus-5's thinking, context, effort and fast in the order the agent
+// answers them, and glm-5.2's reasoning select, whose vocabulary is not
+// grok's. The current values are chosen so a preselected value is never simply
+// the first one, and each model's fast starts off so a step that turns it on
+// can be seen to land.
+func acpCatalogs() map[string][]agent.ConfigOption {
 	models := []string{"grok-4.6", "composer-2.5", "claude-opus-5", "glm-5.2"}
 	values := func(vs ...string) []agent.SelectValue {
 		out := make([]agent.SelectValue, len(vs))
@@ -65,9 +65,9 @@ func cursorCatalogs() map[string][]agent.ConfigOption {
 	}
 }
 
-// cursorStub is a sized model over a Stub carrying cursorCatalogs, on model
+// acpCatalogStub is a sized model over a Stub carrying acpCatalogs, on model
 // current, with whatever the set-up published drained.
-func cursorStub(t *testing.T, current string) (Model, *Stub) {
+func acpCatalogStub(t *testing.T, current string) (Model, *Stub) {
 	t.Helper()
 	m := sized(t)
 	stub := stubOf(t, m)
@@ -80,7 +80,7 @@ func cursorStub(t *testing.T, current string) (Model, *Stub) {
 	}
 	stub.snap.CurrentModel = current
 	stub.mu.Unlock()
-	stub.SetModelCatalogs(cursorCatalogs())
+	stub.SetModelCatalogs(acpCatalogs())
 	m = republish(t, m)
 	stubDeltas(t, stub)
 	return m, stub
@@ -214,17 +214,19 @@ func TestModelDialogTabsComeFromTheCatalog(t *testing.T) {
 }
 
 // TestAnAdvertisedTabIsShownWhateverTheCapabilityBit is the rule written down
-// in catalogTabs (plan 025 design 4, CodeRabbit 11): grok's provider has no
-// FastToggle, and a fast option its catalog advertises is still a tab the
+// in catalogTabs (plan 025 design 4, CodeRabbit 11): antigravity's provider has
+// no FastToggle, and a fast option its catalog advertises is still a tab the
 // dialog draws and applies — while the chip, which the bit does gate, still
-// says nothing about it.
+// says nothing about it. (grok, which this pinned before, has the bit since
+// the unified build's per-model fast, plan 060 § B1:
+// TestGrokFastFollowsTheModel.)
 func TestAnAdvertisedTabIsShownWhateverTheCapabilityBit(t *testing.T) {
 	m := sized(t)
 	stub := stubOf(t, m)
-	stub.SetProvider(agent.GrokProvider())
+	stub.SetProvider(agent.AntigravityProvider())
 	m.recompute()
 	if m.caps().FastToggle {
-		t.Fatal("grok's provider has no fast toggle")
+		t.Fatal("antigravity's provider has no fast toggle")
 	}
 	m = openDialog(t, m)
 	view := plainView(m)
@@ -279,9 +281,9 @@ func TestFitModelDialogDropsRowsInThePinnedOrder(t *testing.T) {
 // (TestTheDialogsTabsFollowTheModel in plan 025 §4): the tabs are the current
 // model's, so a model switched to in the dialog is reopened onto exactly its
 // own — fast alone on composer-2.5, and on claude-opus-5 its four in the order
-// cursor answers them, each on the value the model holds.
+// the agent answers them, each on the value the model holds.
 func TestTheDialogsTabsFollowTheModel(t *testing.T) {
-	m, _ := cursorStub(t, "grok-4.6")
+	m, _ := acpCatalogStub(t, "grok-4.6")
 	m = openDialog(t, m)
 	if got := tabLabels(m.modelDialogTabs()); got != "effort fast" {
 		t.Fatalf("on grok-4.6 the tabs are %q", got)
@@ -413,7 +415,7 @@ func TestTheDialogReResolvesItsStepsOnTheModelItSwitchedTo(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, stub := cursorStub(t, "grok-4.6")
+			m, stub := acpCatalogStub(t, "grok-4.6")
 			stub.InstallConfigAs(tc.installAs)
 			m = openDialog(t, m)
 			m = typeInto(t, m, tc.filter)
@@ -520,7 +522,7 @@ func TestAnotherClientsModelChangeMidChainIsANote(t *testing.T) {
 				order = "the deltas, then the answer"
 			}
 			t.Run(tc.name+"/"+order, func(t *testing.T) {
-				m, stub := cursorStub(t, "grok-4.6")
+				m, stub := acpCatalogStub(t, "grok-4.6")
 				m = openDialog(t, m)
 				m = typeInto(t, m, tc.filter)
 				m = pressKey(t, m, "tab")
@@ -611,7 +613,7 @@ func (b *staleSets) count() int {
 // catalog its answer carries no longer lists the option (agent.ErrOptionGone).
 // That step is a note naming the model, and the steps after it still run.
 func TestAnOptionGoneIsANoteAndTheChainGoesOn(t *testing.T) {
-	m, stub := cursorStub(t, "claude-opus-5")
+	m, stub := acpCatalogStub(t, "claude-opus-5")
 	m = openDialog(t, m)
 	m = pressKey(t, m, "tab")
 	m = pressKey(t, m, "tab")
@@ -658,10 +660,10 @@ func TestEachStepIsJudgedOnTheLatestCatalog(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, stub := cursorStub(t, "grok-4.6")
+			m, stub := acpCatalogStub(t, "grok-4.6")
 			// grok-4.6 with claude-opus-5's context after its effort and fast,
 			// so one box on it moves all three, in that order.
-			cfg := cursorCatalogs()
+			cfg := acpCatalogs()
 			cfg["grok-4.6"] = append(cfg["grok-4.6"], agent.ConfigOption{
 				ID: "context", Name: "Context", Category: "model_config", Type: "select", Current: "1m",
 				SelectValues: []agent.SelectValue{{Value: "300k"}, {Value: "1m"}},
@@ -733,7 +735,7 @@ func TestATouchedChoiceIsJudgedOnTheDestination(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, stub := cursorStub(t, "grok-4.6")
+			m, stub := acpCatalogStub(t, "grok-4.6")
 			m = openDialog(t, m)
 			m = typeInto(t, m, "claude")
 			m = pressKey(t, m, "tab")
@@ -887,7 +889,7 @@ func TestALaterChoiceLandsAfterTheChangeStillOutstanding(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, "grok-4.6")
+				m, stub := acpCatalogStub(t, "grok-4.6")
 				writes := configWrites(stub)
 				waits := chainWaits(m)
 				held, release := stub.HoldNextSet()
@@ -956,7 +958,7 @@ func TestALaterChoiceLandsAfterTheChangeStillOutstanding(t *testing.T) {
 // Dropped for equalling the medium the chain read, it was lost to high.
 func TestAChoiceTheSessionAlreadyHoldsIsStillSent(t *testing.T) {
 	answerOrders(t, func(t *testing.T, deltasFirst bool) {
-		m, stub := cursorStub(t, "grok-4.6")
+		m, stub := acpCatalogStub(t, "grok-4.6")
 		writes := configWrites(stub)
 		m = openDialog(t, m)
 		m = pressKey(t, m, "tab")
@@ -1033,7 +1035,7 @@ func TestAChoiceForTheModelBeingSwitchedToWaitsForTheSwitch(t *testing.T) {
 	for _, sw := range claudeSwitches {
 		t.Run(sw.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, "grok-4.6")
+				m, stub := acpCatalogStub(t, "grok-4.6")
 				writes := configWrites(stub)
 				waits := chainWaits(m)
 				held, release := stub.HoldNextSet()
@@ -1135,7 +1137,7 @@ func startReversed(t *testing.T, waits <-chan struct{}, earlier, later tea.Cmd) 
 // lock first, xhigh overtook low, and low, sent last, won.
 func TestLaterChoicesLandInTheOrderTheyWereMade(t *testing.T) {
 	answerOrders(t, func(t *testing.T, deltasFirst bool) {
-		m, stub := cursorStub(t, "grok-4.6")
+		m, stub := acpCatalogStub(t, "grok-4.6")
 		writes := configWrites(stub)
 		waits := chainWaits(m)
 		held, release := stub.HoldNextSet()
@@ -1184,7 +1186,7 @@ func TestAChoiceForTheModelBeingSwitchedToWaitsForAnEarlierSwitch(t *testing.T) 
 	for _, sw := range claudeSwitches {
 		t.Run(sw.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, "grok-4.6")
+				m, stub := acpCatalogStub(t, "grok-4.6")
 				writes := configWrites(stub)
 				waits := chainWaits(m)
 				held, release := stub.HoldNextSet()
@@ -1239,7 +1241,7 @@ func TestAChainWhoseCommandNeverRunsStillRunsInItsPlace(t *testing.T) {
 	for _, sw := range claudeSwitches {
 		t.Run(sw.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, "grok-4.6")
+				m, stub := acpCatalogStub(t, "grok-4.6")
 				writes := configWrites(stub)
 				m, _ = sw.switchTo(t, m)                   // its command discarded, never run
 				m, low := applyEffort(t, m, "low", "left") // from grok-4.6's medium
@@ -1279,7 +1281,7 @@ func TestAChainWhoseCommandNeverRunsStillRunsInItsPlace(t *testing.T) {
 // once the delta is in, no later one would correct a settled xhigh.
 func TestAnEmptyInstalledValueSettlesAsItIs(t *testing.T) {
 	answerOrders(t, func(t *testing.T, deltasFirst bool) {
-		m, stub := cursorStub(t, "claude-opus-5")
+		m, stub := acpCatalogStub(t, "claude-opus-5")
 		stub.InstallConfigAs(func(id, value string) string {
 			if id == "effort" {
 				return ""
@@ -1380,7 +1382,7 @@ func TestADuplicateIDKeepsOneOccurrenceAndItsRole(t *testing.T) {
 // either leave the focus and the choice standing, again valid on the model
 // they were chosen for (repaired; plan 025 X13, astra r4 item 5).
 func TestTheFocusedTabsOptionGoingHandsTheFocusBack(t *testing.T) {
-	m, stub := cursorStub(t, "claude-opus-5")
+	m, stub := acpCatalogStub(t, "claude-opus-5")
 	m = openDialog(t, m)
 	for range 3 {
 		m = pressKey(t, m, "tab") // thinking, context, effort
@@ -1442,7 +1444,7 @@ func TestTheFocusedTabsOptionGoingHandsTheFocusBack(t *testing.T) {
 // tab; another client's switch to claude-opus-5 brings four, each drawn and
 // reached on its option's own value, and Enter with nothing moved sends none.
 func TestATabThatAppearsWhileOpenIsSeeded(t *testing.T) {
-	m, stub := cursorStub(t, "composer-2.5")
+	m, stub := acpCatalogStub(t, "composer-2.5")
 	m = openDialog(t, m)
 	if got := tabLabels(m.modelDialogTabs()); got != "fast" {
 		t.Fatalf("tabs %q", got)
@@ -1472,7 +1474,7 @@ func TestATabThatAppearsWhileOpenIsSeeded(t *testing.T) {
 // takes the focus when clicked, the footer is no option, and a list row still
 // picks its model — every row counted off the plan the renderer drew.
 func TestClicksLandOnTheFourTabs(t *testing.T) {
-	m, _ := cursorStub(t, "claude-opus-5")
+	m, _ := acpCatalogStub(t, "claude-opus-5")
 	m = openDialog(t, m)
 	r := m.lay.Dialog
 	for _, tc := range []struct{ row, id string }{
@@ -1508,7 +1510,7 @@ func TestClicksLandOnTheFourTabs(t *testing.T) {
 // filter, in that order, and keeps the four tabs; every row fits its width;
 // and a click lands only on a row that was drawn.
 func TestTheFourTabDialogAt40x12(t *testing.T) {
-	m, _ := cursorStub(t, "claude-opus-5")
+	m, _ := acpCatalogStub(t, "claude-opus-5")
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 	m = tm.(Model)
 	m = openDialog(t, m)

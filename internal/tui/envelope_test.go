@@ -36,7 +36,7 @@ func plantChip(m Model) Model {
 // TestShellContextNeverReachesTheScreen's twin: every route by which text
 // that went to the agent becomes a row — the client's own send, a row the
 // engine drained, a transcript replayed at load, an interjection's echo —
-// and the index title, on cursor, grok and native, with the envelope alone
+// and the index title, on grok and native, with the envelope alone
 // and with the shell context block it leads when both are there. None of them
 // may show the envelope, its tag or the path it names; all of them show the
 // chip.
@@ -58,7 +58,6 @@ func TestAttachmentEnvelopeNeverReachesTheScreen(t *testing.T) {
 			name     string
 			provider agent.Provider
 		}{
-			{"cursor", agent.CursorProvider()},
 			{"grok", agent.GrokProvider()},
 			{"native", agent.NativeProvider()},
 		} {

@@ -690,7 +690,7 @@ func TestANonVisionModelSaysItGetsAPlaceholder(t *testing.T) {
 	m.snap.CurrentModel = alias
 	m.snap.Models = []agent.ModelInfo{{ID: alias, Name: name}}
 	if vc := m.visionCheck(); vc != (visionCheck{}) {
-		t.Fatalf("a cursor session checked its model's sight: %+v", vc)
+		t.Fatalf("a grok session checked its model's sight: %+v", vc)
 	}
 	m.snap.Provider = agent.NativeProvider().Info()
 	if got := m.visionCheck(); got != vc {

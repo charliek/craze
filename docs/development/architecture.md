@@ -1,8 +1,8 @@
 # Architecture
 
 craze drives external coding agents and its own built-in harness behind one
-`agent.Session` interface. It owns the chrome; `cursor-agent`, `grok`, Claude
-Code's adapter and Antigravity's `agy` speak ACP (`internal/acp`), OpenAI's
+`agent.Session` interface. It owns the chrome; `grok`, Claude Code's adapter
+(`claude-agent-acp`) and Antigravity's `agy` speak ACP (`internal/acp`), OpenAI's
 `codex` speaks `codex app-server` JSON-RPC 2.0 (`internal/codexrpc`), and
 `craze-fake-agent` stands in for them in tests. The **native** provider runs
 its agent loop, tools and model clients inside craze (`internal/harness`),
@@ -15,10 +15,10 @@ provider is chosen.
 flowchart LR
   tui["TUI / prompt"] --> session["agent.Session"]
   session --> client["acp.Client"]
-  client --> cursor["cursor-agent acp"]
   client --> grok["grok agent stdio"]
-  cursor -->|"session/update, permission, ask, plan"| client
+  client --> acpstd["claude-agent-acp / agy acp"]
   grok -->|"session/update, x.ai ask/plan, prompt_complete"| client
+  acpstd -->|"session/update, permission, elicitation"| client
   client --> session
   session --> codexrpc["codexrpc.Client"]
   codexrpc --> codex["codex app-server"]
@@ -65,7 +65,7 @@ The diagram shows the session layer. Around it, a session runs in a
 | `internal/paths` | Where craze's own files live: the home directory, the craze directory and its fixed names |
 | `internal/plugin` | Tests only: checks the Claude Code plugin the repository ships (`.claude-plugin/`, `agents/`, `skills/`) |
 | `internal/textdiff` | Diff hunks for edit tools |
-| `cmd/craze-fake-agent` | Scripted ACP stdio server (`echo`, `todos`, `diff`, `ask`, `plan`, …) |
+| `cmd/craze-fake-agent` | Scripted ACP stdio server (`echo`, `tasks`, `diff`, `ask`, `plan`, …) |
 | `cmd/craze-fake-host` | Scripted control-socket server, driven by the same wire fixtures as `internal/fakehost` |
 
 ## Session
@@ -79,7 +79,7 @@ The diagram shows the session layer. Around it, a session runs in a
 | `tool` | Tool call create/update (merged by id, per session for a child) |
 | `user` | A chunk of a sub-agent's prompt (always carries `Agent`) |
 | `subagent` | Sub-agent lifecycle: spawned / progress / finished |
-| `todos` | Cursor todo list replace or merge |
+| `todos` | The agent's todo list, replaced whole: an ACP `plan` update (grok, claude), Codex's plan steps or native's todo tool |
 | `permission` / `question` / `plan` | Blocking card |
 | `done` / `error` | Turn finished |
 | `meta` | Session snapshot (models, modes, commands, title) |
@@ -115,8 +115,7 @@ every forwarded update with the child id (`SessionNotification.Child`), so
 routing never depends on a session id the session layer holds. `agent.Session`
 keeps the per-child state (tools, prompt, progress counters) behind one
 `SubagentInfo` list on the snapshot; the TUI keeps one transcript per child
-and shows it read-only in the sub-agent view. Cursor has no child stream —
-the session synthesizes the same records from `cursor/task` receipts.
+and shows it read-only in the sub-agent view.
 
 ## Host and client
 
@@ -135,7 +134,7 @@ flowchart LR
   launcher -->|"control socket"| host
   attach["craze attach"] -->|"control socket"| host
   host --> engine["engine + agent.Session"]
-  engine --> agentproc["cursor-agent / grok / agy / codex / native harness"]
+  engine --> agentproc["grok / claude-agent-acp / agy / codex / native harness"]
 ```
 
 **The spawn handshake.** The launcher mints a host id and starts `craze
@@ -235,16 +234,22 @@ session's event stream or steered into a running turn. The one trace is
 usage: on native, the tokens a side question spends reach the session's
 stream as a usage update, which is how the session's total counts them. Native builds the request from the
 session's own context, so a provider's prefix cache still matches it. Grok
-answers through their one-shot `_x.ai/btw` method. Cursor has no
-equivalent, so `/btw` is not offered there. See [Side
+answers through its one-shot `_x.ai/btw` method. claude, antigravity and
+codex have no equivalent, so `/btw` is not offered there. See [Side
 questions](../reference/tui.md#side-questions-btw).
 
 ## Fake agent
 
-`craze-fake-agent` stands in for `cursor-agent acp`, `grok agent stdio` or
-`codex app-server`.
-Unknown arguments (including `acp`, `--force`, `agent`, `stdio`,
-`--always-approve`, `app-server` and `--listen`) are ignored so the binary can
-be pointed at with `--agent-bin`. Scripts are selected with `-script` or
-`CRAZE_FAKE_SCRIPT` (or `-codex-app-server` / `codex-*` scripts for the Codex
-JSON-RPC server). Grok scripts are prefixed `grok-`. See [Testing](testing.md).
+`craze-fake-agent` stands in for `grok agent stdio`, `claude-agent-acp`,
+`agy acp` or `codex app-server`.
+Unknown arguments (including `acp`, `--no-auto-update`, `agent`, `stdio`,
+`--always-approve`, `--dangerously-skip-permissions` and `--listen`) are
+ignored so the binary can be pointed at with `--agent-bin`. Scripts are
+selected with `-script` or `CRAZE_FAKE_SCRIPT`. A `codex-*` script runs the
+Codex JSON-RPC server, and so does a bare `app-server` argument (how craze
+starts `codex`): with it, a script that is not a `codex-` one becomes
+`codex-basic`. The base dialect is grok's unified build: an unprefixed
+script `<name>` is `grok-<name>` (the prefix stays as an alias), and
+`grok-legacy` (and `grok-legacy-prompt-dump`) answer as grok 1.0.x did; the
+`claude-`, `antigravity-` and `codex-` scripts speak their own agents'
+dialects. See [Testing](testing.md).

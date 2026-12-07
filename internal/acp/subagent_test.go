@@ -435,31 +435,6 @@ func TestMismatchedOuterParentRoutedByOuter(t *testing.T) {
 	cap.waitFor(t, 1, 1)
 }
 
-func TestCursorIgnoresSessionNotification(t *testing.T) {
-	p := newRawPipe(t) // cursor dialect
-	p.setSession(subTestParent)
-	seen := make(chan SubagentNotification, 1)
-	p.client.SetSubagentHandler(func(n SubagentNotification) { seen <- n })
-	got := make(chan SessionNotification, 4)
-	p.client.SetUpdateHandler(func(n SessionNotification) { got <- n })
-	p.send(t, nil, MethodGrokSessionNotificationWrapped, spawnedParams(subTestParent, subTestChild, "at1"))
-	p.send(t, nil, MethodGrokSessionNotification, spawnedParams(subTestParent, subTestChild, "at1"))
-	p.send(t, nil, MethodSessionUpdate, childUpdateParams(subTestChild, UpdateAgentMessage, "hi"))
-	select {
-	case n := <-seen:
-		t.Fatalf("cursor client must ignore session_notification: %+v", n)
-	case <-time.After(120 * time.Millisecond):
-	}
-	select {
-	case n := <-got:
-		t.Fatalf("cursor client must not route child updates: %+v", n)
-	case <-time.After(120 * time.Millisecond):
-	}
-	if d := p.client.DroppedUpdates(); d != 1 {
-		t.Fatalf("cursor drops the unrouted child update once, got %d", d)
-	}
-}
-
 func TestForeignSessionDropped(t *testing.T) {
 	p, cap := grokPipe(t)
 	p.send(t, nil, MethodSessionUpdate, childUpdateParams("other-session", UpdateAgentMessage, "NOPE"))
@@ -576,22 +551,9 @@ func TestToolNameNormalizedFromMeta(t *testing.T) {
 	if updates[0].ToolName != "spawn_subagent" {
 		t.Fatalf("ToolName %q", updates[0].ToolName)
 	}
-	// No _meta: empty, and cursor never stamps one.
+	// No _meta: empty.
 	if got := grokToolName(json.RawMessage(`{"sessionUpdate":"tool_call"}`)); got != "" {
 		t.Fatalf("want empty, got %q", got)
-	}
-	q := newRawPipe(t)
-	q.setSession("parent-1")
-	seen := make(chan SessionNotification, 1)
-	q.client.SetUpdateHandler(func(n SessionNotification) { seen <- n })
-	q.send(t, nil, MethodSessionUpdate, `{"sessionId":"parent-1","update":{"sessionUpdate":"tool_call","toolCallId":"c","title":"t","_meta":{"x.ai/tool":{"name":"spawn_subagent"}}}}`)
-	select {
-	case n := <-seen:
-		if n.ToolName != "" {
-			t.Fatalf("cursor ToolName must stay empty, got %q", n.ToolName)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("update never arrived")
 	}
 }
 
@@ -627,7 +589,8 @@ func TestNoChildEventsWithoutAllowlist(t *testing.T) {
 // mechanism in JSONL, so the two cancel orders are told apart by name:
 // cancel-late is cancel2.out (finished 400 ms after prompt_complete) and
 // cancel-early is cancel.out (the child finished completed before it).
-var subagentFixtures = []string{"subagent.jsonl", "two.jsonl", "cancel-late.jsonl", "cancel-early.jsonl"}
+// unified.jsonl is grok 2.0.13 [unified]'s (grok_unified_test.go).
+var subagentFixtures = []string{"subagent.jsonl", "two.jsonl", "cancel-late.jsonl", "cancel-early.jsonl", "unified.jsonl"}
 
 // fixtureParent and fixtureChild are the sanitized session ids the fixtures
 // use in place of the live uuids.
@@ -907,10 +870,11 @@ func TestGrokSubagentScriptsEndToEnd(t *testing.T) {
 			c.SetUpdateHandler(cap.addUpdate)
 			c.SetSubagentHandler(cap.addSubagent)
 			ctx := t.Context()
-			if _, err := c.Initialize(ctx); err != nil {
+			init, err := c.Initialize(ctx)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := c.Authenticate(ctx, AuthCursorLogin, nil); err != nil {
+			if err := c.Authenticate(ctx, advertisedAuth(init), nil); err != nil {
 				t.Fatal(err)
 			}
 			cwd := t.TempDir()

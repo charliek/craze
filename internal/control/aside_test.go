@@ -141,7 +141,7 @@ func checkNotices(t *testing.T, notices []protocol.AsideNoticeParams, id, text s
 }
 
 // TestAsideIsServedWhereTheSessionAnswersSideQuestions (plan 040 §3.2): a
-// session that answers no side questions — the plain Stub, as cursor's — has
+// session that answers no side questions — the plain Stub, as claude's — has
 // no aside in its info document, and both methods are refused unsupported,
 // reason aside_unsupported, whatever their params; one that does says aside:
 // true and answers, its answer streamed as aside notices to the connection

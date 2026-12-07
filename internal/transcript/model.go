@@ -53,8 +53,9 @@ type Options struct {
 	// carry it: a model restored from one is given it like a new one.
 	//
 	// The zero value hides nothing, and it is what a construction site with
-	// no capabilities to hand assumes — a probe, a unit test's model — since
-	// every shipped provider (cursor, grok, native) shows both cards.
+	// no capabilities to hand assumes — a probe, a unit test's model — as
+	// grok, claude and native show both cards (antigravity and codex hide
+	// plans).
 	Hidden HiddenAsks
 }
 
@@ -658,13 +659,11 @@ func (m *Model) History() History {
 // tools in the order their entries hold them — the row an update replaces in
 // place (Transcript.upsertTool) keeps its original position, so this is
 // creation order even across interleaved updates. A tool the model trimmed is
-// gone, exactly as State's Tools excludes it, and so is a todo tool: neither
-// ever becomes a KindTool entry (upsertTool drops a todo tool before one is
-// made, and a trimmed one is dropped from entries by bounds.go). Cut under the
-// lock like State; the caller owns every value, nested fields and all
-// (cloneTool): nothing it writes into one reaches the model. A bash job's
-// scope is left out (agent.IsBashJob, Mirror; plan 033 C10r): its running
-// command is no tool of the turn's.
+// gone, exactly as State's Tools excludes it: bounds.go drops it from
+// entries. Cut under the lock like State; the caller owns every value, nested
+// fields and all (cloneTool): nothing it writes into one reaches the model. A
+// bash job's scope is left out (agent.IsBashJob, Mirror; plan 033 C10r): its
+// running command is no tool of the turn's.
 func (m *Model) Tools() []agent.ToolEvent {
 	c := m.cut()
 	return c.tools()

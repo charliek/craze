@@ -196,7 +196,7 @@ func TestSimultaneousResumesLeaveOneBinding(t *testing.T) {
 // write, while the Set is still parked.
 func TestAClientWithARunningCommandIsNotRetired(t *testing.T) {
 	store := newGateStore()
-	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "cursor"}))
+	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "claude"}))
 	t.Cleanup(store.open)
 	held, releaseSet := h.stub.HoldNextSet()
 	t.Cleanup(releaseSet)

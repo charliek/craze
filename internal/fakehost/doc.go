@@ -39,10 +39,10 @@
 // streamed one aside notification per piece (the server's
 // control.AsideEachDelta, which every Host uses), and session.aside.cancel
 // served; the hold_aside op parks the next answer after its first piece.
-// Without it, the Host refuses both methods as cursor's host does
-// (aside_unsupported). cmd/craze-fake-host has no flag for it yet. Its slash
-// (Options.Slash, plan 043 C2) makes the session the Stub as one that
-// publishes the slash catalog (tui.Stub.PublishSlash):
+// Without it, the Host refuses both methods as a claude, antigravity or codex
+// session's host does (aside_unsupported). cmd/craze-fake-host has no flag
+// for it yet. Its slash (Options.Slash, plan 043 C2) makes the session the
+// Stub as one that publishes the slash catalog (tui.Stub.PublishSlash):
 // capabilities.slashCatalog, the slash section in the install and so in every
 // attach's snapshot, and the set_commands and set_skills ops publishing a
 // commands update and a scan's result as a live session does. The same line's

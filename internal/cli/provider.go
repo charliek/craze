@@ -10,6 +10,7 @@ import (
 
 	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/errkind"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/tui"
 )
 
@@ -48,9 +49,20 @@ func joinOrPlain(names []string) string {
 
 // unknownProviderError is every command's refusal of a --provider that names
 // no provider: a usage error that quotes the value — a recognised flag's,
-// given on purpose — and lists the ids.
+// given on purpose — and lists the ids. A retired id (internal/retired) is
+// refused the same way, with its note after: what to run instead (plan 060
+// A2).
 func unknownProviderError(id string) error {
-	return usageKindf(errkind.Config, "craze: unknown provider %q (want %s)", id, providerIDs)
+	return usageKindf(errkind.Config, "craze: unknown provider %q (want %s)%s", id, providerIDs, retiredSuffix(id))
+}
+
+// retiredSuffix is "; <note>" for a retired provider id, "" for any other:
+// what a refusal naming the id appends to its own words.
+func retiredSuffix(id string) string {
+	if note := retired.Note(id); note != "" {
+		return "; " + note
+	}
+	return ""
 }
 
 type resolvedProvider struct {
@@ -64,7 +76,7 @@ func registerProviderFlag(cmd *cobra.Command, dst *string) {
 }
 
 // providerUsage is --provider's help: every listed provider, grouped by its
-// transport — "cursor, grok, claude, antigravity (ACP agents), codex (codex
+// transport — "grok, claude, antigravity (ACP agents), codex (codex
 // app-server), or native (runs inside craze)". Computed from the registry, as
 // providerIDs is, so a new provider cannot be named in one and missing from
 // the other. "Runs inside craze" is the refusal's own wording (refuseInProcess)
@@ -108,25 +120,43 @@ func resolveProvider(cmd *cobra.Command, flag string, stderr io.Writer, hermetic
 		}
 	}
 	if hermetic {
-		return resolvedProvider{Provider: agent.CursorProvider(), Locked: true}, nil
+		return resolvedProvider{Provider: agent.DefaultProvider(), Locked: true}, nil
 	}
 	if env := strings.TrimSpace(os.Getenv(envProvider)); env != "" {
 		p, err := agent.ProviderByName(env)
 		if err != nil {
-			warnUnknownProvider(stderr, env)
-			return resolvedProvider{Provider: agent.CursorProvider(), Locked: locked, Fallback: true}, nil
+			return resolvedProvider{Provider: defaultFor(stderr, env, envProvider), Locked: locked, Fallback: true}, nil
 		}
 		return resolvedProvider{Provider: p, Locked: locked}, nil
 	}
 	if cfg := strings.TrimSpace(tui.ConfigProvider()); cfg != "" {
 		p, err := agent.ProviderByName(cfg)
 		if err != nil {
-			warnUnknownProvider(stderr, cfg)
-			return resolvedProvider{Provider: agent.CursorProvider(), Locked: locked, Fallback: true}, nil
+			return resolvedProvider{Provider: defaultFor(stderr, cfg, configSource), Locked: locked, Fallback: true}, nil
 		}
 		return resolvedProvider{Provider: p, Locked: locked}, nil
 	}
-	return resolvedProvider{Provider: agent.CursorProvider(), Locked: locked}, nil
+	return resolvedProvider{Provider: agent.DefaultProvider(), Locked: locked}, nil
+}
+
+// configSource names config.toml in the retired-provider warning.
+const configSource = "config.toml"
+
+// defaultFor is the provider a default path goes on with when the id it was
+// given (from source: config.toml or $CRAZE_PROVIDER) names none this craze
+// has, after saying so on w: a retired id's successor with the retired
+// warning (plan 060 A2), any other id the default provider with the
+// unknown-provider one. It is a fallback either way — never persisted, and
+// the config file is never rewritten.
+func defaultFor(w io.Writer, id, source string) agent.Provider {
+	if r, ok := retired.Lookup(id); ok {
+		if p, err := agent.ProviderByName(r.Successor); err == nil {
+			warnRetiredProvider(w, id, source)
+			return p
+		}
+	}
+	warnUnknownProvider(w, id)
+	return agent.DefaultProvider()
 }
 
 // envAgentBin is the environment's --agent-bin, read by acp's binary lookup.
@@ -161,7 +191,7 @@ func (b agentBin) resolves(p agent.Provider) bool {
 // CRAZE_AGENT_BIN — both only when p is the launch's own provider — then
 // `[agents].<p>` in config.toml, then p's own PATH candidates. launch is the
 // provider the command line resolved its own session to: --provider, else
-// $CRAZE_PROVIDER, else the config's, else cursor — the startup picker's
+// $CRAZE_PROVIDER, else the config's, else grok — the startup picker's
 // preselection, so another provider picked there is another provider — and
 // for a load (--continue, the resume picker's row) the row's, whose provider
 // a load always takes. CRAZE_AGENT_BIN is left to the agent's own lookup,
@@ -269,7 +299,16 @@ func warnUnknownProvider(w io.Writer, id string) {
 	if w == nil {
 		return
 	}
-	fmt.Fprintf(w, "craze: unknown provider %q, using cursor\n", id)
+	fmt.Fprintf(w, "craze: unknown provider %q, using %s\n", id, agent.DefaultProvider().Name())
+}
+
+// warnRetiredProvider is the retired id's warning (retired.Warning) on w, for
+// a default path that was given id from source.
+func warnRetiredProvider(w io.Writer, id, source string) {
+	if w == nil {
+		return
+	}
+	fmt.Fprintln(w, "craze: "+retired.Warning(id, source))
 }
 
 // persistProvider writes the provider craze prompt just started as the default

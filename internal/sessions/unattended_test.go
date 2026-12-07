@@ -28,13 +28,13 @@ func TestUnattendedRoundTripsAndIsOmittedWhenUnset(t *testing.T) {
 	path := setIndex(t)
 	var s Store
 	rec := Unattended{Mode: "plan", PermissionMode: PermissionPrompt, Model: "m-1", Effort: ""}
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub", Unattended: &rec})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", CrazeID: "018f-person"})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub", Unattended: &rec})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws", CrazeID: "018f-person"})
 
-	if got := rowOf(t, &s, "cursor", "s1").Unattended; got == nil || *got != rec {
+	if got := rowOf(t, &s, "claude", "s1").Unattended; got == nil || *got != rec {
 		t.Fatalf("the marked row read back %+v, want %+v", got, rec)
 	}
-	if got := rowOf(t, &s, "cursor", "s2").Unattended; got != nil {
+	if got := rowOf(t, &s, "claude", "s2").Unattended; got != nil {
 		t.Fatalf("the unmarked row read back %+v", got)
 	}
 	b, err := os.ReadFile(path)
@@ -57,17 +57,17 @@ func TestUnattendedIsSetOnly(t *testing.T) {
 	setIndex(t)
 	var s Store
 	first := Unattended{Mode: "ask", PermissionMode: PermissionBypass, Model: "a", Effort: "high"}
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub", Unattended: &first})
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub", Title: "t", TitleKind: TitleKindAgent})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub", Unattended: &first})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub", Title: "t", TitleKind: TitleKindAgent})
 	other := Unattended{PermissionMode: PermissionPrompt}
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", Unattended: &other})
-	if got := rowOf(t, &s, "cursor", "s1").Unattended; got == nil || *got != first {
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", Unattended: &other})
+	if got := rowOf(t, &s, "claude", "s1").Unattended; got == nil || *got != first {
 		t.Fatalf("the record became %+v, want the first %+v", got, first)
 	}
 
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws"})
-	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "cursor", CWD: "/ws", Unattended: &other})
-	if got := rowOf(t, &s, "cursor", "s2").Unattended; got == nil || *got != other {
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws"})
+	mustUpsert(t, &s, Row{SessionID: "s2", Provider: "claude", CWD: "/ws", Unattended: &other})
+	if got := rowOf(t, &s, "claude", "s2").Unattended; got == nil || *got != other {
 		t.Fatalf("an unmarked row was given %+v, want %+v", got, other)
 	}
 }
@@ -82,22 +82,22 @@ func TestANewRowOfAMarkedThreadInheritsItsRecord(t *testing.T) {
 	setIndex(t)
 	var s Store
 	rec := Unattended{Mode: "plan", PermissionMode: PermissionPrompt, Model: "m-1", Effort: "low"}
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub", Unattended: &rec})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub", Unattended: &rec})
 
-	mustUpsert(t, &s, Row{SessionID: "s1-loaded", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub"})
-	if got := rowOf(t, &s, "cursor", "s1-loaded").Unattended; got == nil || *got != rec {
+	mustUpsert(t, &s, Row{SessionID: "s1-loaded", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub"})
+	if got := rowOf(t, &s, "claude", "s1-loaded").Unattended; got == nil || *got != rec {
 		t.Fatalf("the load's new row has %+v, want the thread's %+v", got, rec)
 	}
 	mine := Unattended{PermissionMode: PermissionBypass}
-	mustUpsert(t, &s, Row{SessionID: "s1-again", Provider: "cursor", CWD: "/ws", CrazeID: "018f-sub", Unattended: &mine})
-	if got := rowOf(t, &s, "cursor", "s1-again").Unattended; got == nil || *got != rec {
+	mustUpsert(t, &s, Row{SessionID: "s1-again", Provider: "claude", CWD: "/ws", CrazeID: "018f-sub", Unattended: &mine})
+	if got := rowOf(t, &s, "claude", "s1-again").Unattended; got == nil || *got != rec {
 		t.Fatalf("a marked writer's new row has %+v, want the thread's %+v", got, rec)
 	}
 
-	mustUpsert(t, &s, Row{SessionID: "p1", Provider: "cursor", CWD: "/ws", CrazeID: "018f-person"})
-	mustUpsert(t, &s, Row{SessionID: "p0", Provider: "cursor", CWD: "/ws"})
+	mustUpsert(t, &s, Row{SessionID: "p1", Provider: "claude", CWD: "/ws", CrazeID: "018f-person"})
+	mustUpsert(t, &s, Row{SessionID: "p0", Provider: "claude", CWD: "/ws"})
 	for _, sid := range []string{"p1", "p0"} {
-		if got := rowOf(t, &s, "cursor", sid).Unattended; got != nil {
+		if got := rowOf(t, &s, "claude", sid).Unattended; got != nil {
 			t.Fatalf("row %s inherited %+v from another thread", sid, got)
 		}
 	}
@@ -110,19 +110,19 @@ func TestANewRowOfAMarkedThreadInheritsItsRecord(t *testing.T) {
 func TestAnUnattendedObjectRoundTripsThroughAnOlderShape(t *testing.T) {
 	path := setIndex(t)
 	writeRaw(t, path,
-		`{"sessionId":"s1","provider":"cursor","cwd":"/ws","title":"t","pinned":false,"crazeId":"018f-a",`+
+		`{"sessionId":"s1","provider":"claude","cwd":"/ws","title":"t","pinned":false,"crazeId":"018f-a",`+
 			`"unattended":{"mode":"plan","permissionMode":"bypass","model":"","effort":"","fast":true},`+
 			`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z"}`+"\n"+
-			`{"sessionId":"s2","provider":"cursor","cwd":"/ws","title":"t","pinned":false,"unattended":"odd",`+
+			`{"sessionId":"s2","provider":"claude","cwd":"/ws","title":"t","pinned":false,"unattended":"odd",`+
 			`"createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z"}`+"\n")
 	var s Store
-	if got := rowOf(t, &s, "cursor", "s1").Unattended; got == nil || got.Mode != "plan" || got.PermissionMode != PermissionBypass {
+	if got := rowOf(t, &s, "claude", "s1").Unattended; got == nil || got.Mode != "plan" || got.PermissionMode != PermissionBypass {
 		t.Fatalf("the record read %+v", got)
 	}
-	if got := rowOf(t, &s, "cursor", "s2").Unattended; got != nil {
+	if got := rowOf(t, &s, "claude", "s2").Unattended; got != nil {
 		t.Fatalf("a non-object read as %+v", got)
 	}
-	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "cursor", CWD: "/ws"})
+	mustUpsert(t, &s, Row{SessionID: "s1", Provider: "claude", CWD: "/ws"})
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

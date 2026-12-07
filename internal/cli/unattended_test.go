@@ -41,11 +41,12 @@ func servedOptions(t *testing.T, argv ...string) agent.Options {
 // TestServeUnattendedIsCrazePromptsPolicy (P2, the hunt's "Interactive: false
 // must not leak"): --unattended is Interactive false and craze prompt's own
 // approval policy — permissions allowed under force, parked under --no-force,
-// questions answered with their first option — but for an ACP provider (here
-// cursor) a plan returned, not accepted (X28); and craze serve without it
-// builds the interactive session it always has, with no policy of its own
-// (EffectiveApproval's derived one). The rest of the policy is
-// headlessApproval's, the one craze prompt runs (TestPromptsPolicyIsHeadless).
+// questions answered with their first option — but for an ACP provider
+// (here grok, the default) a plan returned, not accepted (X28); and craze
+// serve without it builds the interactive session it always has, with no
+// policy of its own (EffectiveApproval's derived one). The rest of the policy
+// is headlessApproval's, the one craze prompt runs
+// (TestPromptsPolicyIsHeadless).
 func TestServeUnattendedIsCrazePromptsPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -71,18 +72,18 @@ func TestServeUnattendedIsCrazePromptsPolicy(t *testing.T) {
 
 // TestPromptsPolicyIsHeadless: craze prompt's session runs headlessApproval's
 // policy — the one unattendedPolicy hands an unattended host — so the two
-// cannot drift apart: whole for a native session, and for an ACP one (cursor,
-// grok; nil is cursor) all but the plan, which an unattended host returns
+// cannot drift apart: whole for a native session, and for an ACP one (grok,
+// claude; nil is grok) all but the plan, which an unattended host returns
 // (X28) where craze prompt accepts it (unchanged: v2 parity).
 func TestPromptsPolicyIsHeadless(t *testing.T) {
-	native, cursor := agent.NativeProvider(), agent.CursorProvider()
+	native, claude := agent.NativeProvider(), agent.ClaudeProvider()
 	grok := agent.GrokProvider()
 	for _, force := range []bool{true, false} {
 		o := (&promptOpts{force: force}).agentOptions("/w", headlessApproval(force), nil)
 		if o.Approval == nil || o.Approval.Plan != agent.ApprovalAccept {
 			t.Fatalf("craze prompt's plan policy changed: %+v", o.Approval)
 		}
-		for _, p := range []*agent.Provider{nil, &cursor, &grok, &native} {
+		for _, p := range []*agent.Provider{nil, &claude, &grok, &native} {
 			u := agent.Options{Force: force, Provider: p}
 			unattendedPolicy(&u)
 			want := *o.Approval
@@ -106,15 +107,15 @@ func TestAnUnattendedHostRecordsItsStartSettings(t *testing.T) {
 		argv []string
 		want *sessions.Unattended
 	}{
-		{"unattended", []string{"--unattended", "--plan", "--no-force", "--model", "m-1", "--effort", "low"},
-			&sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "m-1", Effort: "low"}},
+		{"unattended", []string{"--unattended", "--plan", "--no-force", "--model", "gpt-6.2-sol", "--effort", "low"},
+			&sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "gpt-6.2-sol", Effort: "low"}},
 		{"unattended, defaults", []string{"--unattended"}, &sessions.Unattended{PermissionMode: sessions.PermissionBypass}},
 		{"attended", []string{"--plan"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, ws := serveHome(t)
 			t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-			r := runServeIn(t, hostEnv{}, append([]string{"--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "cursor"}, tc.argv...)...)
+			r := runServeIn(t, hostEnv{}, append([]string{"--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "grok"}, tc.argv...)...)
 			e := r.waitServing(t, env, true)
 			promptUnattached(t, e, "a task")
 			waitLastTurn(t, e)
@@ -135,7 +136,7 @@ func TestAResumeOfAMarkedSessionIsInteractive(t *testing.T) {
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	rec := sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "m-1"}
 	crazeID := "0199c0de-4444-7000-8000-00000000d004"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: crazeID,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: crazeID,
 		Title: "a sub-agent's", Unattended: &rec})
 	seeded := indexRowByID(t, crazeID).UpdatedAt
 	built := recordBuilt(t)

@@ -1,8 +1,8 @@
 # craze
 
-A Linux and macOS terminal UI for coding agents. It talks ACP to
-[Cursor CLI](https://cursor.com/cli) (`cursor-agent acp`),
-[Grok CLI](https://docs.x.ai/build/cli/headless-scripting) (`grok`), Google's
+A Linux and macOS terminal UI for coding agents. It talks ACP to the
+[Grok CLI](https://docs.x.ai/build/cli/headless-scripting) (`grok`, whose
+unified build also runs Cursor's models), Google's
 Antigravity CLI (`agy`, [the antigravity provider](reference/configuration.md#the-antigravity-provider)) or your own
 Claude Code on your Claude plan ([Claude on your plan](getting-started/claude.md)),
 talks JSON-RPC to OpenAI's Codex CLI (`codex app-server`,
@@ -37,9 +37,10 @@ terminal: `craze ps` lists them, `craze attach` and `craze -c` rejoin one,
 - **Grouped tool calls.** Open individual groups with the keyboard and preview
   eight terminal themes, including high contrast. [Transcript layouts](reference/tui.md#transcript-layouts)
 
-- **A TUI over six providers.** `cursor`, `grok`, `claude`, `antigravity`, `codex` and the built-in
+- **A TUI over five providers.** `grok` (the default), `claude`, `antigravity`, `codex` and the built-in
   `native` agent share one set of keys, cards and slash commands
-  ([TUI reference](reference/tui.md)).
+  ([TUI reference](reference/tui.md)). Cursor's models run on grok; the
+  `cursor` provider is gone ([Upgrading](getting-started/upgrading.md#the-cursor-provider-is-gone)).
 - **Claude on your plan.** Your own Claude Code on your Claude Pro or Max
   plan, with its plan usage on the status row and a guard that stops a
   session Claude says is billing extra usage
@@ -66,7 +67,7 @@ terminal: `craze ps` lists them, `craze attach` and `craze -c` rejoin one,
   refuses a model, effort or `--fast` a native model cannot take before it starts
   a session ([model checks](reference/cli.md#model-checks)).
 - **Claude Code sub-agents.** A plugin hands a task to a craze session on a
-  native, Grok, Cursor, Antigravity (Gemini) or Codex model, and returns the result ([Claude Code](getting-started/claude-code.md)).
+  native, Grok (Cursor's models included), Antigravity (Gemini) or Codex model, and returns the result ([Claude Code](getting-started/claude-code.md)).
 - **Side questions.** `/btw <question>` asks a quick question without adding to
   the session ([TUI reference](reference/tui.md#side-questions-btw)).
 - **Effort and speed.** `--effort` and `--fast`/`--no-fast` start a model at a
@@ -101,10 +102,11 @@ To run craze you need:
     - the **native provider** (`--provider native`), which needs none of the
       CLIs below: only a model provider's API key, or a ChatGPT plan sign-in
       (`craze auth login chatgpt`); or
-    - one of: the [Cursor CLI](https://cursor.com/cli), with a working login
-      (`cursor-agent login`, the same binary is also installed as `agent`); or
-      the [Grok CLI](https://docs.x.ai/build/cli/headless-scripting) (`grok`),
-      with `grok login` or `XAI_API_KEY` set; or Claude Code signed in to a
+    - one of: the [Grok CLI](https://docs.x.ai/build/cli/headless-scripting)
+      (`grok`), signed in — the unified build that
+      [Cursor's installer](https://cursor.com/cli) puts in place signs in
+      through cursor.com and also runs Cursor's models; an older grok takes
+      `grok login` or `XAI_API_KEY`; or Claude Code signed in to a
       Claude Pro or Max plan, with the `claude-agent-acp` adapter
       ([Claude on your plan](getting-started/claude.md)); or the Antigravity
       CLI (`agy`), signed in with `agy acp --login`

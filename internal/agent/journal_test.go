@@ -201,7 +201,7 @@ func TestJournalLiveSessionWritesOneFile(t *testing.T) {
 
 	lines := assertOneJournal(t, dir, w, s.Incarnation())
 	assertHeader(t, lines, map[string]any{
-		"incarnation": s.Incarnation(), "provider": "cursor", "agentBinary": opts.Binary,
+		"incarnation": s.Incarnation(), "provider": "grok", "agentBinary": opts.Binary,
 		"cwd": opts.Workspace, "force": true, "interactive": true, "mode": "",
 	})
 	notes := sessionNotes(lines)
@@ -544,9 +544,10 @@ func TestJournalResumeWritesANewFile(t *testing.T) {
 		}
 		evs = append(evs, ev)
 	}
-	// TestLoadReplayIsBracketedAndStamped's shape, read back from the file —
-	// the install delta before the end bracket included.
-	want := []string{"replay:start", "user", "thought", "tool", "text", "meta", "replay:end"}
+	// TestGrokLoadReplayIsBracketedAndStamped's shape, read back from the
+	// file — grok's replayed sub-agent and the install delta before the end
+	// bracket included.
+	want := []string{"replay:start", "user", "thought", "tool", "subagent", "text", "meta", "replay:end"}
 	if got := eventShape(evs); !equalStrings(got, want) {
 		t.Fatalf("the resumed journal's events are %v, want %v", got, want)
 	}

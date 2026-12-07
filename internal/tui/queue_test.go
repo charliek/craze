@@ -23,6 +23,9 @@ func queueWorking(t *testing.T) (Model, *Stub) {
 	t.Helper()
 	isolateSkillsHome(t)
 	stub := NewStub()
+	// A provider that cannot interject, so Ctrl+L is send now: the path these
+	// tests pin. A test of interjection sets grok's.
+	stub.SetProvider(agent.AntigravityProvider())
 	stub.HangNext()
 	m := startStub(t, stub, t.TempDir(), 80, 24)
 	m.input.SetValue("go")
@@ -420,13 +423,13 @@ func TestCtrlLRefusedWhenTheAckFails(t *testing.T) {
 	}
 }
 
-func TestCtrlLOnCursorConfirmsThenSendsAfterSettle(t *testing.T) {
+func TestCtrlLWithoutInterjectConfirmsThenSendsAfterSettle(t *testing.T) {
 	m, stub := heldWorking(t)
 	m.input.SetValue("PINEAPPLE")
 	tm, _ := m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
 	m = tm.(Model)
 	if m.confirm == nil {
-		t.Fatal("cursor asks first")
+		t.Fatal("send now asks first")
 	}
 	if m.lay.ComposerRows != 1 {
 		t.Fatalf("the confirm is one line: %d", m.lay.ComposerRows)
@@ -512,12 +515,12 @@ func TestEscWhilePendingDropsItAndRestoresTheText(t *testing.T) {
 // fire the send. It is released at cleanup.
 func armedSendNow(t *testing.T, text string) (Model, *scriptedSession) {
 	t.Helper()
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	m = startScripted(t, m, sess, "go", scriptHeld())
 	m.input.SetValue(text)
 	m = pumpKey(t, m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
 	if m.confirm == nil {
-		t.Fatalf("setup: cursor asks first:\n%s", plainView(m))
+		t.Fatalf("setup: send now asks first:\n%s", plainView(m))
 	}
 	release := sess.HoldNextCancel()
 	t.Cleanup(release)
@@ -541,7 +544,7 @@ func armedSendNow(t *testing.T, text string) (Model, *scriptedSession) {
 // unchanged, both halves of it; a cancel of the model's own — Esc, Ctrl+C — still
 // draws the row from its own command's report (TestEscCancelFailedDrawsTheRow).
 func TestCancelFailedDropsThePendingSend(t *testing.T) {
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	m = startScripted(t, m, sess, "go", scriptHeld())
 	m.input.SetValue("PINEAPPLE")
 	m = pumpKey(t, m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
@@ -606,7 +609,7 @@ func TestCardHidesTheConfirm(t *testing.T) {
 }
 
 func TestCtrlCClearsEverythingPendingThenCancels(t *testing.T) {
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	m = startScripted(t, m, sess, "go", scriptHeld())
 	m = pumpEnter(t, m, "one")
 	m = pumpEnter(t, m, "two")
@@ -1287,7 +1290,7 @@ func TestConfirmDroppedWhenTheTurnEndsFirst(t *testing.T) {
 // what proves a released hold cannot land on a later turn — the turn below starts
 // only once the hold is back.
 func TestArmedSendDroppedByAnErroredTurn(t *testing.T) {
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	sc := scriptFailed(errors.New("boom")).held()
 	m = startScripted(t, m, sess, "go", sc)
 	m.input.SetValue("PINEAPPLE")

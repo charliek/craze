@@ -49,9 +49,9 @@ func (f *flakyIndex) reads() int {
 // answered session, or a legacy row by its provider session id — and says no
 // of the same rows with that saved row taken out (the negative control).
 func TestASnapshotSavesRunning(t *testing.T) {
-	saved := sessions.Row{SessionID: "p-7", Provider: "cursor", CWD: "/w", Title: "seven", CrazeID: sessionID(7)}
+	saved := sessions.Row{SessionID: "p-7", Provider: "grok", CWD: "/w", Title: "seven", CrazeID: sessionID(7)}
 	legacy := sessions.Row{SessionID: "legacy-1", Provider: "grok", CWD: "/w", Title: "a legacy row"}
-	other := sessions.Row{SessionID: "p-5", Provider: "cursor", CWD: "/w", Title: "five", CrazeID: sessionID(5)}
+	other := sessions.Row{SessionID: "p-5", Provider: "grok", CWD: "/w", Title: "five", CrazeID: sessionID(5)}
 	byHost := roster.Row{Host: roster.Host{ID: hostID(7), CrazeSessionID: sessionID(7)}, Status: roster.Connecting}
 	bySession := roster.Row{Host: roster.Host{ID: hostID(1)}, Status: roster.Reachable,
 		Session: &roster.Session{ID: sessionID(1), Provider: "grok", ProviderSessionID: "legacy-1"}}
@@ -87,16 +87,16 @@ func TestSavedIsThePollersSavedHalf(t *testing.T) {
 	}
 	at := func(h int) time.Time { return time.Date(2026, 9, 29, h, 0, 0, 0, time.UTC) }
 	idx := &flakyIndex{rows: []sessions.Row{
-		{SessionID: "p-7b", Provider: "cursor", CWD: "/w", Title: "newest of 7", CrazeID: sessionID(7), UpdatedAt: at(9)},
+		{SessionID: "p-7b", Provider: "grok", CWD: "/w", Title: "newest of 7", CrazeID: sessionID(7), UpdatedAt: at(9)},
 		{SessionID: "legacy", Provider: "grok", CWD: "/w", Title: "a legacy row", UpdatedAt: at(8)},
-		{SessionID: "p-7a", Provider: "cursor", CWD: "/w", Title: "older of 7", CrazeID: sessionID(7), UpdatedAt: at(7)},
-		{SessionID: "p-5", Provider: "cursor", CWD: "/w", Title: "five", CrazeID: sessionID(5), UpdatedAt: at(6)},
+		{SessionID: "p-7a", Provider: "grok", CWD: "/w", Title: "older of 7", CrazeID: sessionID(7), UpdatedAt: at(7)},
+		{SessionID: "p-5", Provider: "grok", CWD: "/w", Title: "five", CrazeID: sessionID(5), UpdatedAt: at(6)},
 		{SessionID: "p-x", Provider: "nosuch", CWD: "/w", Title: "unknown provider", CrazeID: "x", UpdatedAt: at(5)},
 	}}
 	s := roster.NewSaved(idx, func() string { return path })
 	// A running row as the hub lists it: its host by id and craze id, no
 	// socket, its session not read yet.
-	seven := roster.Row{Host: roster.HostOf(rundir.Entry{HostID: hostID(7), CrazeSessionID: sessionID(7), Provider: "cursor"}),
+	seven := roster.Row{Host: roster.HostOf(rundir.Entry{HostID: hostID(7), CrazeSessionID: sessionID(7), Provider: "grok"}),
 		Status: roster.Connecting}
 	if !s.Read([]roster.Row{seven}) {
 		t.Fatal("the first read said nothing changed")

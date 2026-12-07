@@ -213,7 +213,7 @@ func (s *nativeSession) dropChildTools(owners []string) {
 //
 // An agent call's row is a task row from here (plan 026 §3.9): the kind is
 // task and the row carries a TaskInfo, which is what makes the TUI draw it as
-// the task row it already draws for grok and cursor (ToolEvent.IsTask). What
+// the task row it already draws for grok (ToolEvent.IsTask). What
 // the task is arrives with its arguments (toolCalled).
 func (s *nativeSession) toolStarted(owner string, e harness.ToolStarted) {
 	s.publishTool(owner, e.ID, func(t *ToolEvent) {

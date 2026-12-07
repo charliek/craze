@@ -742,7 +742,7 @@ func TestAModelWithNoEffortRetiresOnItsRevision(t *testing.T) {
 func TestTwoRefusalsLandOnTheFoldsModel(t *testing.T) {
 	for _, secondFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("the second refusal first %v", secondFirst), func(t *testing.T) {
-			m, stub := cursorStub(t, "grok-4.6")
+			m, stub := acpCatalogStub(t, "grok-4.6")
 			m.input.SetValue("/model composer-2.5")
 			tm, first := m.Update(enter())
 			m = tm.(Model)

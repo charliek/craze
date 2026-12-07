@@ -21,7 +21,7 @@ import (
 const stderrCanary = "CANARY-AGENT-DIAGNOSTIC"
 
 // TestTUIKeepsTheAgentStderrOffTheTerminal: while craze owns the alt screen
-// nothing else may write to the terminal. cursor-agent writes diagnostics to its
+// nothing else may write to the terminal. An agent writes diagnostics to its
 // stderr whenever it likes, and internal/acp copies them straight through from a
 // goroutine of its own, so handing it the real stderr puts them on top of a
 // frame past every lock the renderer takes. They are buffered for the duration

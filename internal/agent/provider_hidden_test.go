@@ -76,7 +76,7 @@ func TestHiddenProviderRestoreRemovesIt(t *testing.T) {
 // second entry under one id would be removed along with the first.
 func TestRegisterHiddenProviderForTestRefusesATakenId(t *testing.T) {
 	hiddenForTest(t, "hush-once", "")
-	for _, id := range []string{"", cursorName, grokName, "hush-once"} {
+	for _, id := range []string{"", grokName, claudeName, "hush-once"} {
 		func() {
 			defer func() {
 				if recover() == nil {
@@ -103,8 +103,8 @@ func TestDisplayNameFallsBackToTheId(t *testing.T) {
 			t.Fatalf("%s snapshot label %q", p.Name(), got)
 		}
 	}
-	if got := (ProviderInfo{}).Label(); got != cursorName {
-		t.Fatalf("a zero snapshot is labelled %q, want cursor", got)
+	if got := (ProviderInfo{}).Label(); got != grokName {
+		t.Fatalf("a zero snapshot is labelled %q, want grok", got)
 	}
 	if got := (ProviderInfo{Name: "nosuch"}).Label(); got != "nosuch" {
 		t.Fatalf("an unknown id is labelled %q, want the id", got)

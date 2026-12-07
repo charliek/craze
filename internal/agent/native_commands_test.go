@@ -248,31 +248,13 @@ func TestNativeStartProjections(t *testing.T) {
 	}
 }
 
-// TestNativeIgnoresPluginDirs is A14: --plugin-dir is cursor-agent's flag by
-// another route, native reads no directory but its own three, and a session
-// handed one says so rather than starting with a menu quietly missing what
-// was asked for.
-func TestNativeIgnoresPluginDirs(t *testing.T) {
-	f := newNativeFixture(t)
-	dir := writeTree(t, filepath.Join(t.TempDir(), "extra"), map[string]string{
-		"commands/extra.md": commandFile("from a --plugin-dir", "extra body"),
-	})
-	s := startContent(t, f, Options{PluginDirs: []string{dir}},
-		map[string]string{".claude/commands/own.md": commandFile("the project's own", "own body")}, nil)
-
-	wantDisplays(t, s.Snapshot().Plugins, "own")
-	if !strings.Contains(s.diag.String(), "plugin dirs ignored for native") {
-		t.Fatalf("diagnostics %q do not say the dirs were ignored", s.diag.String())
-	}
-}
-
 // TestNativeProviderHasNoSkillScan pins §3.2's last clause. Everything native
 // offers is a PluginEntry and therefore expandable; a non-zero SkillScan would
 // have the TUI's rescanSkills add a second row for the same file, labelled
 // (skill) and expanding nothing.
 func TestNativeProviderHasNoSkillScan(t *testing.T) {
 	scan := NativeProvider().SkillScan()
-	if len(scan.RelRoots) != 0 || scan.SkipCursorPlugins || scan.NameFromDir {
+	if len(scan.RelRoots) != 0 {
 		t.Fatalf("the native provider advertises a skill scan: %+v", scan)
 	}
 }

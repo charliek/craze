@@ -182,7 +182,7 @@ func rewriteAttachReplies(t *testing.T, tp *tap, edit func(*protocol.SessionInfo
 // fallback said.
 func TestInfoBeforeAttachIsTheFallback(t *testing.T) {
 	h := newHost(t)
-	h.stub.SetProvider(agent.CursorProvider())
+	h.stub.SetProvider(agent.ClaudeProvider())
 	tp := newTap(t)
 	s := dialSession(t, h.path, tp, remote.SessionOptions{SessionID: h.sid(), Provider: "grok", Workspace: "/elsewhere"})
 	grok := agent.ProviderInfo{Name: "grok"}
@@ -213,11 +213,11 @@ func TestInfoBeforeAttachIsTheFallback(t *testing.T) {
 	if err := s.Start(tctx(t)); err != nil {
 		t.Fatal(err)
 	}
-	cursor := agent.CursorProvider()
+	claude := agent.ClaudeProvider()
 	info = s.Info()
 	st := h.eng.State()
 	switch {
-	case info.Provider != "cursor" || info.Label != cursor.DisplayName() || info.Capabilities != cursor.Capabilities():
+	case info.Provider != "claude" || info.Label != claude.DisplayName() || info.Capabilities != claude.Capabilities():
 		t.Fatalf("the host's provider after the attach: %+v", info)
 	case info.Workspace != "/work" || info.Incarnation != st.Incarnation || info.ProviderSessionID != st.SessionID:
 		t.Fatalf("the host's identities after the attach: %+v", info)
@@ -359,7 +359,7 @@ func TestReadyUpdatesInfoAndStartReturns(t *testing.T) {
 // Ready item's Err), or by the attach's own refusal (not_accepting,
 // start_failed, its cause) to one made after.
 func TestAStartFailureIsStartsError(t *testing.T) {
-	const why = "craze: cursor-agent exited: exit status 1"
+	const why = "craze: grok exited: exit status 1"
 	t.Run("told by the ready", func(t *testing.T) {
 		h := newHost(t, withoutStart())
 		s := dialSession(t, h.path, newTap(t), remote.SessionOptions{When: protocol.WhenNow})

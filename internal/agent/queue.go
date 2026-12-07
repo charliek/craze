@@ -65,8 +65,8 @@ type QueueEvent struct {
 }
 
 // PromptQueue is craze's own message queue. It is craze-side on purpose: grok
-// has a server queue and cursor has none, and one code path that behaves the
-// same on both is worth more than either.
+// has a server queue and not every provider does, and one code path that
+// behaves the same on all of them is worth more than any agent's own.
 //
 // Every method is one transaction, and the events it returns are the owner's
 // to publish. The owner is the engine (internal/engine), which calls these

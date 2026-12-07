@@ -45,7 +45,11 @@ type wireFrame struct {
 // newInProcess builds the least a session needs for Prompt and Cancel: a
 // client over the test's pipes, set as s.client with s.started, and a session
 // id taught through session/new, because Client.Cancel writes nothing without
-// one. wrap, when set, sits between the client and its pipe.
+// one. wrap, when set, sits between the client and its pipe. The session's
+// provider is the dialect's for grok and antigravity. The tests that are not
+// about a dialect run on antigravity's: its prompt goes out by the one
+// synchronous write every dialect but grok's and claude's shares (plan 060 C2
+// moved them there).
 func newInProcess(t *testing.T, dialect acp.DialectID, wrap func(io.Writer) io.Writer) *inProcess {
 	t.Helper()
 	clientR, serverW := io.Pipe()
@@ -73,9 +77,13 @@ func newInProcess(t *testing.T, dialect acp.DialectID, wrap func(io.Writer) io.W
 		}
 	}()
 	var opts Options
-	if dialect == acp.DialectGrok {
+	switch dialect {
+	case acp.DialectGrok:
 		grok := GrokProvider()
 		opts.Provider = &grok
+	case acp.DialectAntigravity:
+		agy := AntigravityProvider()
+		opts.Provider = &agy
 	}
 	p.s = newTestSession(t, opts)
 	p.s.mu.Lock()
@@ -477,7 +485,8 @@ func callReceipts(log *eventLog) []string {
 }
 
 // TestCancelWaitsForThePromptToBeWritten is issue #18 made deterministic,
-// against the real fake agent. The prompt is parked at the seam — its turn
+// against the real fake agent (grok-callorder: on grok, plan 060 C2). The
+// prompt is parked at the seam — its turn
 // open, inPrompt true, nothing written — and Cancel runs while it sits there,
 // which is the window Esc-right-after-Enter lands in. The barrier is
 // Cancel's own mark: from then on its write can only come after the wire
@@ -491,7 +500,7 @@ func callReceipts(log *eventLog) []string {
 // noting arrivals, so it may read `prompt` or `prompt,cancel`. Prompt B's is
 // written after both, and is exact.
 func TestCancelWaitsForThePromptToBeWritten(t *testing.T) {
-	s := startScript(t, "callorder", true)
+	s := startGrokScript(t, "grok-callorder", true)
 	log := collect(t, s)
 	seam := holdBeforeWire(t)
 
@@ -596,7 +605,7 @@ func TestCancelDecidesOnTheWireOutcome(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newInProcess(t, acp.DialectCursor, nil)
+			p := newInProcess(t, acp.DialectAntigravity, nil)
 			s := p.s
 			var wire *turnWire
 			if !tc.noWire {
@@ -673,7 +682,7 @@ const (
 // whether a prompt of craze's own was written first or nothing was running.
 func TestCancelReportsAFailedCancelWrite(t *testing.T) {
 	t.Run("no turn", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		_ = p.serverR.Close()
 		outcome, err := p.s.Cancel(t.Context())
 		if !errors.Is(err, io.ErrClosedPipe) {
@@ -686,7 +695,7 @@ func TestCancelReportsAFailedCancelWrite(t *testing.T) {
 		}
 	})
 	t.Run("a written prompt", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, nil)
+		p := newInProcess(t, acp.DialectAntigravity, nil)
 		out := promptOn(p.s, "hi")
 		req := p.expect(t, acp.MethodSessionPrompt)
 		_ = p.serverR.Close()
@@ -730,7 +739,7 @@ func TestCancelReportsAFailedCancelWrite(t *testing.T) {
 func TestCancelIsBoundedByItsContextWhileItsWriteIsInTheAgentsPipe(t *testing.T) {
 	t.Run("no turn", func(t *testing.T) {
 		writing := make(chan struct{}, 1)
-		p := newInProcess(t, acp.DialectCursor, watchCancelWrites(writing))
+		p := newInProcess(t, acp.DialectAntigravity, watchCancelWrites(writing))
 		cancelCtx, cancel := context.WithCancel(t.Context())
 		cancelled := cancelOutcomeOn(cancelCtx, p.s)
 		// The write is in the pipe: nothing has asked for a frame, so nothing
@@ -753,7 +762,7 @@ func TestCancelIsBoundedByItsContextWhileItsWriteIsInTheAgentsPipe(t *testing.T)
 	})
 	t.Run("a written prompt", func(t *testing.T) {
 		writing := make(chan struct{}, 1)
-		p := newInProcess(t, acp.DialectCursor, watchCancelWrites(writing))
+		p := newInProcess(t, acp.DialectAntigravity, watchCancelWrites(writing))
 		out := promptOn(p.s, "hi")
 		req := p.expect(t, acp.MethodSessionPrompt)
 		cancelCtx, cancel := context.WithCancel(t.Context())
@@ -783,7 +792,7 @@ func TestCancelIsBoundedByItsContextWhileItsWriteIsInTheAgentsPipe(t *testing.T)
 // caller's context and nothing else, and a Cancel that gave up writes nothing
 // afterwards — not when the prompt finally goes out, not ever.
 func TestCancelWaitIsBoundedByItsContext(t *testing.T) {
-	p := newInProcess(t, acp.DialectCursor, nil)
+	p := newInProcess(t, acp.DialectAntigravity, nil)
 	seam := holdBeforeWire(t)
 	out := promptOn(p.s, "hi")
 	seam.parked(t)
@@ -817,7 +826,7 @@ func TestCancelWaitIsBoundedByItsContext(t *testing.T) {
 // seam does not watch s.done, so the wire is still pending and the close is
 // the only thing that can end the wait; t.Cleanup still lets it go.
 func TestCancelWaitEndsWhenTheSessionCloses(t *testing.T) {
-	p := newInProcess(t, acp.DialectCursor, nil)
+	p := newInProcess(t, acp.DialectAntigravity, nil)
 	reached := make(chan struct{}, 1)
 	gate := make(chan struct{})
 	var once sync.Once
@@ -923,7 +932,7 @@ func TestCancelAroundARefusedOrFailedPrompt(t *testing.T) {
 	// The pipe itself still works — only the prompt's frame fails — so the
 	// silence is the decision, not a dead transport.
 	t.Run("pending before a failed write", func(t *testing.T) {
-		p := newInProcess(t, acp.DialectCursor, failPrompts)
+		p := newInProcess(t, acp.DialectAntigravity, failPrompts)
 		seam := holdBeforeWire(t)
 		out := promptOn(p.s, "mine")
 		seam.parked(t)
@@ -959,7 +968,7 @@ func TestEveryTurnSettlesItsWire(t *testing.T) {
 	}{
 		{
 			name:    "written and answered",
-			dialect: acp.DialectCursor,
+			dialect: acp.DialectAntigravity,
 			drive: func(t *testing.T, p *inProcess) {
 				req := p.expect(t, acp.MethodSessionPrompt)
 				p.reply(t, req.ID, map[string]string{"stopReason": acp.StopEndTurn})
@@ -971,7 +980,7 @@ func TestEveryTurnSettlesItsWire(t *testing.T) {
 			// reply does not take that back, and a cancel still has a turn to
 			// stop.
 			name:    "written, then the reply failed",
-			dialect: acp.DialectCursor,
+			dialect: acp.DialectAntigravity,
 			drive: func(t *testing.T, p *inProcess) {
 				req := p.expect(t, acp.MethodSessionPrompt)
 				p.replyErr(t, req.ID, "the turn failed")
@@ -1002,14 +1011,14 @@ func TestEveryTurnSettlesItsWire(t *testing.T) {
 		},
 		{
 			name:    "the write failed",
-			dialect: acp.DialectCursor,
+			dialect: acp.DialectAntigravity,
 			wrap:    failPrompts,
 			wantErr: true,
 			want:    wireFailed,
 		},
 		{
 			name:    "the connection was already closed",
-			dialect: acp.DialectCursor,
+			dialect: acp.DialectAntigravity,
 			before: func(t *testing.T, p *inProcess) {
 				if err := p.client.Conn().Close(); err != nil {
 					t.Fatal(err)

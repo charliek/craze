@@ -63,14 +63,13 @@ func (c *Client) noteActivity(msg *Message) {
 
 // turnActivity reports whether a notification is the agent doing something
 // with a prompt. Only turn content counts: agent_message_chunk,
-// agent_thought_chunk, tool_call, tool_call_update and plan updates, cursor's
-// todos and tasks, grok's sub-agent and turn events, the interjection
+// agent_thought_chunk, tool_call, tool_call_update and plan updates, grok's sub-agent and turn events, the interjection
 // broadcast — and every request the agent sends (onRequest, not here). What is
 // about the session and not the prompt does not count: the catalog, the mode,
 // the config options, the title, usage, grok's model and session lists and its
 // summaries, and the echo of the user's own prompt (sessionLevelUpdate,
-// grokSessionLevel). An agent sends those whenever it likes — cursor's catalog
-// lands seconds after session/new, inside the first prompt as often as not —
+// grokSessionLevel). An agent sends those whenever it likes — a catalog can
+// land seconds after session/new, inside the first prompt as often as not —
 // and counting them refused resends no agent had begun on (the C3 gate flake).
 //
 // grok's prompt_complete and queue/changed are the turn's bookkeeping and are

@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/charliek/craze/internal/errkind"
+	"github.com/charliek/craze/internal/retired"
 )
 
 type Config struct {
@@ -51,20 +52,39 @@ const (
 var (
 	versionToken = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 	nameToken    = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	efforts      = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+	// efforts are the levels a target or --effort may name, lowest first:
+	// ClampEffort walks down this order, stopping above effortNone, the unified
+	// grok build's (and the ChatGPT plan's) no-reasoning level.
+	efforts = []string{effortNone, "minimal", "low", "medium", "high", "xhigh", "max"}
 )
+
+// effortNone is no reasoning at all: chosen only when asked for, never as a
+// clamp of another level (ClampEffort).
+const effortNone = "none"
 
 type configError string
 
 func (e configError) Error() string           { return string(e) }
 func (e configError) ErrorInfo() errkind.Info { return errkind.New(errkind.Config) }
 
+// KnownProvider reports whether id is a provider a route may name. A retired
+// one (internal/retired) is not: retiredProviderError says why.
 func KnownProvider(id string) bool {
 	switch id {
-	case "codex", "native", "claude", "antigravity", "cursor", "grok":
+	case "codex", "native", "claude", "antigravity", "grok":
 		return true
 	}
 	return false
+}
+
+// retiredProviderError is the config error for a retired provider id named
+// where a provider is asked for — what, a route or a caller — with the id's
+// note (plan 060 A2); nil for an id that is not retired.
+func retiredProviderError(what, id string) error {
+	if note := retired.Note(id); note != "" {
+		return configError(fmt.Sprintf("%s provider %q is retired; %s", what, id, note))
+	}
+	return nil
 }
 
 // Load overlays only routing tables. TOML errors can contain the source line
@@ -152,7 +172,15 @@ func (cfg Config) validate() error {
 			return configError("invalid target name, maker, effort, cap or version")
 		}
 		for _, r := range t.Routes {
-			if !KnownProvider(r.Provider) || strings.TrimSpace(r.Model) == "" || strings.ContainsAny(r.Model, " \r\n\t") {
+			// The provider is judged before the model, so a retired one is
+			// named with its note rather than lost in the generic refusal.
+			if !KnownProvider(r.Provider) {
+				if err := retiredProviderError(fmt.Sprintf("target %q route", name), r.Provider); err != nil {
+					return err
+				}
+				return configError("invalid target route provider or model")
+			}
+			if strings.TrimSpace(r.Model) == "" || strings.ContainsAny(r.Model, " \r\n\t") {
 				return configError("invalid target route provider or model")
 			}
 			if !slices.Contains([]string{"", Subscription, APIKey, Metered}, r.Billing) {

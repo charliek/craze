@@ -73,7 +73,7 @@ func answerOrders(t *testing.T, f func(t *testing.T, deltasFirst bool)) {
 }
 
 // TestModelEffortIsJudgedOnTheModelItSwitchesTo is design 5's four cases over
-// cursor's per-model catalog, plus the model left as it is: the model is read
+// acpCatalogs' per-model catalog, plus the model left as it is: the model is read
 // off the model list, and the effort is judged against the catalog the session
 // installed for the model it landed on — by role, whatever that model calls its
 // effort, and in its own spelling — then sent bound to that model. An effort
@@ -128,7 +128,7 @@ func TestModelEffortIsJudgedOnTheModelItSwitchesTo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, tc.from)
+				m, stub := acpCatalogStub(t, tc.from)
 				writes := configWrites(stub)
 				m = runSlashModel(t, m, stub, tc.line, deltasFirst)
 
@@ -201,7 +201,7 @@ func TestAnotherClientsModelChangeBeforeTheEffortIsANote(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			answerOrders(t, func(t *testing.T, deltasFirst bool) {
-				m, stub := cursorStub(t, "composer-2.5")
+				m, stub := acpCatalogStub(t, "composer-2.5")
 				writes := configWrites(stub)
 				tc.arm(stub)
 				m = runSlashModel(t, m, stub, "/model grok-4.6 low", deltasFirst)
@@ -271,9 +271,9 @@ func TestARefusedModelWithAnEffortIsTodaysRevert(t *testing.T) {
 // model's name, never split — whatever the current catalog advertises, since
 // that is the model being left. Every provider craze ships has the bit.
 func TestTheShorthandIsTheCapabilityBit(t *testing.T) {
-	m, _ := cursorStub(t, "composer-2.5")
+	m, _ := acpCatalogStub(t, "composer-2.5")
 	if !m.effortShorthand() {
-		t.Fatal("cursor has efforts, so the shorthand is on")
+		t.Fatal("the catalog has efforts, so the shorthand is on")
 	}
 	for _, p := range []agent.Provider{agent.GrokProvider(), agent.NativeProvider()} {
 		if !p.Capabilities().Effort {
@@ -297,10 +297,10 @@ func TestTheShorthandIsTheCapabilityBit(t *testing.T) {
 	}
 }
 
-// TestModelEffortOverTheLiveSession is design 5 over a real session and F1's
-// permodel script, cursor's wire: every switch is set_config_option(model, X),
-// whose reply installs X's catalog, and the effort is judged against it. The
-// session starts on grok-4.6 (effort high, fast on); the four cases run in a
+// TestModelEffortOverTheLiveSession is design 5 over a real session and the
+// fake's unified grok: every switch is set_config_option(model, X), whose
+// reply installs X's catalog, and the effort is judged against it. The
+// session starts on muse-spark-1.3 (effort high); the four cases run in a
 // row, each from where the last one left it.
 func TestModelEffortOverTheLiveSession(t *testing.T) {
 	isolateSkillsHome(t)
@@ -308,7 +308,7 @@ func TestModelEffortOverTheLiveSession(t *testing.T) {
 	ws := t.TempDir()
 	sess := agent.New(agent.Options{
 		Binary:    bin,
-		ExtraArgs: []string{"-script=permodel"},
+		ExtraArgs: []string{"-script=grok-echo"},
 		Workspace: ws,
 		Force:     true,
 		Stderr:    io.Discard,
@@ -318,12 +318,12 @@ func TestModelEffortOverTheLiveSession(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sess.Close() })
 
-	m := New(Config{Session: sess, Workspace: ws, Yolo: true, Model: "grok-4.6"})
+	m := New(Config{Session: sess, Workspace: ws, Yolo: true})
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = tm.(Model)
 	tm, _ = m.Update(startedMsg{})
 	m = applyPending(t, tm.(Model))
-	if got := m.modelLabel(); got != "Grok 4.6 (high · fast)" {
+	if got := m.modelLabel(); got != "Muse Spark 1.3 (high)" {
 		t.Fatalf("the session started as %q", got)
 	}
 
@@ -331,16 +331,18 @@ func TestModelEffortOverTheLiveSession(t *testing.T) {
 	for _, step := range []struct {
 		line, model, effortID, effort, label, note string
 	}{
-		// present → absent: nothing is sent to composer-2.5 — cursor would
-		// refuse an effort it lacks with "Unknown model config option", which
-		// would be an error row.
+		// present → absent: nothing is sent to composer-2.5, which has no
+		// effort option to take it.
 		{"/model composer-2.5 high", "composer-2.5", "", "", "Composer 2.5", "effort not applied: composer-2.5 has no effort"},
 		// absent → present: composer-2.5 has no effort to read the word by.
-		{"/model grok-4.6 xhigh", "grok-4.6", "effort", "xhigh", "Grok 4.6 (xhigh · fast)", ""},
-		// the effort under another id: glm-5.2's is `reasoning`, on high.
-		{"/model glm-5.2 max", "glm-5.2", "reasoning", "max", "GLM 5.2 (max)", ""},
-		// another vocabulary, on the model the session is already on.
-		{"/model glm-5.2 low", "glm-5.2", "reasoning", "max", "GLM 5.2 (max)", "effort not applied: glm-5.2 does not offer low"},
+		{"/model gpt-6.2-sol xhigh", "gpt-6.2-sol", "reasoning_effort", "xhigh", "GPT-6.2 Sol (xhigh)", ""},
+		// another model's vocabulary: kimi-k3's is low, high and max.
+		{"/model kimi-k3 max", "kimi-k3", "reasoning_effort", "max", "Kimi K3 (max)", ""},
+		// a level the model switched to lacks: the model moves, at its own
+		// default effort. (grok's set_config_option(model) installs the
+		// model's catalog afresh, its effort at the default, even for the
+		// model the session is already on, so the case is a switch.)
+		{"/model muse-spark-1.3 none", "muse-spark-1.3", "reasoning_effort", "high", "Muse Spark 1.3 (high)", "effort not applied: muse-spark-1.3 does not offer none"},
 	} {
 		m = pumpEnter(t, m, step.line)
 		m = pumpSettled(t, m)
@@ -377,7 +379,7 @@ func TestModelEffortOverTheLiveSession(t *testing.T) {
 // is their choice, stays where they put it whatever the delta says, and is
 // sent.
 func TestAnUntouchedTabFollowsTheLiveValueAndIsNotSent(t *testing.T) {
-	m, stub := cursorStub(t, "claude-opus-5")
+	m, stub := acpCatalogStub(t, "claude-opus-5")
 	m = openDialog(t, m)
 	for range 3 {
 		m = pressKey(t, m, "tab") // thinking, context, effort
@@ -426,8 +428,8 @@ func TestAnUntouchedTabFollowsTheLiveValueAndIsNotSent(t *testing.T) {
 // before the tabs knew which of them the user had moved, it sent the first
 // value as a change.
 func TestAnUntouchedTabOnAnUnofferedValueIsNotSent(t *testing.T) {
-	m, stub := cursorStub(t, "grok-4.6")
-	cfg := cursorCatalogs()
+	m, stub := acpCatalogStub(t, "grok-4.6")
+	cfg := acpCatalogs()
 	for i := range cfg["grok-4.6"] {
 		if cfg["grok-4.6"][i].ID == "effort" {
 			cfg["grok-4.6"][i].Current = "turbo"

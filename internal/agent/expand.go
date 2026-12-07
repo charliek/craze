@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/charliek/craze/internal/acp"
@@ -77,24 +76,11 @@ func buildPluginLookup(entries []PluginEntry, cmds []PluginCommand) map[string]p
 	return out
 }
 
-// pluginRefs finds the plugin commands and skills a draft invokes. It is
-// cursor's own scan (findCommandReferences): a slash at the start or right
-// after whitespace, then the maximal run of [A-Za-z0-9_-] — optionally a colon
-// and a second run, which is craze's qualified spelling and something cursor's
-// name class can never hold — and the rest of that line as the arguments.
-//
-// cursor attaches once per match, where collectPluginRefs keeps only the first
-// reference to an entry; that is the deliberate difference.
-func pluginRefs(text string, lookup map[string]pluginTarget) []pluginRef {
-	return collectPluginRefs(text, lookup, eachPluginName)
-}
-
 // collectPluginRefs is everything a reference scan does once a walker has said
 // where a /name may appear: resolve it against the lookup, take the arguments
-// that followed it, and stop at maxPluginBlocks. Only the walk differs between
-// a provider and native — cursor's names may sit anywhere after whitespace,
-// native's only at the start of a line — so this half is written once, and what
-// a reference means once it has been found cannot drift between the two.
+// that followed it, and stop at maxPluginBlocks. Only the walk is the caller's
+// (native's names sit only at the start of a line), so what a reference means
+// once it has been found is written once.
 //
 // A name that resolves to nothing is left alone: it is the agent's own command,
 // or it is prose. The first reference to an entry wins and later ones are
@@ -104,8 +90,8 @@ func pluginRefs(text string, lookup map[string]pluginTarget) []pluginRef {
 // is a command's output, not something the user invoked: `!cat plan.md` whose
 // output holds a /flows:gauntlet line must expand nothing, on every provider,
 // or reading a file would be enough to run a command with it (§3.6). Stripping
-// it here rather than in each caller is what makes that true for cursor's scan
-// and native's alike; the block itself still goes on the wire, because the
+// it here rather than in each caller is what makes that true for every scan;
+// the block itself still goes on the wire, because the
 // model is owed the output it is about to be asked about.
 func collectPluginRefs(text string, lookup map[string]pluginTarget, each func(string, func(name string, end int) bool)) []pluginRef {
 	_, text = SplitShellContext(text)
@@ -130,64 +116,9 @@ func collectPluginRefs(text string, lookup map[string]pluginTarget, each func(st
 	return out
 }
 
-// hasUnresolvedSlash reports whether the draft names something the lookup
-// cannot answer. It is the question the catalog wait asks (§3.3): while the
-// rows are still provisional every one of them is qualified, so a bare
-// /probe-echo resolves to nothing — and waiting is only worth the delay when
-// the draft holds a name the rename could rescue. An unknown slash such as
-// /nope answers true too: craze cannot tell one the catalog will never explain
-// from one it is about to, and the wait is bounded either way.
-//
-// A shell context block is skipped here too, for collectPluginRefs' reason and
-// one of its own: a /name inside a command's output will never be expanded, so
-// holding the prompt back for a catalog that could resolve it would be a delay
-// bought for nothing.
-func hasUnresolvedSlash(text string, lookup map[string]pluginTarget) bool {
-	_, text = SplitShellContext(text)
-	unresolved := false
-	eachPluginName(text, func(name string, _ int) bool {
-		if _, ok := lookup[strings.ToLower(name)]; ok {
-			return true
-		}
-		unresolved = true
-		return false
-	})
-	return unresolved
-}
-
-// eachPluginName walks the /name tokens of a draft in order and hands each to
-// fn with the offset that ends it; fn stops the walk by returning false. One
-// scanner and not two, because the wait that precedes an expansion and the
-// expansion itself have to agree, byte for byte, on what a token is.
-func eachPluginName(text string, fn func(name string, end int) bool) {
-	// Offset 0 counts as "after whitespace": a draft that is nothing but
-	// /name is the common case.
-	afterSpace := true
-	for i := 0; i < len(text); {
-		r, size := utf8.DecodeRuneInString(text[i:])
-		if r != '/' || !afterSpace {
-			afterSpace = unicode.IsSpace(r)
-			i += size
-			continue
-		}
-		name, end := scanPluginName(text, i+1)
-		afterSpace = false
-		if name == "" {
-			i += size
-			continue
-		}
-		// Whatever the name was, the scan resumes past it; a slash inside it
-		// was never the start of another one.
-		i = end
-		if !fn(name, end) {
-			return
-		}
-	}
-}
-
 // scanPluginName reads the name at i (just past the slash) and returns it with
 // the offset that ends it. Anything outside the class ends it, so /watch-pr,
-// names watch-pr exactly as cursor's regex does.
+// names watch-pr.
 func scanPluginName(text string, i int) (string, int) {
 	j := scanNameRun(text, i)
 	if j == i {
@@ -209,7 +140,7 @@ func scanNameRun(text string, i int) int {
 }
 
 // scanPluginArgs is the rest of the name's own line, after at least one space
-// or tab (cursor's [ \t]+([^\n]+)). A name followed by anything else — a comma,
+// or tab ([ \t]+([^\n]+)). A name followed by anything else — a comma,
 // a newline, the end of the draft — took no arguments.
 func scanPluginArgs(text string, i int) string {
 	j := i
@@ -227,12 +158,9 @@ func scanPluginArgs(text string, i int) string {
 }
 
 // pluginVars is what a ${…} token in a body may stand for. Root is the entry's
-// install directory, which every provider substitutes. Skill and Session are
-// native's alone — grok-build's ${CLAUDE_SKILL_DIR} and ${CLAUDE_SESSION_ID} —
-// and are recognised only when Extras says so, because a body craze expands on
-// cursor's behalf has to reach cursor's agent as its author wrote it: cursor
-// substitutes neither, and craze filling one in would be craze inventing
-// content for another agent's content.
+// install directory. Skill and Session — grok-build's ${CLAUDE_SKILL_DIR} and
+// ${CLAUDE_SESSION_ID} — are recognised only when Extras says so, as is the
+// literal reading of $0 (substituteToken).
 type pluginVars struct {
 	Root    string
 	Skill   string
@@ -240,30 +168,8 @@ type pluginVars struct {
 	Extras  bool
 }
 
-// expandCommandBody is cursor's command expansion: $ARGUMENTS for the whole
-// argument list, $1..$99 for one of them, and — when the body asked for
-// neither and arguments were given anyway — the arguments appended under it,
-// which is how a command with no placeholder still sees them.
-func expandCommandBody(body, root, args string) string {
-	out, spent := substituteBody(body, pluginVars{Root: root}, strings.Fields(args))
-	if !spent && args != "" {
-		return out + "\n\n" + args
-	}
-	return out
-}
-
-// expandSkillBody is cursor's skill rule, which is no rule at all beyond the
-// plugin's own path: the file is attached as it stands and the arguments live
-// in the invocation line only. grok substitutes into skills; cursor does not,
-// and this is cursor's content.
-func expandSkillBody(body, root string) string {
-	out, _ := substituteBody(body, pluginVars{Root: root}, nil)
-	return out
-}
-
 // substituteBody is one left-to-right pass over a body, replacing the plugin's
-// install path — cursor writes both spellings over plugin content, so craze
-// does too — and, when fields is non-nil, cursor's argument placeholders. It
+// install path and, when fields is non-nil, the argument placeholders. It
 // reports whether an argument placeholder was spent, which is what decides
 // whether the arguments are appended instead.
 //
@@ -306,16 +212,14 @@ func substituteBody(body string, vars pluginVars, fields []string) (string, bool
 // placeholder here — and whether it was an argument placeholder rather than the
 // plugin root.
 //
-// The positional rule is cursor's (?<!\w)\$(\d{1,2})\b: a $ that is not part
+// The positional rule is (?<!\w)\$(\d{1,2})\b: a $ that is not part
 // of a word, one or two digits, and a word boundary after them. So a$1 and $1x
 // are text, and $123 is text too — the third digit denies the boundary and the
 // backtrack to one digit denies it again. The root and $ARGUMENTS tokens carry
-// no such rule, because cursor replaces those as plain strings.
+// no such rule: they are replaced as plain strings.
 func substituteToken(body string, i int, vars pluginVars, fields []string) (string, int, bool) {
-	for _, token := range [2]string{"${CLAUDE_PLUGIN_ROOT}", "${CURSOR_PLUGIN_ROOT}"} {
-		if strings.HasPrefix(body[i:], token) {
-			return vars.Root, i + len(token), false
-		}
+	if token := "${CLAUDE_PLUGIN_ROOT}"; strings.HasPrefix(body[i:], token) {
+		return vars.Root, i + len(token), false
 	}
 	// Native's two extra variables, in the same pass and under the same
 	// one-pass rule: a path or an id they put into the body is never rescanned
@@ -358,9 +262,8 @@ func substituteToken(body string, i int, vars pluginVars, fields []string) (stri
 	// still be consumed and would still count as a placeholder the body spent,
 	// which deletes the three bytes the author wrote and suppresses the
 	// **ARGUMENTS:** fallback that would have carried the arguments instead.
-	// Cursor's regex deliberately matches it, and those bytes are a promise
-	// craze has already made (expand_test.go), so the literal reading is
-	// native's alone — the same flag its two extra variables ride on.
+	// The regex itself matches it, so the literal reading rides on the same
+	// flag as the two extra variables.
 	if vars.Extras && n == 0 {
 		return "", 0, false
 	}
@@ -372,7 +275,7 @@ func substituteToken(body string, i int, vars pluginVars, fields []string) (stri
 	return "", run, true
 }
 
-// isWordByte is the ASCII \w cursor's positional regex spells: isPluginNameByte
+// isWordByte is the ASCII \w the positional regex spells: isPluginNameByte
 // without the "-", because a hyphen ends a word where it does not end a name.
 func isWordByte(c byte) bool {
 	switch {
@@ -490,45 +393,13 @@ const pluginBlockFormat = `The user invoked %s (the "%s" %s %s, %s). Follow its 
 	`<%s name="%s" plugin="%s" args="%s">` + "\n%s\n" + `</%s>`
 
 // pluginSourcePhrase is the fourth field of that sentence: where the content
-// came from, in words. Every entry a provider's own scan found belongs to a
-// plugin, so this is the whole of it for cursor; native has two sources that
-// are not plugins at all and phrases those itself (nativeSourcePhrase). The
-// phrase is the caller's rather than a switch on the id here, because an id
-// means different things to different providers — a cursor plugin really
-// called "project" is a plugin, where native's "project" never is.
+// came from, in words, for an entry a plugin shipped. Native has two sources
+// that are not plugins at all and phrases those itself (nativeSourcePhrase);
+// the phrase is the caller's rather than a switch on the id here, because a
+// plugin really called "project" is a plugin, where native's "project" never
+// is.
 func pluginSourcePhrase(plugin string) string {
 	return `from the "` + plugin + `" plugin`
-}
-
-// pluginBlock is one expansion as it goes on the wire, for a provider whose
-// content craze scanned out of plugin roots.
-func pluginBlock(ref pluginRef) string {
-	e := ref.target.entry
-	// A skill is attached as it stands and a command spends its arguments;
-	// picking the branch first is what keeps the rule craze does not apply
-	// from running anyway.
-	kind, body := PluginKindCommand, ""
-	if e.Kind == PluginKindSkill {
-		kind, body = PluginKindSkill, expandSkillBody(e.Body, e.Root)
-	} else {
-		body = expandCommandBody(e.Body, e.Root, ref.args)
-	}
-	return pluginBlockOf(ref, kind, pluginSourcePhrase(sanitizeLine(e.Plugin)), body)
-}
-
-// pluginBlockOf is the block itself, once the caller has expanded the body its
-// provider's rules call for and said where it came from. Everything that makes
-// the bytes safe — the escaped closing tag, the ceiling, the folded attributes
-// — lives here and not in either caller, so a second provider's expansion
-// cannot arrive at a differently-escaped block.
-//
-// Escaped, then capped, then framed: escaping can only grow a body, and a
-// ceiling something is applied after is not a ceiling; the frame goes on last
-// because capping a framed block would cut its own closing tag off. Native
-// needs one more step between the escape and the cap — its redaction, which
-// grows the body too — so it prepares its body itself and calls pluginFrame.
-func pluginBlockOf(ref pluginRef, kind, source, body string) string {
-	return pluginFrame(ref, kind, source, capPluginBody(escapeClosingTag(body, kind)))
 }
 
 // pluginFrame is the sentence and the element around a body the caller has
@@ -549,11 +420,10 @@ func pluginFrame(ref pluginRef, kind, source, body string) string {
 		strings.TrimRight(body, "\n"), kind)
 }
 
-// promptBlocks is the whole of what one session/prompt carries: the draft
-// verbatim as block 1 — the agent must see the /name the user typed, and its
-// own catalog still owns every name craze did not resolve — then one block per
-// reference, in the order they were written, then the prompt's images (plan 033
-// §3.4, imageBlocks).
+// promptBlocks is the whole of what one ACP session/prompt carries: the draft
+// verbatim as block 1 — the agent must see the /name the user typed, its own
+// catalog owning every name — then the prompt's images (plan 033 §3.4,
+// imageBlocks).
 //
 // text is the draft with its attachment envelope already taken off
 // (SplitAttachments): the text the user sees, chips and all, so block 1 is
@@ -561,23 +431,9 @@ func pluginFrame(ref pluginRef, kind, source, body string) string {
 // images ride behind it (P6). The only thing added to it is the path text of
 // the images the host could not attach (ims.fallbacks), after any shell block
 // (PlacePathText), so the model still learns the user meant to show it
-// something. Images never interleave with the draft: they follow the
-// expansions.
-func promptBlocks(text string, refs []pluginRef, ims promptImages) ([]acp.ContentBlock, []ExpandedCommand) {
-	blocks := make([]acp.ContentBlock, 0, len(refs)+len(ims.atts)+2)
+// something. Images never interleave with the draft: they follow it.
+func promptBlocks(text string, ims promptImages) []acp.ContentBlock {
+	blocks := make([]acp.ContentBlock, 0, len(ims.atts)+2)
 	blocks = append(blocks, acp.ContentBlock{Type: "text", Text: PlacePathText(text, ims.fallbacks)})
-	var cmds []ExpandedCommand
-	if len(refs) > 0 {
-		cmds = make([]ExpandedCommand, 0, len(refs))
-	}
-	for _, ref := range refs {
-		block := pluginBlock(ref)
-		blocks = append(blocks, acp.ContentBlock{Type: "text", Text: block})
-		cmds = append(cmds, ExpandedCommand{
-			PluginCommand: ref.target.cmd,
-			Path:          ref.target.entry.Path,
-			Text:          block,
-		})
-	}
-	return append(blocks, imageBlocks(ims)...), cmds
+	return append(blocks, imageBlocks(ims)...)
 }

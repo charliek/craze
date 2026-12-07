@@ -5,10 +5,10 @@
                                                                                                     
                                                                                                     
                                                                                                     
+                                                                                                    
                        ╭────────────────────────────────────────────────────╮                       
                        │provider                                            │                       
-                       │> cursor                                     default│                       
-                       │  grok                                              │                       
+                       │> grok                                       default│                       
                        │  claude                                            │                       
                        │  antigravity                                       │                       
                        │  codex                                             │                       

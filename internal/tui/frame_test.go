@@ -573,7 +573,7 @@ func TestFrameGoldenComposer(t *testing.T) {
 
 // slashCatalogLanded types a query only the catalog's last entry matches,
 // waits for it, then backs out of the query again. The commands update lands
-// after session/new has replied — cursor takes seconds over it — so a golden
+// after session/new has replied — a real agent can take seconds over it — so a golden
 // that only typed "/" would race the catalog and show the builtins alone.
 // Waiting on an entry is waiting on the update that carried it, and the four
 // backspaces leave exactly the token the golden is about.
@@ -584,10 +584,11 @@ const slashCatalogLanded = "/zulu<wait:text:zulu-tool><backspace><backspace><bac
 // k/n ▲ ▼ marks at three granted heights, the accept, and the one-physical-row
 // rule for a description the agent advertised with a newline in it.
 //
-// The fake's `commands` script advertises 24 entries, so the cursor fixture's
-// eleven builtins — /effort among them, after /exit, since the fixture
-// advertises an effort option (plan 047 D4) — make 35 at message start and 24
-// with the token mid-message — the counts the marks have to agree with.
+// The fake's `commands` script advertises 24 entries, so the grok fixture's
+// twelve builtins — /btw among them (grok answers side questions), and /effort,
+// after /exit, since the fixture advertises an effort option (plan 047 D4) —
+// make 36 at message start and 24 with the token mid-message — the counts the
+// marks have to agree with.
 func TestFrameGoldenSlashMenu(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -596,28 +597,28 @@ func TestFrameGoldenSlashMenu(t *testing.T) {
 		want       []string
 		absent     []string
 	}{
-		// Eight of 35 from the top: the count, no ▲ at the top of the list,
-		// and a ▼ because the other 27 are below.
+		// Eight of 36 from the top: the count, no ▲ at the top of the list,
+		// and a ▼ because the other 28 are below.
 		{"slash-open-100x30", 100, 30, slashCatalogLanded,
-			[]string{"❯ /help", "1/35", "▼", "/model            Switch model"}, []string{"▲"}},
+			[]string{"❯ /help", "1/36", "▼", "/model            Switch model"}, []string{"▲"}},
 		// Ten rows down the window has moved three: the count follows the
 		// selection, not the window, and both arrows are up. The selection is
-		// on /effort, the last builtin, after /exit.
+		// on /exit, after grok's /btw and before /effort, the last builtin.
 		{"slash-scroll-100x30", 100, 30, slashCatalogLanded + strings.Repeat("<down>", 10),
-			[]string{"❯ /effort", "Change the current model's effort", "11/35 ▲", "▼", "/tasks", "/exit"}, []string{"/help", "/alpha-review"}},
+			[]string{"❯ /exit", "End this session", "11/36 ▲", "▼", "/tasks", "/btw"}, []string{"/help", "/alpha-review"}},
 		// §3.5's click, on the same scrolled window slash-scroll-100x30 draws:
 		// row 17 on screen is /tasks, items[3] because slashTop is 3 there, not
 		// items[0] — a click that used the bare band row instead of
 		// slashTop+row would have accepted /help.
 		{"slash-click-100x30", 100, 30, slashCatalogLanded + strings.Repeat("<down>", 10) + "<click:5,17>",
-			[]string{"❯ /tasks "}, []string{"❯ /help ", "❯ /effort", "▲", "▼", "11/35"}},
+			[]string{"❯ /tasks "}, []string{"❯ /help ", "❯ /exit", "▲", "▼", "11/36"}},
 		// Mid-message the builtins are not offered, so the same catalog is 24.
 		{"slash-mid-80x24", 80, 24, "see " + slashCatalogLanded,
 			[]string{"❯ /alpha-review", "1/24", "▼"}, []string{"/help", "/exit", "▲"}},
 		// Twelve rows is the smallest frame craze draws; the band gets four of
 		// them and the selection is still on screen five rows down.
 		{"slash-crop-80x12", 80, 12, slashCatalogLanded + strings.Repeat("<down>", 5),
-			[]string{"❯ /rename", "6/35 ▲", "▼"}, []string{"/help"}},
+			[]string{"❯ /rename", "6/36 ▲", "▼"}, []string{"/help"}},
 		// One match, so Tab needs no scrolling: the token becomes "/name " and
 		// the trailing space closes the band by the rule, not by a flag.
 		{"slash-accept-100x30", 100, 30, "/gau<wait:text:gauntlet-like><tab>",
@@ -645,7 +646,42 @@ func TestFrameGoldenSlashMenu(t *testing.T) {
 	}
 }
 
-// TestFrameGoldenTitleRule is the other half of §3.1: the session title cursor
+// TestGrokSlashMenuOverTheAgentsCatalog is TestFrameGoldenSlashMenu's shared
+// half over grok's dialect (grok-commands, plan 060 C2), asserted by what the
+// frames show rather than by golden (the golden half runs the same dialect
+// since the unprefixed scripts became grok's):
+// the agent's catalog lands in the band, mid-message it is offered alone, one
+// match accepts with Tab, and a description's newline is folded.
+func TestGrokSlashMenuOverTheAgentsCatalog(t *testing.T) {
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	for _, tc := range []struct {
+		name, keys   string
+		want, absent []string
+	}{
+		{"open", slashCatalogLanded, []string{"❯ /help", "▼"}, []string{"▲"}},
+		{"mid", "see " + slashCatalogLanded, []string{"❯ /alpha-review", "▼"}, []string{"/help", "/exit", "▲"}},
+		{"accept", "/gau<wait:text:gauntlet-like><tab>", []string{"❯ /gauntlet-like "}, []string{"1/1", "Discover, plan"}},
+		{"multiline", "/multiline<wait:text:multiline-note>",
+			[]string{"❯ /multiline-note  Draws on one line. The newline in this description must not split the row."}, []string{"1/1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runFakeFrameProvider(t, "grok-commands", 100, 30, "<wait:idle>"+tc.keys, agent.GrokProvider(), true)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("frame is missing %q:\n%s", want, got)
+				}
+			}
+			for _, no := range tc.absent {
+				if strings.Contains(got, no) {
+					t.Fatalf("frame should not contain %q:\n%s", no, got)
+				}
+			}
+		})
+	}
+}
+
+// TestFrameGoldenTitleRule is the other half of §3.1: the session title the agent
 // sends lands at the right end of the top rule.
 func TestFrameGoldenTitleRule(t *testing.T) {
 	// The title update rides ahead of the reply, so the reply is what the
@@ -685,7 +721,7 @@ func TestFrameGoldenPlanMode(t *testing.T) {
 			// two are chained and not batched.
 			"planmode-enter-100x30",
 			"<wait:idle>plan it<enter>" + offered + "<enter><wait:text:implementing:><wait:idle>",
-			[]string{"◆ agent", "mode → agent", "❯ Implement the plan above.", "implementing: Implement the plan above."},
+			[]string{"◆ default", "mode → default", "❯ Implement the plan above.", "implementing: Implement the plan above."},
 		},
 		{
 			"planmode-refine-100x30",
@@ -697,6 +733,46 @@ func TestFrameGoldenPlanMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runFakeFrame(t, "planmode", 100, 30, tc.keys)
 			assertGolden(t, tc.name, 100, 30, got)
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Fatalf("frame is missing %q:\n%s", want, got)
+				}
+			}
+			if strings.Contains(got, "WRONG ORDER") {
+				t.Fatalf("the fake saw session/prompt before session/set_mode:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestGrokPlanModeOffer is TestFrameGoldenPlanMode's three frames over grok's
+// dialect (grok-planmode, plan 060 C2), asserted by what they show rather than
+// by golden (the golden half runs the same dialect since the unprefixed scripts
+// became grok's): the offer after a plan-mode turn, Enter on it — set_mode to
+// grok's default chained before the prompt — and a refinement instead.
+func TestGrokPlanModeOffer(t *testing.T) {
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	const offered = "<wait:text:planned:><wait:text:enter implements this plan>"
+	for _, tc := range []struct {
+		name, keys string
+		want       []string
+	}{
+		{"offer", "<wait:idle>plan it<enter>" + offered, []string{"◆ plan", planOfferPlaceholder}},
+		{
+			"enter",
+			"<wait:idle>plan it<enter>" + offered + "<enter><wait:text:implementing:><wait:idle>",
+			[]string{"mode → ", "❯ Implement the plan above.", "implementing: Implement the plan above."},
+		},
+		{
+			"refine",
+			"<wait:idle>plan it<enter>" + offered +
+				"add more detail<enter><wait:text:planned: add more detail><wait:text:enter implements this plan>",
+			[]string{"◆ plan", "❯ add more detail", "planned: add more detail"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runFakeFrameProvider(t, "grok-planmode", 100, 30, tc.keys, agent.GrokProvider(), true)
 			for _, want := range tc.want {
 				if !strings.Contains(got, want) {
 					t.Fatalf("frame is missing %q:\n%s", want, got)
@@ -739,7 +815,7 @@ func TestFrameGoldenQuickNotQuit(t *testing.T) {
 	}
 	// The session line only fills in once Start returned, so it proves craze
 	// stayed up as well as the old "idle" word did.
-	if !strings.Contains(got, "cursor │ Grok") {
+	if !strings.Contains(got, "grok │ Grok") {
 		t.Fatalf("craze did not stay up:\n%s", got)
 	}
 }
@@ -948,21 +1024,12 @@ func runFakeFrame(t *testing.T, script string, cols, rows int, keys string) stri
 // permission line is ever drawn.
 func runFakeFrameForce(t *testing.T, script string, cols, rows int, keys string, force bool) string {
 	t.Helper()
-	return runFakeFrameProvider(t, script, cols, rows, keys, agent.CursorProvider(), force)
+	return runFakeFrameProvider(t, script, cols, rows, keys, agent.DefaultProvider(), force)
 }
 
 func runFakeFrameProvider(t *testing.T, script string, cols, rows int, keys string, p agent.Provider, force bool) string {
 	t.Helper()
 	return runFakeFrameOpts(t, script, cols, rows, keys, fakeFrameOpts{provider: p, force: force})
-}
-
-// runFakeFramePlugins is runFakeFrame with --plugin-dir's Options half threaded
-// through. The frame runner builds its session in process, so the CLI flag
-// never runs here: a golden that wants a plugin fixture has to hand the
-// directories to agent.Options itself.
-func runFakeFramePlugins(t *testing.T, script string, cols, rows int, keys string, dirs ...string) string {
-	t.Helper()
-	return runFakeFrameOpts(t, script, cols, rows, keys, fakeFrameOpts{force: true, pluginDirs: dirs})
 }
 
 // fakeFrameOpts is what a golden varies about its session beyond the script and
@@ -971,12 +1038,11 @@ func runFakeFramePlugins(t *testing.T, script string, cols, rows int, keys strin
 // needing a combination no wrapper spells can state it here instead of earning
 // a wrapper of its own.
 type fakeFrameOpts struct {
-	// provider is the ACP dialect; the zero value takes cursor's, which is
-	// what every golden but grok's wants.
-	provider   agent.Provider
-	force      bool
-	freeze     bool
-	pluginDirs []string
+	// provider is the ACP dialect; the zero value takes the default
+	// provider's (grok).
+	provider agent.Provider
+	force    bool
+	freeze   bool
 	// timeout is the per-wait timeout; zero takes the 15s the goldens have
 	// always used.
 	timeout time.Duration
@@ -989,7 +1055,7 @@ func runFakeFrameOpts(t *testing.T, script string, cols, rows int, keys string, 
 	bin := buildFakeAgent(t)
 	isolateSkillsHome(t)
 	if o.provider.Name() == "" {
-		o.provider = agent.CursorProvider()
+		o.provider = agent.DefaultProvider()
 	}
 	prov := o.provider
 	timeout := o.timeout
@@ -1009,7 +1075,6 @@ func runFakeFrameOpts(t *testing.T, script string, cols, rows int, keys string, 
 				Env:         env,
 				Workspace:   ws,
 				Force:       o.force,
-				PluginDirs:  o.pluginDirs,
 				Interactive: true,
 				Stderr:      io.Discard,
 				Provider:    &prov,
@@ -1088,95 +1153,6 @@ func TestFrameGoldenBash80x24(t *testing.T) {
 	}
 }
 
-func TestFrameGoldenTask80x24(t *testing.T) {
-	got := runFakeFrame(t, "task", 80, 24, "<wait:idle>go<enter><wait:text:done task><wait:idle>")
-	assertGolden(t, "task-80x24", 80, 24, got)
-	if !strings.Contains(got, "✓ agent  Count main.go lines  8.0s · grok-4.6-high-fast") {
-		t.Fatalf("missing the completed agent row:\n%s", got)
-	}
-}
-
-func TestFrameGoldenTaskLate80x24(t *testing.T) {
-	got := runFakeFrame(t, "task-late", 80, 24, "<wait:idle>go<enter><wait:text:done task><wait:idle>")
-	assertGolden(t, "task-late-80x24", 80, 24, got)
-	if !strings.Contains(got, "✓ agent  Count main.go lines  8.0s · grok-4.6-high-fast") {
-		t.Fatalf("a receipt that arrived first must still join:\n%s", got)
-	}
-}
-
-// TestFrameTaskRowIsPaintedWhileRunning pins the state §3.4 gives the task row
-// before its receipt lands. Nothing asserted it until now, and the fake used to
-// send in_progress and completed back to back, so the running row existed for
-// less than one render frame and no terminal ever drew it — the tmux smoke's
-// "● agent then ✓ agent" expectation was unfalsifiable. The <wait:text:> is the
-// assertion: it fails the run if that row is never published.
-func TestFrameTaskRowIsPaintedWhileRunning(t *testing.T) {
-	for _, script := range []string{"task", "task-late"} {
-		t.Run(script, func(t *testing.T) {
-			got := runFakeFrame(t, script, 80, 24,
-				"<wait:idle>go<enter><wait:text:● agent  Count main.go lines  running>"+
-					"<wait:text:done task><wait:idle>")
-			if !strings.Contains(got, "✓ agent  Count main.go lines  8.0s") {
-				t.Fatalf("the running row must end up completed:\n%s", got)
-			}
-		})
-	}
-}
-
-func TestFrameGoldenTasks80x24(t *testing.T) {
-	got := runFakeFrame(t, "tasks", 80, 24, "<wait:idle>go<enter><wait:text:done tasks><wait:idle>")
-	assertGolden(t, "tasks-80x24", 80, 24, got)
-	if !strings.Contains(got, "✓ agent  Subagent research") {
-		t.Fatalf("the regex fallback should still make an agent row:\n%s", got)
-	}
-	if !strings.Contains(got, "✓ bash  echo hi") {
-		t.Fatalf("missing the shell row:\n%s", got)
-	}
-}
-
-func TestFrameGoldenTodosHidesTheTodoTool(t *testing.T) {
-	got := runFakeFrame(t, "todos", 80, 24, "<wait:idle>go<enter><wait:text:done todos><wait:idle>")
-	assertGolden(t, "todos-notes-80x24", 80, 24, got)
-	if strings.Contains(got, "Update TODOs") {
-		t.Fatalf("the todo writer reached the transcript:\n%s", got)
-	}
-	if !strings.Contains(got, "tasks: 3 planned") {
-		t.Fatalf("missing the todo note:\n%s", got)
-	}
-	// 24 rows is the short form: header only, no task rows.
-	if !strings.Contains(got, "TASKS 1/3") {
-		t.Fatalf("missing the pinned panel header:\n%s", got)
-	}
-	if strings.Contains(got, "▸ Edit main.go") {
-		t.Fatalf("a 24-row terminal degrades to a header-only panel:\n%s", got)
-	}
-}
-
-func TestFrameGoldenTodos100x30(t *testing.T) {
-	got := runFakeFrame(t, "todos", 100, 30, "<wait:idle>go<enter><wait:text:done todos><wait:idle>")
-	assertGolden(t, "todos-100x30", 100, 30, got)
-	for _, want := range []string{"TASKS 1/3", "┃ ▸ Edit main.go", "┃ ○ Run go vet"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "Read main.go") {
-		t.Fatalf("a completed item folds into the count:\n%s", got)
-	}
-	if strings.Contains(got, "esc to interrupt") {
-		t.Fatalf("an idle frame has no spinner line:\n%s", got)
-	}
-}
-
-func TestFrameGoldenTodosExpanded100x30(t *testing.T) {
-	got := runFakeFrame(t, "todos", 100, 30,
-		"<wait:idle>go<enter><wait:text:done todos><wait:idle><ctrl-t><wait:text:Read main.go>")
-	assertGolden(t, "todos-expanded-100x30", 100, 30, got)
-	if !strings.Contains(got, "┃ ✓ Read main.go") {
-		t.Fatalf("expanded lists the completed item:\n%s", got)
-	}
-}
-
 func TestFrameGoldenTooSmall30x8(t *testing.T) {
 	got := runStubFrame(t, 30, 8, "<wait:idle>")
 	assertGolden(t, "too-small-30x8", 30, 8, got)
@@ -1185,125 +1161,16 @@ func TestFrameGoldenTooSmall30x8(t *testing.T) {
 	}
 }
 
-func TestFrameGoldenTaskRows100x30(t *testing.T) {
-	got := runFakeFrame(t, "task", 100, 30, "<wait:idle>go<enter><wait:text:done task><wait:idle>")
-	assertGolden(t, "task-rows-100x30", 100, 30, got)
-	// The row lingers under the status rows after the sub-agent finished.
-	if !strings.Contains(got, "✓ task  Count main.go lines  8.0s · grok-4.6-high-fast") {
-		t.Fatalf("missing the lingering sub-agent row:\n%s", got)
-	}
-	rows := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	if !strings.Contains(rows[len(rows)-1], "✓ task") {
-		t.Fatalf("the agent rows belong under the status rows:\n%s", got)
-	}
-}
-
 func TestFrameGoldenStatus60x24(t *testing.T) {
 	got := runStubFrame(t, 60, 24, "<wait:idle>")
 	assertGolden(t, "status-60x24", 60, 24, got)
 	for _, want := range []string{
-		"ws │ cursor │ Grok (medium) │ 0m",
+		"ws │ grok │ Grok (medium) │ 0m",
 		"◆ agent · shift+tab · ▸▸ bypass permissions on",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q:\n%s", want, got)
 		}
-	}
-}
-
-// TestFrameGoldenAsk100x30 is the question card as cursor's own request drew
-// it: one question at a time, with its position in the request.
-func TestFrameGoldenAsk100x30(t *testing.T) {
-	// Frozen: under starvation the "Waiting for your answer" line can capture
-	// on a later spin frame than the golden's (spin frame 0, ✳).
-	got := runFakeFrameOpts(t, "ask", 100, 30, "<wait:idle>go<enter><wait:card>", fakeFrameOpts{force: true, freeze: true})
-	assertGolden(t, "ask-100x30", 100, 30, got)
-	for _, want := range []string{"question 1/2  Pick one", "> 1 A", "  2 B", "esc skip", "Waiting for your answer"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "Pick any") {
-		t.Fatalf("only the question on screen is drawn:\n%s", got)
-	}
-}
-
-// TestFrameAskAnswersBothQuestions walks the whole request: a number picks the
-// single-select and advances, space and a number toggle the multi-select, and
-// Enter on the last question sends the answer.
-//
-// §5's key string is `1<enter>` then `1<space>3<enter>`; Enter is not needed to
-// leave a single-select (a number already picks and advances, §3.11), and an
-// Enter there would confirm the second question with nothing picked, so the
-// two questions are answered as `1` and `<space>3<enter>`.
-func TestFrameAskAnswersBothQuestions(t *testing.T) {
-	got := runFakeFrame(t, "ask", 100, 30,
-		"<wait:idle>go<enter><wait:card>1<wait:text:question 2/2><space>3<enter><wait:text:asked:><wait:idle>")
-	if !strings.Contains(got, "asked:answered:q1=opt-a;q2=opt-x,opt-z") {
-		t.Fatalf("the agent did not see the answer:\n%s", got)
-	}
-	for _, want := range []string{"? Pick one → A", "? Pick any → X, Z"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing note %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "question 1/2") {
-		t.Fatalf("the card should be gone once it is answered:\n%s", got)
-	}
-}
-
-func TestFrameAskEscSkips(t *testing.T) {
-	got := runFakeFrame(t, "ask", 100, 30, "<wait:idle>go<enter><wait:card><esc><wait:text:asked:><wait:idle>")
-	if !strings.Contains(got, "asked:skipped:") {
-		t.Fatalf("esc should skip the whole request:\n%s", got)
-	}
-	if !strings.Contains(got, "? Question → skipped") {
-		t.Fatalf("missing the skipped note:\n%s", got)
-	}
-}
-
-// TestFrameGoldenPlan100x30 shows both halves of §3.11's plan card: the plan
-// itself as a transcript note block, and the two lines that answer it.
-func TestFrameGoldenPlan100x30(t *testing.T) {
-	// Frozen: the plan card's spinner and elapsed counters would otherwise
-	// straddle a spin-frame boundary under starvation (spin frame 0, ✳).
-	got := runFakeFrameOpts(t, "plan", 100, 30, "<wait:idle>go<enter><wait:card>", fakeFrameOpts{force: true, freeze: true})
-	assertGolden(t, "plan-100x30", 100, 30, got)
-	for _, want := range []string{
-		"PLAN Fake Plan", "Two steps, then stop.", "Steps", "• read main.go",
-		"○ Read main.go", "plan Fake Plan", "[a]ccept  [r]eject  esc cancel",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q:\n%s", want, got)
-		}
-	}
-}
-
-func TestFramePlanDecisions(t *testing.T) {
-	for _, tc := range []struct{ name, keys, want string }{
-		{"accept", "a", "planned:accepted"},
-		{"reject", "r", "planned:rejected"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := runFakeFrame(t, "plan", 100, 30,
-				"<wait:idle>go<enter><wait:card>"+tc.keys+"<wait:text:planned:><wait:idle>")
-			if !strings.Contains(got, tc.want) {
-				t.Fatalf("missing %q:\n%s", tc.want, got)
-			}
-			if !strings.Contains(got, "plan Fake Plan → "+tc.name+"ed") {
-				t.Fatalf("missing the decision note:\n%s", got)
-			}
-		})
-	}
-}
-
-func TestFramePlanEscCancels(t *testing.T) {
-	got := runFakeFrame(t, "plan", 100, 30, "<wait:idle>go<enter><wait:card><esc><wait:idle>")
-	if strings.Contains(got, "planned:") {
-		t.Fatalf("a cancelled plan produces no decision:\n%s", got)
-	}
-	if strings.Contains(got, "[a]ccept") {
-		t.Fatalf("the card should be gone:\n%s", got)
 	}
 }
 
@@ -1899,18 +1766,6 @@ func TestFrameGoldenGrokSubagentLate80x24(t *testing.T) {
 	}
 	if !strings.Contains(got, "← 1 agent") {
 		t.Fatalf("missing the agent count:\n%s", got)
-	}
-}
-
-func TestFrameGoldenTaskView100x30(t *testing.T) {
-	got := runFakeFrame(t, "task", 100, 30,
-		"<wait:idle>go<enter><wait:text:done task><wait:idle><down><enter>")
-	assertGolden(t, "task-view-100x30", 100, 30, got)
-	if !strings.Contains(got, "receipt only") {
-		t.Fatalf("cursor view is receipt-only:\n%s", got)
-	}
-	if !strings.Contains(got, "esc to return") {
-		t.Fatalf("missing the banner:\n%s", got)
 	}
 }
 

@@ -412,7 +412,7 @@ func TestNativeSkippedQuestionIsUnanswered(t *testing.T) {
 // TestNativeHeadlessAnswersItsOwnAsks (A6, plan 023 §3.4): with craze's
 // headless policy no card is ever raised — the registry writes the Auto opening
 // and its automatic ending together — and the model is told the first option,
-// exactly as it is for cursor.
+// exactly as it is for grok.
 func TestNativeHeadlessAnswersItsOwnAsks(t *testing.T) {
 	f := newNativeFixture(t)
 	// Options{} is the headless policy: no frontend, so a question takes its

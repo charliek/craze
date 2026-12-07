@@ -88,7 +88,7 @@ func TestAHolderServesItsSession(t *testing.T) {
 		{byID, rundir.Entry{CrazeSessionID: "s-1", Stopping: true}, true},
 		{byID, rundir.Entry{CrazeSessionID: "s-2"}, false},
 		{legacy, rundir.Entry{CrazeSessionID: "s-9", Provider: "grok", ProviderSessionID: "p-1"}, true},
-		{legacy, rundir.Entry{CrazeSessionID: "s-9", Provider: "cursor", ProviderSessionID: "p-1"}, false},
+		{legacy, rundir.Entry{CrazeSessionID: "s-9", Provider: "claude", ProviderSessionID: "p-1"}, false},
 		{legacy, rundir.Entry{CrazeSessionID: "s-9", Provider: "grok"}, false},
 		{legacy, rundir.Entry{Provider: "grok", ProviderSessionID: "p-1"}, false},
 		{Holder{}, rundir.Entry{CrazeSessionID: "s-1"}, false},
@@ -145,12 +145,12 @@ func TestAwaitHolder(t *testing.T) {
 	ctx := context.Background()
 	soon := func() time.Time { return time.Now().Add(testStep) }
 
-	bindEntry(t, env, "00000000000a", "s-1", "cursor", "p-1")
+	bindEntry(t, env, "00000000000a", "s-1", "claude", "p-1")
 	if e, err := AwaitHolder(ctx, env, Holder{CrazeSessionID: "s-1"}, soon()); err != nil || e.HostID != "00000000000a" {
 		t.Fatalf("a serving entry: %+v, %v", e, err)
 	}
 
-	stopping := bindEntry(t, env, "00000000000b", "s-2", "cursor", "p-2")
+	stopping := bindEntry(t, env, "00000000000b", "s-2", "claude", "p-2")
 	if err := stopping.MarkStopping(); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestAwaitHolder(t *testing.T) {
 
 	// A leaving holder's own entry, unmarked, is never the answer.
 	pid, start, end = sleeping(t)
-	bindEntry(t, env, "00000000000c", "s-3", "cursor", "p-3")
+	bindEntry(t, env, "00000000000c", "s-3", "claude", "p-3")
 	leaving := Holder{CrazeSessionID: "s-3", HostID: "00000000000c", PID: pid, PIDStart: start, Leaving: true}
 	if _, err := AwaitHolder(ctx, env, leaving, time.Now().Add(200*time.Millisecond)); !errors.Is(err, ErrHolderStill) {
 		t.Fatalf("a leaving holder's own entry: %v, want ErrHolderStill", err)
@@ -189,7 +189,7 @@ func TestAwaitHolder(t *testing.T) {
 		t.Fatalf("the same entry for a holder not leaving: %+v, %v", e, err)
 	}
 	// Another host serving the session ends the wait: it claimed it.
-	bindEntry(t, env, "00000000000d", "s-3", "cursor", "p-3")
+	bindEntry(t, env, "00000000000d", "s-3", "claude", "p-3")
 	if e, err := AwaitHolder(ctx, env, leaving, soon()); err != nil || e.HostID != "00000000000d" {
 		t.Fatalf("another host serving the session: %+v, %v", e, err)
 	}
@@ -236,7 +236,7 @@ func TestAHeldHolderTakesItsStartFromItsEntry(t *testing.T) {
 	env := holderEnv(t)
 	ctx := context.Background()
 	pid, start, _ := sleeping(t)
-	h := bindEntry(t, env, "0000000000e1", "s-7", "cursor", "p-7")
+	h := bindEntry(t, env, "0000000000e1", "s-7", "claude", "p-7")
 	if err := h.MarkStopping(); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestAStaleHolderWaitsForItsEntryToChange(t *testing.T) {
 	bind := func(id string) (*rundir.Host, Holder) {
 		t.Helper()
 		h, err := rundir.Bind(env, id, rundir.Entry{StartedAt: time.Now(), CrazeSessionID: "s-1", Incarnation: "inc-1",
-			Provider: "cursor", ProviderSessionID: "p-1"})
+			Provider: "claude", ProviderSessionID: "p-1"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -328,7 +328,7 @@ func TestAStaleHolderWaitsForItsEntryToChange(t *testing.T) {
 	}
 
 	_, stale = bind("0000000000f4")
-	bindEntry(t, env, "0000000000f5", "s-1", "cursor", "p-1")
+	bindEntry(t, env, "0000000000f5", "s-1", "claude", "p-1")
 	if e, err := AwaitHolder(ctx, env, stale, soon()); err != nil || e.HostID != "0000000000f5" {
 		t.Fatalf("another host serving the session: %+v, %v", e, err)
 	}
@@ -345,8 +345,8 @@ func TestAWaitNeverAnswersAnEntryItsWaiterSkips(t *testing.T) {
 	env := holderEnv(t)
 	ctx := context.Background()
 	short := func() time.Time { return time.Now().Add(200 * time.Millisecond) }
-	bindEntry(t, env, "0000000000a1", "s-1", "cursor", "p-1")
-	bindEntry(t, env, "0000000000a2", "s-1", "cursor", "p-1")
+	bindEntry(t, env, "0000000000a1", "s-1", "claude", "p-1")
+	bindEntry(t, env, "0000000000a2", "s-1", "claude", "p-1")
 	listed, err := rundir.Hosts(env)
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func TestAWaitNeverAnswersAnEntryItsWaiterSkips(t *testing.T) {
 		t.Fatalf("the entry not skipped: %+v, %v", e, err)
 	}
 
-	h := bindEntry(t, env, "0000000000a3", "s-3", "cursor", "p-3")
+	h := bindEntry(t, env, "0000000000a3", "s-3", "claude", "p-3")
 	listed, err = rundir.Hosts(env)
 	if err != nil {
 		t.Fatal(err)

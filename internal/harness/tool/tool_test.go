@@ -80,7 +80,7 @@ func TestTruncationTruncated(t *testing.T) {
 // TestWithSessionProvider (plan 052 § J1): the caller marker is set to the
 // session's provider, once, last, over any the environment inherited.
 func TestWithSessionProvider(t *testing.T) {
-	base := []string{"A=1", SessionProviderEnv + "=cursor", "NOEQUALS", SessionProviderEnv + "=grok", "B=2"}
+	base := []string{"A=1", SessionProviderEnv + "=claude", "NOEQUALS", SessionProviderEnv + "=grok", "B=2"}
 	orig := slices.Clone(base)
 	got := WithSessionProvider(base, "native")
 	want := []string{"A=1", "NOEQUALS", "B=2", SessionProviderEnv + "=native"}

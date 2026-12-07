@@ -75,9 +75,8 @@ var ErrAgentExited = agentproc.ErrAgentExited
 // (Makefile's acp-import rule), exactly as ErrAgentExited is.
 var ErrBadCatalog = acp.ErrBadCatalog
 
-// ErrPromptCancelled is a prompt Cancel stopped before its turn opened: while it
-// was still waiting for the agent's first command catalog, or once it had been
-// claimed by Begin and before its continuation opened the turn. No turn was
+// ErrPromptCancelled is a prompt Cancel stopped before its turn opened: claimed
+// by Begin, and cancelled before its continuation opened the turn. No turn was
 // opened and nothing reached the wire. Like the two refusals above it has no
 // ending of its own — no EventDone, no EventError — so a consumer that draws a
 // turn has to settle it on this.
@@ -99,7 +98,7 @@ var ErrSetUnavailable = errors.New("agent: the event log is backed up")
 // ErrOptionGone answers a SetConfig the agent TOOK whose answer no longer has
 // the option it set: the reply carried the agent's catalog, and that catalog
 // — the one now installed — lists no option by that id (plan 025 design 1).
-// Cursor's options are per model, so a change of model between the choice and
+// Grok's options are per model, so a change of model between the choice and
 // the call is the ordinary way to get here.
 //
 // It is not a refusal, and nothing is undone: what the reply installed is
@@ -249,7 +248,7 @@ const (
 type ReplayInfo struct{ Phase string }
 
 // The two phases of a replay. Which phase an event fell between is what marks
-// it replayed: cursor's replay carries no _meta at all (plan 013 §2.1), so a
+// it replayed: a replay need carry no _meta at all (plan 013 §2.1), so a
 // wire tag cannot be the answer for every provider.
 const (
 	ReplayStart = "start"
@@ -424,8 +423,8 @@ type StateDelta struct {
 	// compaction and a load's replay; and a claude session's (plan 052 § D1),
 	// from the adapter's usage reports, its prompt results and its plan's
 	// limit. It is never cleared — a session that has spent something has
-	// spent it — so a non-nil Usage is always the whole of it. No cursor or
-	// grok session ever sends one.
+	// spent it — so a non-nil Usage is always the whole of it. No grok
+	// session ever sends one.
 	Usage *UsageState
 	// Catalog is the models the session offers, as Snapshot.Models now
 	// stands, and the list's revision (plan 034 §3.4, Q17): a native session's
@@ -798,7 +797,7 @@ type Snapshot struct {
 	// it. nil until a native session's first step — or its load's replay —
 	// a claude session's first report (plan 052 § D1), or a codex session's
 	// first token-usage or rate-limit report (plan 054 § D4) sets one, and
-	// always nil for a cursor, grok, or antigravity session. Its own copy,
+	// always nil for a grok or antigravity session. Its own copy,
 	// cloned by Snapshot.
 	Usage *UsageState
 	// WebStatus is the session's web search as the last StateDelta.WebStatus
@@ -815,7 +814,7 @@ type Snapshot struct {
 	CatalogRevision uint64
 }
 
-// SubagentInfo is one grok child or cursor task, in spawn order on Snapshot.
+// SubagentInfo is one sub-agent row, in spawn order on Snapshot.
 // The per-child tool map stays private; consumers see tools only as EventTool.
 type SubagentInfo struct {
 	ID           string
@@ -850,7 +849,7 @@ type SubagentInfo struct {
 	Retained bool
 }
 
-// Todo is one entry of the cursor todo list. Status is normalised to
+// Todo is one entry of the agent's todo list. Status is normalised to
 // pending | in_progress | completed | cancelled.
 type Todo struct {
 	ID      string
@@ -1044,7 +1043,7 @@ type ToolEvent struct {
 	Status      string
 	Kind        string
 	Title       string
-	ToolName    string // rawInput._toolName, the cursor-side tool identity
+	ToolName    string // the agent's own name for the tool, as its provider reports it
 	RawInput    string
 	ContentText string
 	Locations   []string
@@ -1092,8 +1091,8 @@ type ToolDiff struct {
 	Truncated bool
 }
 
-// TaskInfo describes a sub-agent tool call. Receipt is set once the matching
-// cursor/task receipt has been joined in. Status is the joined child's
+// TaskInfo describes a sub-agent tool call. Receipt is set once the child's
+// result (its model, its duration) has been joined in. Status is the joined child's
 // lifecycle, so the spawn tool's transcript row can follow the child.
 type TaskInfo struct {
 	Description  string
@@ -1133,8 +1132,8 @@ type PermissionEvent struct {
 
 // Option is one answer choice of a question. Description is what picking it
 // means, when the request said (plan 023 §3.4): the native harness's
-// ask_user_question offers one per option, and cursor's questions carry none,
-// so it is empty for every ACP provider.
+// ask_user_question offers one per option, as do claude's form options and
+// codex's questions; grok's carry none.
 type Option struct {
 	ID          string
 	Label       string
@@ -1156,7 +1155,8 @@ type Question struct {
 	Required bool
 }
 
-// QuestionEvent carries a cursor/ask_question request. Auto is set when craze
+// QuestionEvent carries an agent's question request (grok's
+// ask_user_question, an elicitation form, native's ask tool). Auto is set when craze
 // answered it without a user (headless); Answers is then what it sent.
 type QuestionEvent struct {
 	ID        string
@@ -1166,7 +1166,8 @@ type QuestionEvent struct {
 	Answers   map[string][]string
 }
 
-// PlanEvent carries a cursor/create_plan request. Auto/Accepted mirror
+// PlanEvent carries an agent's plan for approval (grok's exit_plan_mode,
+// native's plan exit). Auto/Accepted mirror
 // QuestionEvent for the headless path.
 type PlanEvent struct {
 	ID       string
@@ -1271,7 +1272,7 @@ type Options struct {
 	// says nothing; it must be one line.
 	StartErrExitHint string
 	// Stderr is the agent child's own stderr sink. Diag is where craze's own
-	// notes about this session go — discoverPlugins' warn closure — and
+	// notes about this session go — diagWriter's first choice — and
 	// falls back to Stderr when nil, so headless craze prompt and craze
 	// frame, which never set it, keep printing those notes on the same
 	// stream as the agent's own diagnostics (§3.7.1). A TUI splits the two:
@@ -1280,11 +1281,8 @@ type Options struct {
 	Stderr io.Writer
 	Diag   io.Writer
 	Env    []string
-	// PluginDirs are extra plugin roots to read, cursor-agent's --plugin-dir
-	// by another route. A relative path is the workspace's. Providers whose
-	// PluginScan does not want them ignore them.
-	PluginDirs []string
-	// Provider is the agent behind the session; nil is cursor.
+	// Provider is the agent behind the session; nil is the default provider,
+	// grok (DefaultProvider).
 	Provider *Provider
 	// Interactive makes question and plan requests block on the session so a
 	// UI can answer them; headless callers leave it false and craze
@@ -1383,11 +1381,10 @@ type Options struct {
 	ShellMark string
 	// ContentHome is the home directory a native session reads the user's own
 	// Claude content under — commands, skills and the installed plugins
-	// (§3.1). "" is HomeDir(), which is what production wants and what every
-	// other provider already does through discoverPlugins; a test sets it to a
-	// directory of its own, because from plan 022 C3 a native session started
-	// with an empty Options reads whatever the developer happens to have
-	// installed and its result would depend on the machine it ran on.
+	// (§3.1). "" is HomeDir(), which is what production wants; a test sets it
+	// to a directory of its own, because from plan 022 C3 a native session
+	// started with an empty Options reads whatever the developer happens to
+	// have installed and its result would depend on the machine it ran on.
 	ContentHome string
 	// Compat is craze's [compat.claude] table: which classes of that content
 	// this session reads at all (§3.5). The zero value reads everything,

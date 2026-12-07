@@ -665,33 +665,6 @@ func TestNativeReadsOnlyTheSeamsRoots(t *testing.T) {
 	}
 }
 
-// TestNativeIgnoresPluginDirsInTheCatalog is A14's first half carried into the
-// prompt: --plugin-dir is cursor-agent's flag by another route, and a native
-// session neither lists what it points at nor tells the model about it.
-func TestNativeIgnoresPluginDirsInTheCatalog(t *testing.T) {
-	f := newNativeFixture(t)
-	dir := writeTree(t, filepath.Join(t.TempDir(), "extra"), map[string]string{
-		"commands/extra.md": commandFile("from a --plugin-dir", "extra body"),
-	})
-	before := treeState(t, dir)
-	s := startContent(t, f, Options{PluginDirs: []string{dir}},
-		map[string]string{".claude/commands/own.md": commandFile("the project's own", "own body")}, nil)
-	sent := systemText(t, s.oneRequest(t, "hi"))
-
-	if !strings.Contains(s.diag.String(), "plugin dirs ignored for native") {
-		t.Fatalf("diagnostics %q do not say the dirs were ignored", s.diag.String())
-	}
-	if strings.Contains(sent, "from a --plugin-dir") || strings.Contains(sent, dir) {
-		t.Fatalf("the prompt carries the ignored directory:\n%s", sent)
-	}
-	if !strings.Contains(sent, "- own (command): the project's own") {
-		t.Fatalf("the project's own row is missing:\n%s", sent)
-	}
-	if after := treeState(t, dir); after != before {
-		t.Fatalf("the ignored directory was written to:\n before %s\n after  %s", before, after)
-	}
-}
-
 // treeState is every file under root with its size and modification time, as
 // one string: what a test compares before and after to say that nothing was
 // created, removed or rewritten. A missing root is "".

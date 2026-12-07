@@ -223,7 +223,7 @@ func TestServeWithATitleWhoseStartFails(t *testing.T) {
 // beside it, whose row is named by its prompt.
 func TestNewTitleThroughTheHub(t *testing.T) {
 	_, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	env := rundir.ProcessEnv()
 	hubAsChild(t, cliChildHubHosts+"=1")
 	t.Cleanup(func() { stopEveryHost(t, env) })
@@ -231,7 +231,7 @@ func TestNewTitleThroughTheHub(t *testing.T) {
 	// Two sessions, two rows: the fake agent's session id is its directory's
 	// name, and each create gets a directory of its own.
 	t.Setenv("CRAZE_FAKE_SESSION_ID", "fake-{dir}")
-	stdout, stderr, code := executeErr([]string{"new", "--provider", "cursor", "-C", ws, "--title", "  Fix the\u200b\tbuild\ufeff ", "do", "it"})
+	stdout, stderr, code := executeErr([]string{"new", "--provider", "grok", "-C", ws, "--title", "  Fix the\u200b\tbuild\ufeff ", "do", "it"})
 	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "started ") {
 		t.Fatalf("craze new --title: exit %d, %q %q (hub log: %s)", code, stdout, stderr, hubLog(env)())
 	}
@@ -239,7 +239,7 @@ func TestNewTitleThroughTheHub(t *testing.T) {
 	if row := indexRowFor(t, created.CrazeSessionID, "Fix the build"); !row.Pinned {
 		t.Fatalf("the titled session's row: %+v", row)
 	}
-	stdout, stderr, code = executeErr([]string{"new", "--provider", "cursor", "-C", t.TempDir(), "named", "by", "its", "prompt"})
+	stdout, stderr, code = executeErr([]string{"new", "--provider", "grok", "-C", t.TempDir(), "named", "by", "its", "prompt"})
 	if code != 0 || stderr != "" {
 		t.Fatalf("craze new: exit %d, %q %q", code, stdout, stderr)
 	}
@@ -277,7 +277,7 @@ func createdEntry(t *testing.T, env rundir.Env, not string) rundir.Entry {
 func TestNewWaitTitlesItsSession(t *testing.T) {
 	env, ws, kids := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-	stdout, stderr, code := executeErr([]string{"new", "--wait", "--provider", "cursor", "-C", ws, "--title", " Fix\u2060  the build\u2066", "do", "the", "task"})
+	stdout, stderr, code := executeErr([]string{"new", "--wait", "--provider", "grok", "-C", ws, "--title", " Fix\u2060  the build\u2066", "do", "the", "task"})
 	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "echo: do the task\n---\ncompleted · ") {
 		t.Fatalf("craze new --wait --title: exit %d, %q %q", code, stdout, stderr)
 	}
@@ -345,7 +345,7 @@ const gatedAgent = "#!/bin/sh\nhead -c 1 \"$CRAZE_TEST_START_GATE\" >/dev/null\n
 // snapshot has no title and no event at all (Seq 0), so a session created
 // without a title publishes nothing it did not before.
 func TestACreatedTitleIsInAnEarlyAttachSnapshot(t *testing.T) {
-	for _, provider := range []string{"cursor", "native"} {
+	for _, provider := range []string{"grok", "native"} {
 		for _, title := range []string{"Fix the build", ""} {
 			name := provider + "/untitled"
 			if title != "" {

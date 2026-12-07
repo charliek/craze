@@ -228,7 +228,7 @@ func TestTheWorkspaceFollowsTheAdoptedSession(t *testing.T) {
 	configured := frameWorkspace(t)
 	session := filepath.Join(t.TempDir(), "proj")
 	writeRepo(t, session, "ref: refs/heads/feature-x\n")
-	writeSkillMD(t, filepath.Join(session, ".cursor", "skills", "hosted", "SKILL.md"),
+	writeSkillMD(t, filepath.Join(session, ".grok", "skills", "hosted", "SKILL.md"),
 		"---\nname: hosted\ndescription: a skill of the session's workspace\n---\n")
 	check := func(t *testing.T, m Model) {
 		t.Helper()

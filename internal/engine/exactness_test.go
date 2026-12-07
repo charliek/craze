@@ -156,7 +156,7 @@ func startedTurn(id string) func(agent.Event) bool {
 // capTool is a tool report at internal/agent/tools.go's per-field caps: three
 // 8 KiB output tails, two 512 B heads, 512 B of raw input, 2 KiB of content,
 // eight locations and, with diffs, eight diffs of 64 KiB a side — the ~1 MiB
-// a cursor edit can retain (§2.6).
+// an agent's edit can retain (§2.6).
 func capTool(id, status string, diffs bool) *agent.ToolEvent {
 	code := 1
 	tool := &agent.ToolEvent{
@@ -443,6 +443,16 @@ var (
 	// and that test's TempDir cleanup fails on it (internal/cli's buildEnv).
 	buildEnv = os.Environ()
 )
+
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
 
 func fakeAgentBin(t *testing.T) string {
 	t.Helper()

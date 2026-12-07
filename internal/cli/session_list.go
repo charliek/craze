@@ -250,8 +250,8 @@ func (l *launcher) open(e rundir.Entry) (backend.Backend, error) {
 // The row decides where and as what the session runs (X13): its workspace,
 // its provider. The command line's session flags were for its own session,
 // not for every session the list resumes, so a resume passes only what any
-// spawn of this launch takes — the permission mode, the plugin directories,
-// the host-status switch, and --agent-bin, the launch's agent binary, when
+// spawn of this launch takes — the permission mode, the host-status switch,
+// and --agent-bin, the launch's agent binary, when
 // the row's provider is the launch's own (hostOptions, plan 032 §3.11, P7:
 // any other's host takes neither it nor CRAZE_AGENT_BIN, and finds its own in
 // `[agents]` or on PATH) — and never --provider (a filter on a load, which
@@ -281,11 +281,12 @@ func (l *launcher) openSaved(row sessions.Row) (backend.Backend, error) {
 // build does not know, or cannot load (the index is read with the resume
 // picker's filter, so the list offers none, but a row is held to it here
 // again), and a workspace that is no longer a directory, where the session's
-// agent could not load it again. An empty provider is cursor's, as ever.
+// agent could not load it again. A retired provider's row is explained with
+// its note (plan 060 A2). An empty provider is the default's, as ever.
 func savedRunnable(row sessions.Row) (agent.Provider, error) {
 	p, err := agent.ProviderByName(row.Provider)
 	if err != nil || !p.Resumable() {
-		return agent.Provider{}, &tui.Refusal{Err: fmt.Errorf("craze: that session's provider %q is not one this craze can resume", row.Provider)}
+		return agent.Provider{}, &tui.Refusal{Err: fmt.Errorf("craze: that session's provider %q is not one this craze can resume%s", row.Provider, retiredSuffix(row.Provider))}
 	}
 	if st, err := os.Stat(row.CWD); err != nil || !st.IsDir() {
 		return agent.Provider{}, &tui.Refusal{Err: fmt.Errorf("craze: that session ran in %s, which is no longer a directory", row.CWD)}
@@ -396,8 +397,8 @@ func (l *launcher) cameUpLocked(hostID string) bool {
 //
 // Of the command line's own session flags a new session from the list takes
 // only what every spawn of this launch takes, as a resume from the list does
-// (openSaved, X111): the plugin directories, the host-status switch, and
-// --agent-bin, the launch's agent binary, when spec's provider is the
+// (openSaved, X111): the host-status switch, and --agent-bin, the launch's
+// agent binary, when spec's provider is the
 // launch's own — a host of any other provider takes neither it nor
 // CRAZE_AGENT_BIN, which is left out of its environment, and finds its binary
 // in `[agents]` or on PATH (hostOptions, plan 032 §3.11, P7). Never --ask or
@@ -405,6 +406,15 @@ func (l *launcher) cameUpLocked(hostID string) bool {
 // the list starts (plan 030 C15; per-dispatch modes are not built). Its
 // effort and fast setting are spec's own (plan 032 §3.11), never the
 // command line's.
+//
+// Its provider reaches the host as --provider — which the host persists as
+// the next plain craze's default after a start that succeeded — except, as
+// newBackend's rule is, when it is the launch's resolved default that was
+// only a fallback (a retired or unknown id in the environment or the config)
+// and the user did not pick it (spec.ProviderPicked): a new session that
+// inherited it from the session the list came from leaves the host to
+// resolve the same fallback, which writes nothing, and config.toml is left
+// as it is (plan 060 A2).
 func (l *launcher) spawnFor(spec tui.SpawnSpec) (roster.Ref, error) {
 	done, err := l.begin()
 	if err != nil {
@@ -414,6 +424,9 @@ func (l *launcher) spawnFor(spec tui.SpawnSpec) (roster.Ref, error) {
 	f := l.flags
 	f.cont, f.resume = false, false
 	f.workspace, f.provider, f.model = spec.Workspace, spec.Provider.Name(), spec.Model
+	if !spec.ProviderPicked && l.resolved.Fallback && f.provider == l.resolved.Provider.Name() {
+		f.provider = ""
+	}
 	f.effort = spec.Effort
 	f.setFast(spec.Fast)
 	f.ask, f.plan = false, false

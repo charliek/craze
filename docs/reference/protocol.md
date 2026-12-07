@@ -600,7 +600,7 @@ endpoint-level reads.
 | `session.subagent.cancel` | ✓ | `agentId` | `{}` | stops one running sub-agent; the rest of the turn goes on; its outcome is the child's `finished` row, as an event. A row whose `noCancel` is `true` (a claude child that grants no cancel) answers `unsupported`, and a claude child craze no longer routes answers `unknown_subagent` |
 | `session.stop` | ✓ | `cause?` | `{}` | served where the session capability `stop` is `true` (every `craze serve`), from any client: a **receipt**, not the stop's completion — see [`session.stop`](#sessionstop); a host whose `stop` is `false` (a TUI-hosted session, an older host) answers `unsupported`, reason `stop_unsupported` |
 | `session.models.refresh` | | `nativeDir?` | `status`, `revision`, `sameDir?` | served where the session capability `modelsRefresh` is `true` (a native session): the session takes up the models funded since it opened — see [`session.models.refresh`](#sessionmodelsrefresh); idempotent, so not mutating; a session whose `modelsRefresh` is absent (an ACP session) is refused `unsupported`, reason `models_refresh_unsupported` |
-| `session.aside` | | `asideId`, `question`, `prior?[]` | `text`, `model?`, `usage?` | served where the session capability `aside` is `true` (a native or grok session): a side question answered from the session's context, its answer streamed as [`aside`](#aside) notifications to this connection and whole in the reply, nothing of it journaled or in the session's history — see [`session.aside`](#sessionaside); not mutating; a session whose `aside` is absent (cursor) is refused `unsupported`, reason `aside_unsupported` |
+| `session.aside` | | `asideId`, `question`, `prior?[]` | `text`, `model?`, `usage?` | served where the session capability `aside` is `true` (a native or grok session): a side question answered from the session's context, its answer streamed as [`aside`](#aside) notifications to this connection and whole in the reply, nothing of it journaled or in the session's history — see [`session.aside`](#sessionaside); not mutating; a session whose `aside` is absent (claude, antigravity, codex) is refused `unsupported`, reason `aside_unsupported` |
 | `session.aside.cancel` | | `asideId` | `{}` | cancels this connection's `session.aside` of that `asideId`, which then answers `aborted`, reason `context`; answers `{}` always, after that aside's reply when it found one — see [`session.aside.cancel`](#sessionasidecancel); refused `aside_unsupported` where `aside` is absent |
 | `asks.list` | | — | `asks[]` (summaries: `id`, `kind`, `label`, `openedAt`) | |
 | `asks.get` | | `askId` | `ask` (the full record, body strings capped at 256 KiB) | |
@@ -795,8 +795,8 @@ host remembers nothing between calls.
 
 It is served where the session capability `aside` is `true`: a native session
 (it streams its answer) and a grok session (answered in one piece,
-through grok's own `x.ai/btw`). Where it is absent — cursor, and every host
-from before the method — a client offers no side questions and makes **no
+through grok's own `x.ai/btw`). Where it is absent — claude, antigravity,
+codex, and every host from before the method — a client offers no side questions and makes **no
 call**; a host refuses the call anyway `unsupported`, reason
 `aside_unsupported` (one from before the method, `unknown_method`). A grok
 that turns out not to serve it (an older grok) is refused the same reason,
@@ -901,7 +901,7 @@ other, and is refused for size exactly when the same snapshot without
 `agentId` would be), then the named sub-agent's entries, newest first, then
 what remains of the main transcript's, then every other sub-agent's in the
 order they were created. A sub-agent the roster names that has no transcript
-of its own (a cursor task) has nothing to put first, and the answer is the
+of its own (an antigravity sub-agent) has nothing to put first, and the answer is the
 plain snapshot. An id that neither a sub-agent transcript nor a roster row
 names is `unknown_subagent`; an empty `agentId` is the plain snapshot.
 `budget.snapshotBytes` defaults to 4 MiB and is capped at 8 MiB regardless of
@@ -931,6 +931,12 @@ the hub's `config.toml`, read at each create (the provider the last session
 to start persisted), which
 [`sessions.createOptions`](#sessionscreateoptions) reports as
 `defaultProvider` — and with none configured the create is `bad_request`.
+A configured default of the retired `cursor` is its successor, grok: the
+create starts grok, and the hub's log says so once per start, `craze:
+provider "cursor" (config.toml) is retired — Cursor's models now run on grok;
+using grok. Set provider = "grok" or pick one with /provider.` Named in
+`provider`, a retired id is refused like any other the hub cannot start, with
+what to run instead (below).
 `model`, `effort` and `fast` are the session's start settings, each absent
 for the provider's own default: an absent `model` is the agent's own default
 model (craze keeps no default model of its own for an ACP provider, and a
@@ -989,8 +995,9 @@ at once after one whose answer was lost or whose deadline passed. Then it
 reads the session's own row on a connection of its own, bounded (2 s). The
 session runs on in its host, listed in the roster like any other; its host
 persists its provider as the next plain launch's default just after its
-start, as every new session does — so the create's answer can precede that
-save by an instant.
+start, as every new session does (grok standing in for a retired `cursor`
+default excepted: a fallback is never saved, and `config.toml` keeps its
+`cursor`) — so the create's answer can precede that save by an instant.
 
 **The result.** `session` is the session's roster row, read fresh from its
 host after the create let go of it, and approximate as any roster row's is
@@ -1008,7 +1015,9 @@ session runs on, idle).
 schema does not define, and for `title` on a hub whose `hello` has no
 `createTitle`; a `title` that normalizes to nothing is `bad_request`, reason
 `bad_request`). A `cwd` that is no existing directory and a provider
-this craze cannot start are `bad_request` too, checked only for a create that
+this craze cannot start are `bad_request` too — `provider: "cursor"` says
+`params.provider "cursor" is not a provider this craze can start; Cursor's
+models now run on grok: --provider grok --model composer-2.5` — checked only for a create that
 will start a session: a repeat (below) is answered without them. A host that fails to spawn, or to become ready, is
 `unavailable`, reason `spawn_failed` — the hub has ended it. A host that
 cannot be started because the hub's own craze is gone from its path (an
@@ -1074,15 +1083,16 @@ bound (10 s); past it their waiters see the connection close, and a host
 already started runs on, its `requestId` intact for the next hub to join.
 
 On macOS a session the hub creates runs in the hub's login (security)
-session: a hub first started over `ssh` cannot start a `cursor` session,
-whose keychain is locked there — a start that failed, `start_failed`. Its
-`data.cause` then ends, after cursor's own lines, with `; this session runs
-outside your macOS login session (its launcher was started over ssh): if the
-agent needs the login keychain, as cursor does, stop the hub with kill <hub
-pid> (no session ends) and run this again from a terminal in your Mac's login
-session (a Roost tab, Terminal.app)`. The host adds it only when its agent
-exited and its session lacks the GUI login's graphic access; a client should
-show the cause as it is, not parse it.
+session: on a hub first started over `ssh`, an agent that keeps its sign-in
+in the login keychain finds it locked — a start that failed, `start_failed`.
+Its `data.cause` then ends, after the agent's own lines, with `; this session
+runs outside your macOS login session (its launcher was started over ssh): if
+the agent needs the login keychain, stop the hub with kill <hub pid> (no
+session ends) and run this again from a terminal in your Mac's login session
+(a Roost tab, Terminal.app)`. The host adds it only when its agent exited and
+its session lacks the GUI login's graphic access; a client should show the
+cause as it is, not parse it. No provider is judged unavailable for the login
+session ahead of a create.
 
 ### `sessions.createOptions`
 
@@ -1094,14 +1104,14 @@ create sheet offers; `craze providers --hub` prints it.
 
 ```json
 {"jsonrpc":"2.0","id":"3","method":"sessions.createOptions","params":{}}
-{"jsonrpc":"2.0","id":"3","result":{"providers":[{"id":"cursor","label":"cursor","state":"unavailable","reason":"this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain","fix":"kill 5150 (no session ends), then run \"craze ps\" in a terminal on the Mac"},{"id":"grok","label":"grok","state":"ready"},{"id":"claude","label":"claude","state":"ready"},{"id":"antigravity","label":"antigravity","state":"ready"},{"id":"codex","label":"codex","state":"ready"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}],"defaultProvider":"grok","recentDirs":[{"dir":"/home/me/projects/lumen","usedAt":"2026-10-03T12:00:00Z"}]}}
+{"jsonrpc":"2.0","id":"3","result":{"providers":[{"id":"grok","label":"grok","state":"ready"},{"id":"claude","label":"claude","state":"ready"},{"id":"antigravity","label":"antigravity","state":"ready"},{"id":"codex","label":"codex","state":"ready"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}],"defaultProvider":"grok","recentDirs":[{"dir":"/home/me/projects/lumen","usedAt":"2026-10-03T12:00:00Z"}]}}
 ```
 
 **Params.** None: `{}`, or none at all. Any member is `bad_request`, reason
 `unknown_field`.
 
 **`providers`** is every agent provider this machine lists, in craze's own
-order — `cursor`, `grok`, `claude`, `antigravity`, `codex`, `native` — at most 16, each listed whether or not
+order — `grok`, `claude`, `antigravity`, `codex`, `native` — at most 16, each listed whether or not
 its binary is found. Each has its `id`
 (what `session.create`'s `provider` takes), its `label` (what a client shows)
 and its `state`:
@@ -1110,20 +1120,20 @@ and its `state`:
 |---|---|
 | `ready` | it can start here |
 | `needs_setup` | it cannot start until something craze can lead a person through is set up: native with no model whose provider has a key (`craze auth login` funds one) |
-| `unavailable` | it cannot start, and nothing in craze can make it: its binary is not found, cursor runs outside the macOS login session, or native's model files cannot be read |
+| `unavailable` | it cannot start, and nothing in craze can make it: its binary is not found, or native's model files cannot be read |
 
 `reason` (why) and `fix` (what to do) are present exactly when the state is
 not `ready`, each one line of at most 200 terminal cells, cut as a [row
 fact](#the-row-facts) is. The hub judges each provider as a host it creates
 would start it, in the hub's own process:
 
-- **cursor and grok** are `ready` when their binary resolves as a created
-  host resolves it: `[agents].<provider>` in the hub's `config.toml`, else the
-  provider's own binary names on the hub's `PATH` (`cursor-agent` then `agent` for
-  cursor, `grok`) — never `CRAZE_AGENT_BIN`, which the
+- **grok** is `ready` when its binary resolves as a created
+  host resolves it: `[agents].grok` in the hub's `config.toml`, else `grok`
+  on the hub's `PATH` — never `CRAZE_AGENT_BIN`, which the
   hub hands no host. A binary not found is `unavailable`, and the reason names
-  where the hub looked: `cursor-agent not found on PATH`, or `[agents].cursor
-  /opt/x/cursor-agent not found`.
+  where the hub looked: `grok not found on PATH`, or `[agents].grok
+  /opt/x/grok not found`. Whether `grok` is signed in is not checked: a
+  signed-out one fails the create.
 - **antigravity** is `ready` when `agy` resolves the same way
   (`[agents].antigravity`, else `agy` on the hub's `PATH`), and `unavailable`
   with `agy not found on PATH` and the fix `install agy, or set
@@ -1134,12 +1144,6 @@ would start it, in the hub's own process:
   on PATH` and the fix `install codex, or set [agents].codex in …` when not.
   Whether `codex` is signed in is not checked: an unauthenticated one fails
   the create on `account/read` with `auth`.
-- **cursor, on macOS,** is also `unavailable` when the hub runs outside the
-  Mac's login session — first started over `ssh` — where cursor may not reach
-  the login keychain; its hosts inherit that session. The fix names the hub's
-  pid: `kill <pid> (no session ends), then run "craze ps" in a terminal on the
-  Mac`. A missing binary is reported first. Where the session is not known
-  (Linux), nothing is marked for it.
 - **native** is `ready` when its model table — in the hub's craze directory,
   with the hub's environment, both of which its hosts inherit — loads and a
   model's provider has a key; `needs_setup` when none has; `unavailable` when
@@ -1156,7 +1160,8 @@ same start failure as ever when it cannot start.
 starts: `provider` in the hub's `config.toml` (the provider the last session
 to start persisted). It is absent when none is set, or when it names no
 provider craze knows, and it may name one that is not ready (a binary not
-installed, say).
+installed, say). A retired `cursor` there is reported as `grok`, the provider
+such a create starts.
 
 **`recentDirs`** is the directories sessions ran in, from the hub's own
 session index (its `CRAZE_HOME`'s `sessions.jsonl`), newest first: each once
@@ -1179,7 +1184,7 @@ newest first, each with the `id` that reopens it. It is what a client's
 
 ```json
 {"jsonrpc":"2.0","id":"4","method":"sessions.saved","params":{"workspace":"/home/me/projects/lumen","limit":20}}
-{"jsonrpc":"2.0","id":"4","result":{"sessions":[{"id":"0190ab12-cd34-7ef0-8123-456789abcdef","crazeSessionId":"0190ab12-cd34-7ef0-8123-456789abcdef","provider":"cursor","providerSessionId":"7c1f9e2a-55b0-4d8e-9a43-1f0e2d3c4b5a","workspace":"/home/me/projects/lumen","title":"fix the flaky test","createdAt":"2026-10-12T09:00:00Z","updatedAt":"2026-10-12T10:00:00Z"},{"id":"grok:4f1e2d3c","provider":"grok","providerSessionId":"4f1e2d3c","workspace":"/home/me/projects/lumen","createdAt":"2026-10-11T09:00:00Z","updatedAt":"2026-10-11T10:00:00Z"}],"more":false}}
+{"jsonrpc":"2.0","id":"4","result":{"sessions":[{"id":"0190ab12-cd34-7ef0-8123-456789abcdef","crazeSessionId":"0190ab12-cd34-7ef0-8123-456789abcdef","provider":"claude","providerSessionId":"7c1f9e2a-55b0-4d8e-9a43-1f0e2d3c4b5a","workspace":"/home/me/projects/lumen","title":"fix the flaky test","createdAt":"2026-10-12T09:00:00Z","updatedAt":"2026-10-12T10:00:00Z"},{"id":"grok:4f1e2d3c","provider":"grok","providerSessionId":"4f1e2d3c","workspace":"/home/me/projects/lumen","createdAt":"2026-10-11T09:00:00Z","updatedAt":"2026-10-11T10:00:00Z"}],"more":false}}
 ```
 
 **Params**, each optional; `{}` or none at all lists the 50 newest:
@@ -1205,7 +1210,8 @@ function computes both:
    ids (no `crazeId`) is the row it is, by its provider and provider session
    id.
 2. That row is listed only when it can be resumed: of a provider this craze
-   can resume (`cursor`, `grok`, `native`), and within the bounds
+   can resume (`grok`, `claude`, `antigravity`, `codex`, `native`; a
+   retired provider's, `cursor`'s, is not), and within the bounds
    below. A craze id whose newest row cannot be — a newer craze's row of a
    provider this one does not know, a malformed row — is not listed at all,
    never by an older row a load would not take.
@@ -1318,7 +1324,9 @@ disconnects does not cancel it.
    `sessions.saved` lists the session: one of a provider this craze cannot
    resume, or malformed, is `not_accepting`, reason `not_resumable` (`that
    session's provider "<id>" is not one this craze can resume`, `that
-   session's index row is malformed`) — never reopened in an older row's
+   session's index row is malformed`; a row of the retired `cursor` adds what
+   to run instead, `…; Cursor's models now run on grok: --provider grok
+   --model composer-2.5`) — never reopened in an older row's
    place — and so is an index the hub cannot read. Nothing is `stat`'ed
    here.
 2. **Find the holder.** One host serves a session: the one holding its
@@ -1623,7 +1631,7 @@ document](#the-session-info-document) below, and `snapshot` is
     "incarnation":"INCARNATION-1",
     "hostId":"0123456789ab",
     "workspace":"/work",
-    "provider":{"name":"","label":"cursor"},
+    "provider":{"name":"","label":"grok"},
     "catalogs":{
       "models":[{"id":"grok","name":"Grok"},{"id":"fast","name":"Fast"}],
       "modes":[
@@ -1632,7 +1640,7 @@ document](#the-session-info-document) below, and `snapshot` is
         {"id":"ask","name":"Ask","description":"Q&A mode - no edits or command execution"}
       ]
     },
-    "capabilities":{"interject":false,"subagentCancel":false,"subagentBackground":false,"modes":true,"effort":true,"fastToggle":true,"subagentRows":true,"subagentTranscript":false,"todos":true,"askCards":true,"planCards":true,"parameterizedPicker":true,"cancel":true,"approvals":true,"historyCursor":true,"stop":false},
+    "capabilities":{"interject":true,"subagentCancel":false,"subagentBackground":false,"modes":true,"effort":true,"fastToggle":true,"subagentRows":true,"subagentTranscript":true,"todos":true,"askCards":true,"planCards":true,"parameterizedPicker":true,"cancel":true,"approvals":true,"historyCursor":true,"stop":false},
     "retryHorizon":{"commands":1024,"ageMs":600000}
   },
   "ready":true,
@@ -1738,9 +1746,9 @@ stands when it is built.
   "incarnation":"INCARNATION-1",
   "hostId":"0123456789ab",
   "workspace":"/work",
-  "provider":{"name":"","label":"cursor"},
+  "provider":{"name":"","label":"grok"},
   "catalogs":{"models":[{"id":"grok","name":"Grok"}],"modes":[{"id":"agent","name":"Agent","description":"Full agent capabilities with tool access"}]},
-  "capabilities":{"interject":false,"subagentCancel":false,"subagentBackground":false,"modes":true,"effort":true,"fastToggle":true,"subagentRows":true,"subagentTranscript":false,"todos":true,"askCards":true,"planCards":true,"parameterizedPicker":true,"cancel":true,"approvals":true,"historyCursor":true,"stop":false},
+  "capabilities":{"interject":true,"subagentCancel":false,"subagentBackground":false,"modes":true,"effort":true,"fastToggle":true,"subagentRows":true,"subagentTranscript":true,"todos":true,"askCards":true,"planCards":true,"parameterizedPicker":true,"cancel":true,"approvals":true,"historyCursor":true,"stop":false},
   "retryHorizon":{"commands":1024,"ageMs":600000}
 }
 ```
@@ -1756,8 +1764,8 @@ reply](#the-reply)); `capabilities`' fields are documented in full under
 | `incarnation` | the event log's id: the scope of seqs, turn ids and ask ids, and a cursor's first half |
 | `hostId` | the host serving this session |
 | `workspace` | the session's working directory |
-| `provider` | `{name, label}` — `name` is the provider id (`cursor`, `grok`, `claude`, `antigravity` for ACP agents, `codex` for `codex app-server`, `native` for the one that runs inside craze), `label` what a client shows |
-| `catalogs` | `{models[{id,name,recent?,efforts?,defaultEffort?,switchEffort?}], modes[{id,name,description}], revision?}` — empty until the session is ready. A model's `recent` is its rank in the native provider's model memory: `1` for the model most recently picked in a native session's `/model` that this session offers, then `2`, `3`…; absent for a model not remembered, for every ACP/codex provider's model, and on an older host. Where the session capability [`effortFacts`](#capabilities) is `true` (a native or codex session), every model also states its **effort facts**: `efforts`, the levels it offers in order (absent for a model with no effort control; at most 8, each at most 32 bytes), `defaultEffort`, its default, and `switchEffort`, the effort a switch to it lands on — on native, the session's own last choice on that model, else the one the model memory remembers for it, else its default; on codex, the session's current effort when the target model supports it, else its default. A client reads the *current* model's effort from its effort option (`settings.config`), never from its row. All three are absent for every ACP provider's model and on an older host. A native session's `models` are only those whose provider has a key, plus the one it runs on, as the session stands when the document is built: it [changes while the session runs](#live-models) as keys are saved and the ChatGPT plan is signed in to or out of. `revision` is that list's revision, the catalog section's, absent while `0` (the list a native or antigravity session started with before any change, every cursor/grok/claude session's, and every older host's; codex starts at revision `1` on install). A client lists the current model first, then the ranked ones by rank, and shows no label for either |
+| `provider` | `{name, label}` — `name` is the provider id (`grok`, `claude`, `antigravity` for ACP agents, `codex` for `codex app-server`, `native` for the one that runs inside craze), `label` what a client shows |
+| `catalogs` | `{models[{id,name,recent?,efforts?,defaultEffort?,switchEffort?}], modes[{id,name,description}], revision?}` — empty until the session is ready. A model's `recent` is its rank in the native provider's model memory: `1` for the model most recently picked in a native session's `/model` that this session offers, then `2`, `3`…; absent for a model not remembered, for every ACP/codex provider's model, and on an older host. Where the session capability [`effortFacts`](#capabilities) is `true` (a native or codex session), every model also states its **effort facts**: `efforts`, the levels it offers in order (absent for a model with no effort control; at most 8, each at most 32 bytes), `defaultEffort`, its default, and `switchEffort`, the effort a switch to it lands on — on native, the session's own last choice on that model, else the one the model memory remembers for it, else its default; on codex, the session's current effort when the target model supports it, else its default. A client reads the *current* model's effort from its effort option (`settings.config`), never from its row. All three are absent for every ACP provider's model and on an older host. A native session's `models` are only those whose provider has a key, plus the one it runs on, as the session stands when the document is built: it [changes while the session runs](#live-models) as keys are saved and the ChatGPT plan is signed in to or out of. `revision` is that list's revision, the catalog section's, absent while `0` (the list a native or antigravity session started with before any change, every grok/claude session's, and every older host's; codex starts at revision `1` on install). A client lists the current model first, then the ranked ones by rank, and shows no label for either |
 | `capabilities` | the session's own capability set, below |
 | `retryHorizon` | `{commands, ageMs}` — the command-id table's size and age bound |
 | `permissionMode` | how the host's agent handles permission requests: `bypass` (spawned with `--force`: it runs tools unasked) or `prompt` (`--no-force`: it asks, and a client answers). Absent when the host does not say |
@@ -1833,10 +1841,10 @@ what this host can do — and `rowFacts` and `presence`, the host's too, and
 | `rowFacts` | the host's own too, and omitted when `false`: the session's `sessions.list` row carries the [row facts](#the-row-facts). It is a session capability, not a connection one, because it describes the row, and a hub's roster carries rows of hosts of different builds |
 | `presence` | the host's own too, and omitted when `false`: the host counts the clients attached to the session, sends each attachment the [`presence`](#presence) notification, and puts `attached` on the session's row |
 | `modelsRefresh` | the session's own, and omitted when `false`: the session takes up models funded while it runs (a native session), so the host serves [`session.models.refresh`](#sessionmodelsrefresh) for it, whether it runs detached or in a TUI. Absent for every ACP session and on an older host: a client makes no call |
-| `aside` | the session's own, and omitted when `false`: the session answers side questions (a native or grok session), so the host serves [`session.aside`](#sessionaside) and [`session.aside.cancel`](#sessionasidecancel) for it, whether it runs detached or in a TUI. Absent for cursor and on an older host: a client offers no side questions and makes no call |
-| `slashCatalog` | the session's own, and omitted when `false`: the session publishes the [slash catalog](#slash-catalog) — the state delta's `slash` section and the snapshot's `settings.slash`, every `/` row it offers and what running each does — a cursor, grok, claude, antigravity, codex or native session, whether it runs detached or in a TUI. `true` before the session's install has published the section is a catalog still to come. Absent on an older host and for a session that is not craze's own (the fake host's by default): a client offers no `/` menu from the stream |
+| `aside` | the session's own, and omitted when `false`: the session answers side questions (a native or grok session), so the host serves [`session.aside`](#sessionaside) and [`session.aside.cancel`](#sessionasidecancel) for it, whether it runs detached or in a TUI. Absent for claude, antigravity and codex, and on an older host: a client offers no side questions and makes no call |
+| `slashCatalog` | the session's own, and omitted when `false`: the session publishes the [slash catalog](#slash-catalog) — the state delta's `slash` section and the snapshot's `settings.slash`, every `/` row it offers and what running each does — a grok, claude, antigravity, codex or native session, whether it runs detached or in a TUI. `true` before the session's install has published the section is a catalog still to come. Absent on an older host and for a session that is not craze's own (the fake host's by default): a client offers no `/` menu from the stream |
 | `exitAfterTurn` | the host's own, and omitted when `false`: `session.prompt` takes `exitAfterTurn` ([the exit fence](#the-exit-fence)) and `session.stop` takes `cause`, on a host that serves `session.stop`. It fences what craze admits, not a turn an agent starts entirely on its own. Absent on a TUI-hosted session and an older host, which refuse both, so a client sends neither |
-| `effortFacts` | the session's own, and omitted when `false`: every model of the session's catalogs states its effort facts — `catalogs.models` and the [catalog section](#live-models)'s models carry `efforts`, `defaultEffort` and `switchEffort`, and a model with no effort control lists none (a native or codex session), whether it runs detached or in a TUI. A client can then show a model's levels, and the effort a switch to it would land on, before it is chosen. Absent for every ACP session (cursor's levels exist only for its current model, in its effort option), on an older host and for a session that is not craze's own (the fake host's by default): a client shows only the current model's levels, from its effort option |
+| `effortFacts` | the session's own, and omitted when `false`: every model of the session's catalogs states its effort facts — `catalogs.models` and the [catalog section](#live-models)'s models carry `efforts`, `defaultEffort` and `switchEffort`, and a model with no effort control lists none (a native or codex session), whether it runs detached or in a TUI. A client can then show a model's levels, and the effort a switch to it would land on, before it is chosen. Absent for every ACP session (grok's levels exist only for its current model, in its effort option), on an older host and for a session that is not craze's own (the fake host's by default): a client shows only the current model's levels, from its effort option |
 
 A client hides — never merely disables — whatever a capability says this
 session cannot do. A capability the engine's own `agent.Capabilities` grows
@@ -1848,7 +1856,7 @@ struct has a matching entry in this table, mechanically checked.
 A question may take an answer of the user's own beside its options: a
 `question` event's (and an open ask's) question item then has `allowText:
 true`. Only a `claude` session sets it — Claude Code's AskUserQuestion, whose
-every question has an "Other" box — and cursor's, grok's and native's
+every question has an "Other" box — and grok's and native's
 questions never do. The answer carries it in `asks.answer`'s `answer.text`,
 each question's `id` to a string, beside that question's `answers` or alone
 (the user typed an answer instead of picking one):
@@ -1941,7 +1949,7 @@ older client's decoder skips, so it folds every other section exactly as
 before, and the codecs stay at version 1.
 
 Side questions are announced the same way: where `capabilities.aside` is
-absent — cursor, every older host — a client makes no `session.aside` call.
+absent — claude, antigravity, codex, every older host — a client makes no `session.aside` call.
 The `aside` notification goes only to a connection that asked, so a client
 that does not know it never receives one; `aside_busy` and
 `aside_unsupported` are new reasons under codes a client already decides
@@ -2075,8 +2083,8 @@ the user sends `/compact [focus]` (the one command a native session
 advertises, and an ordinary prompt on the wire: no method, no capability).
 Of the ACP providers only **claude** reports one: Claude Code compacting its
 context, on its own or for `/compact`, which craze turns into the same events
-— `reason` always `auto`, and no sizes ([below](#a-claude-compaction)). Cursor
-and grok never send them.
+— `reason` always `auto`, and no sizes ([below](#a-claude-compaction)). Grok
+never sends them.
 
 On the event stream a compaction is two `compaction` events, `started` then
 `ended`, `{phase, reason, tokensBefore?, tokensAfter?, err?}`, with the
@@ -2147,7 +2155,7 @@ string**), `title` its headline and `description` the rest; each is absent when
 empty, and never both of `title` and `description`. A client draws it as a note
 in the transcript, `<title>: <description>`, led by the severity for a warning
 or an error. A notice is the session's own, never a sub-agent's, and stamped
-`replayed` inside a replay like any event. Cursor, grok and native never send
+`replayed` inside a replay like any event. Grok and native never send
 one, and a client that does not know the kind ignores it (see [Tolerant
 inbound, strict outbound](#tolerant-inbound-strict-outbound)); no codec version
 bump and no capability.
@@ -2220,7 +2228,7 @@ A native session reports what it has spent and how full its context is: the
 state delta section like the model or the config — `state.usage` on a `meta`
 event — and it stands in the two reads of where things are: `session.state`'s
 `settings.usage` and a snapshot's `settings.usage`. **claude** and **codex** sessions
-report one too ([below](#a-claude-sessions-usage)). Cursor, grok and antigravity report no
+report one too ([below](#a-claude-sessions-usage)). Grok and antigravity report no
 usage through craze, so for their sessions the key is **absent** — never
 `null` and never `{}` — as it is for a native session before its first step
 and a claude or codex one before its first report. A client reads the key's
@@ -2525,10 +2533,10 @@ catalog section — `state.slash` on a `meta` event — and a snapshot's
 `settings.slash`. The host builds it with the same builder the TUI's own menu
 uses, from the session's facts: craze's builtins under the session's gates,
 the agent's advertised commands, the plugin commands and skills craze found,
-and (for cursor and grok) the provider's disk skills. A client renders the
+and (for grok) the provider's disk skills. A client renders the
 rows instead of re-deriving the TUI's rules. A session publishes it where
-[`capabilities.slashCatalog`](#capabilities) is `true` — every cursor, grok
-and native session on a host that has it.
+[`capabilities.slashCatalog`](#capabilities) is `true` — every grok, claude,
+antigravity, codex and native session on a host that has it.
 
 ```json
 {"type":"meta","state":{"commands":{"commands":[{"name":"research","description":"Agent-advertised command"},{"name":"btw","description":"The agent's own btw"}]},"slash":{"items":[
@@ -2612,8 +2620,8 @@ row.
   option changes without the catalog changing.
 - **A `requires` row does not claim its name.** The catalog deduplicates the
   rows after it as if it were not there, so a client keeps, per name
-  (case-insensitively), **the first row it actually shows**. On cursor
-  (`aside` absent) the builtin `/btw` is hidden and an agent's own `/btw`,
+  (case-insensitively), **the first row it actually shows**. On a session
+  whose `aside` is absent (claude, say) the builtin `/btw` is hidden and an agent's own `/btw`,
   listed after it, shows; on grok the builtin shows and the agent's is hidden.
   The same for `/effort` on a model with and without an effort option.
 - **Client rows.** A client may add rows of its own, and **a client row wins
@@ -2640,7 +2648,7 @@ folding the whole stream gives.
   alone carries `slash` alone; an update that changes nothing publishes
   nothing. Every install restates it: session/new's, and a load's, stamped
   `replayed` before the replay's `end`.
-- **Disk skills.** For a cursor or grok session the host looks at the
+- **Disk skills.** For a grok session the host looks at the
   provider's skills on disk at the install, after every turn of craze's ends
   (done, cancelled or failed), at each `available_commands_update`, and at
   each `session.attach`: a skill created while the session sat idle reaches
@@ -3035,8 +3043,8 @@ own `session.state` reply, then a follow-up carrying the first pair as
 `prior` (27); a `session.aside` held after its first notification, cancelled
 by `session.aside.cancel` — the aside's `aborted`, reason `context`, before
 the cancel's `{}` — and the same cancel again, answered `{}` (28); and a
-session that answers none — cursor's, or an older host's — whose info
-document says no `aside`, refusing both methods `aside_unsupported` (29); a
+session that answers none — one whose info document says no `aside`, as
+a claude session's or an older host's does — refusing both methods `aside_unsupported` (29); a
 session that publishes the [slash catalog](#slash-catalog) — its info
 document saying `slashCatalog: true`, its attach snapshot carrying
 `settings.slash` — whose agent's commands update is one delta carrying the
@@ -3175,7 +3183,7 @@ hub's when the bridge starts it. The hub hands that environment on (less one
 launch's choices: see [`session.create`](#sessioncreate)) to every host it
 creates, and each host hands it to its agent. An exported API key would fund
 native, a stray `CRAZE_FAKE_*` variable would change the fake agent's
-script, and an installed `cursor-agent`, `agent` or `grok` would answer
+script, and an installed `grok` would answer
 in place of the fakes. The environment is fixed when the hub starts, so it is
 set before the first bridge runs.
 
@@ -3184,7 +3192,7 @@ set before the first bridge runs.
 | `HOME` | `/tmp/craze-recipe/home` | the registry, `$HOME/.cache/craze/`: where the hub lists hosts and keeps its record, and where `craze-fake-host --registry` lists itself. A scratch one, so no session or hub of the machine's is seen |
 | `CRAZE_HOME` | `/tmp/craze-recipe/craze-home` | `config.toml`, the session index that `recentDirs` reads, and native's keys (there are none). The hub and every host under it share its namespace |
 | `CRAZE_RUNTIME_DIR` | `/tmp/craze-recipe/run` | where the sockets are bound. It must be short, because craze refuses a socket path over 100 bytes ([above](#the-namespace-and-the-socket-path)) and a macOS `$TMPDIR` alone can crowd one out. It is mode `0700`, because craze refuses a runtime directory others can write |
-| `PATH` | `/tmp/craze-recipe/path` | a directory of the recipe's own, holding copies of the two programs it runs, `craze` and `craze-fake-host`, and nothing else. So `cursor-agent` and `agent` (cursor's two names) and `grok` are found nowhere, whatever a system directory or `BIN` holds. `cursor` is `unavailable`, "not found", on Linux and macOS alike: a missing binary is reported ahead of the macOS login-session rule, whose answer depends on how the machine was reached. |
+| `PATH` | `/tmp/craze-recipe/path` | a directory of the recipe's own, holding copies of the two programs it runs, `craze` and `craze-fake-host`, and nothing else. So `grok`, `claude-agent-acp`, `agy` and `codex` are found nowhere, whatever a system directory or `BIN` holds, so claude, antigravity and codex are `unavailable`, "not found", on Linux and macOS alike. |
 | `CRAZE_FAKE_SCRIPT` | `grok-echo` | the fake agent speaks grok's dialect and answers each prompt with `echo: <prompt>`. No other `CRAZE_FAKE_*` variable reaches it |
 | `CRAZE_FAKE_SESSION_ID` | `{dir}` | the fake agent names its session after its working directory (`work`), so each session's index row is its own |
 
@@ -3209,9 +3217,9 @@ from `BIN`, as `config.toml` names it; its host ends it.)
 
 grok reaches the fake agent only through `config.toml`'s `[agents]`. That is
 the one route to the hub's hosts, because the hub strips `CRAZE_AGENT_BIN`
-and `CRAZE_PROVIDER` from what it hands on. grok, not cursor, is the ready
-provider because grok has no login-session rule, so its `ready` is the same
-on every machine.
+and `CRAZE_PROVIDER` from what it hands on. It is the ready provider
+because craze judges it by its binary alone, so its `ready` is the same on
+every machine.
 
 **Driving a bridge.** Besides `clean`, step 1 writes five small scripts
 beside the recipe's files:
@@ -3418,11 +3426,9 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"sessions.createOptions","params
 The answer, exactly, on Linux and macOS:
 
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"providers":[{"id":"cursor","label":"cursor","state":"unavailable","reason":"cursor-agent not found on PATH","fix":"install cursor-agent, or set [agents].cursor in /tmp/craze-recipe/craze-home/config.toml"},{"id":"grok","label":"grok","state":"ready"},{"id":"claude","label":"claude","state":"unavailable","reason":"claude-agent-acp not found on PATH","fix":"install the adapter: npm i -g @agentclientprotocol/claude-agent-acp (Node ≥22), or set [agents].claude in /tmp/craze-recipe/craze-home/config.toml"},{"id":"antigravity","label":"antigravity","state":"unavailable","reason":"agy not found on PATH","fix":"install agy, or set [agents].antigravity in /tmp/craze-recipe/craze-home/config.toml"},{"id":"codex","label":"codex","state":"unavailable","reason":"codex not found on PATH","fix":"install codex, or set [agents].codex in /tmp/craze-recipe/craze-home/config.toml"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}],"defaultProvider":"grok","recentDirs":[]}}
+{"jsonrpc":"2.0","id":2,"result":{"providers":[{"id":"grok","label":"grok","state":"ready"},{"id":"claude","label":"claude","state":"unavailable","reason":"claude-agent-acp not found on PATH","fix":"install the adapter: npm i -g @agentclientprotocol/claude-agent-acp (Node ≥22), or set [agents].claude in /tmp/craze-recipe/craze-home/config.toml"},{"id":"antigravity","label":"antigravity","state":"unavailable","reason":"agy not found on PATH","fix":"install agy, or set [agents].antigravity in /tmp/craze-recipe/craze-home/config.toml"},{"id":"codex","label":"codex","state":"unavailable","reason":"codex not found on PATH","fix":"install codex, or set [agents].codex in /tmp/craze-recipe/craze-home/config.toml"},{"id":"native","label":"native","state":"needs_setup","reason":"no model provider has a key","fix":"craze auth login (an API key, or \"craze auth login chatgpt\" for a ChatGPT plan)"}],"defaultProvider":"grok","recentDirs":[]}}
 ```
 
-- cursor is `unavailable` because neither `cursor-agent` nor `agent` is on
-  `PATH`.
 - grok is `ready` because `[agents].grok` names a binary that exists.
 - claude is `unavailable` because its adapter, `claude-agent-acp`, is not on
   `PATH`.

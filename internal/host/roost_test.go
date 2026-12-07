@@ -286,10 +286,10 @@ func TestRoostOrdinarySequence(t *testing.T) {
 	srv := newFakeRoost(t, nil)
 	r := newTestRoost(srv.socket)
 	ctx := context.Background()
-	ready := Status{Kind: Idle, Detail: DetailReady, SessionID: sessA, Provider: "cursor", Model: "gpt-5"}
+	ready := Status{Kind: Idle, Detail: DetailReady, SessionID: sessA, Provider: "claude", Model: "gpt-5"}
 
 	mustNil(t, r.Report(ctx, ready, 1))
-	claim := claimWant(1, sessA, obj{"model": "gpt-5", "craze.provider": "cursor", "version": version.Version})
+	claim := claimWant(1, sessA, obj{"model": "gpt-5", "craze.provider": "claude", "version": version.Version})
 	assertRoostLines(t, srv.fakeUDS, claim)
 	// The ready idle is recorded as stated: said again, it sends nothing.
 	mustNil(t, r.Report(ctx, ready, 2))
@@ -368,7 +368,7 @@ func TestRoostModelMetadata(t *testing.T) {
 	srv := newFakeRoost(t, nil)
 	r := newTestRoost(srv.socket)
 	ctx := context.Background()
-	s := Status{Kind: Idle, Detail: DetailReady, SessionID: sessA, Provider: "cursor", Model: "m1"}
+	s := Status{Kind: Idle, Detail: DetailReady, SessionID: sessA, Provider: "claude", Model: "m1"}
 
 	mustNil(t, r.Report(ctx, s, 1))
 	s.Model = "m2" // the ready idle again, model changed
@@ -383,7 +383,7 @@ func TestRoostModelMetadata(t *testing.T) {
 	mustNil(t, r.Report(ctx, s, 6))
 
 	assertRoostLines(t, srv.fakeUDS,
-		claimWant(1, sessA, obj{"model": "m1", "craze.provider": "cursor", "version": version.Version}),
+		claimWant(1, sessA, obj{"model": "m1", "craze.provider": "claude", "version": version.Version}),
 		roostWant(2, sessA, "preserve", obj{"metadata": obj{"model": "m2"}}),
 		roostWant(3, sessA, "preserve", obj{"lifecycle": "working", "attention": "clear", "detail": "prompt", "metadata": obj{"model": "m3"}}),
 		turnCompleteWant(4, sessA),
@@ -480,8 +480,8 @@ func TestRoostNeverSendsLifecycleIf(t *testing.T) {
 	r := newTestRoost(srv.socket)
 	ctx := context.Background()
 	for i, st := range []Status{
-		{Kind: Idle, Detail: DetailReady, Provider: "cursor", Model: "m1"},
-		{Kind: Idle, Detail: DetailReady, Provider: "cursor", Model: "m2"},
+		{Kind: Idle, Detail: DetailReady, Provider: "claude", Model: "m1"},
+		{Kind: Idle, Detail: DetailReady, Provider: "claude", Model: "m2"},
 		{Kind: Working, Detail: DetailPrompt, Model: "m2"},
 		{Kind: Blocked, Message: "permission Shell", Detail: DetailPermissionPrompt, Model: "m2"},
 		{Kind: Idle, Detail: DetailCancelled, Model: "m2"},
@@ -684,7 +684,7 @@ func TestRoostSendsNothingWithoutASession(t *testing.T) {
 	r := newTestRoost(srv.socket)
 	ctx := context.Background()
 
-	mustNil(t, r.Report(ctx, Status{Kind: Failed, Message: "authentication failed", Detail: DetailStartFailed, Provider: "cursor"}, 1))
+	mustNil(t, r.Report(ctx, Status{Kind: Failed, Message: "authentication failed", Detail: DetailStartFailed, Provider: "claude"}, 1))
 	mustNil(t, r.Report(ctx, Status{Kind: Idle, Detail: DetailReady, Model: "m"}, 2))
 	mustNil(t, r.Release(ctx, 3))
 	if n := srv.connections(); n != 0 {
@@ -984,7 +984,7 @@ func TestHubHerdrAndRoost(t *testing.T) {
 			tm.fire()
 		}
 	}
-	base := Status{SessionID: sessA, Provider: "cursor", Model: "m"}
+	base := Status{SessionID: sessA, Provider: "claude", Model: "m"}
 	with := func(k Kind, msg, detail string) Status {
 		s := base
 		s.Kind, s.Message, s.Detail = k, msg, detail

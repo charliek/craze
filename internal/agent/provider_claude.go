@@ -33,7 +33,7 @@ import (
 const (
 	claudeName = "claude"
 	// claudeAdapterBin is the adapter's executable, looked up on PATH like
-	// cursor-agent and grok; [agents].claude, --agent-bin and
+	// grok; [agents].claude, --agent-bin and
 	// $CRAZE_AGENT_BIN point at another.
 	claudeAdapterBin = "claude-agent-acp"
 	// claudeCompanionBin is Claude Code itself, which the adapter runs.

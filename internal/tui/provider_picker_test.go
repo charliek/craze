@@ -145,7 +145,7 @@ func pickerRowLine(t *testing.T, m Model, name string) string {
 }
 
 func TestProviderPickerShowsBeforeStart(t *testing.T) {
-	m := newPicker(t, agent.CursorProvider())
+	m := newPicker(t, agent.GrokProvider())
 	if !m.pickingProvider || m.dialog != dialogProvider {
 		t.Fatalf("picker dialog=%v picking=%v", m.dialog, m.pickingProvider)
 	}
@@ -157,7 +157,7 @@ func TestProviderPickerShowsBeforeStart(t *testing.T) {
 	if strings.Contains(view, "starting…") {
 		t.Fatalf("starting chip during picker:\n%s", view)
 	}
-	if !strings.Contains(view, "cursor") || !strings.Contains(view, "grok") {
+	if !strings.Contains(view, "grok") || !strings.Contains(view, "claude") {
 		t.Fatalf("picker rows missing:\n%s", view)
 	}
 	if !strings.Contains(view, "default") {
@@ -173,7 +173,7 @@ func TestProviderLockedSkipsPicker(t *testing.T) {
 		Theme:          "tokyo-night",
 		Workspace:      t.TempDir(),
 		Yolo:           true,
-		Provider:       agent.GrokProvider(),
+		Provider:       agent.ClaudeProvider(),
 		ProviderLocked: true,
 		NewSession: func(p agent.Provider) agent.Session {
 			called++
@@ -193,14 +193,14 @@ func TestProviderLockedSkipsPicker(t *testing.T) {
 		t.Fatal("locked path must construct immediately")
 	}
 	assertOwned(t, m, built)
-	if m.snap.Provider.Name != "grok" {
+	if m.snap.Provider.Name != "claude" {
 		t.Fatalf("provider %q", m.snap.Provider.Name)
 	}
 }
 
 func TestProviderPickerEnterStartsSelected(t *testing.T) {
 	build, built := capturingFactory(t)
-	m := newPickerWithFactory(t, agent.CursorProvider(), nil, build)
+	m := newPickerWithFactory(t, agent.GrokProvider(), nil, build)
 	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	m = tm.(Model)
 	if m.providerCursor != 1 {
@@ -230,14 +230,14 @@ func TestProviderPickerEnterStartsSelected(t *testing.T) {
 	if !m.started {
 		t.Fatal("not started")
 	}
-	if m.snap.Provider.Name != "grok" {
+	if m.snap.Provider.Name != "claude" {
 		t.Fatalf("provider %q", m.snap.Provider.Name)
 	}
 }
 
 func TestProviderPickerEscStartsDefault(t *testing.T) {
 	build, built := capturingFactory(t)
-	m := newPickerWithFactory(t, agent.GrokProvider(), nil, build)
+	m := newPickerWithFactory(t, agent.ClaudeProvider(), nil, build)
 	if m.providerCursor != 1 {
 		t.Fatalf("preselect %d", m.providerCursor)
 	}
@@ -252,7 +252,7 @@ func TestProviderPickerEscStartsDefault(t *testing.T) {
 	msg := runCmd(cmd)
 	tm, _ = m.Update(msg)
 	m = tm.(Model)
-	if m.snap.Provider.Name != "grok" {
+	if m.snap.Provider.Name != "claude" {
 		t.Fatalf("esc must start the default, got %q", m.snap.Provider.Name)
 	}
 }
@@ -266,7 +266,7 @@ func TestProviderPickerNilFactoryFallsBackToAStub(t *testing.T) {
 		Theme:      "tokyo-night",
 		Workspace:  t.TempDir(),
 		Yolo:       true,
-		Provider:   agent.CursorProvider(),
+		Provider:   agent.GrokProvider(),
 		NewSession: func(agent.Provider) agent.Session { return nil },
 	})
 	if !m.pickingProvider || m.eng != nil {
@@ -284,7 +284,7 @@ func TestProviderPickerNilFactoryFallsBackToAStub(t *testing.T) {
 // TestProviderPickerRefusesWhatTheCommandLineRefuses is C19a (sol r1-c19): the
 // picker asks Config.RefuseLoad of the provider it is about to start, as the
 // resume picker asks it of a row. internal/cli checks only the resolved default
-// before the picker opens, so `craze --agent-bin X` with cursor the default
+// before the picker opens, so `craze --agent-bin X` with grok the default
 // started native — a row nothing had checked — and ignored the binary, where
 // `craze --provider native --agent-bin X` exits 2. A refused row is the error
 // row and nothing else: the picker stays up, nothing is built or persisted, and
@@ -294,7 +294,7 @@ func TestProviderPickerRefusesWhatTheCommandLineRefuses(t *testing.T) {
 	// Skills first: isolateSkillsHome clears CRAZE_HOME, which is where
 	// writeConfigFile puts the seeded default.
 	isolateSkillsHome(t)
-	const before = "provider = \"grok\"\n"
+	const before = "provider = \"claude\"\n"
 	path := writeConfigFile(t, before)
 	const refusal = "craze: --agent-bin cannot be used with provider native, which runs inside craze"
 	var asked, built []string
@@ -303,7 +303,7 @@ func TestProviderPickerRefusesWhatTheCommandLineRefuses(t *testing.T) {
 		Workspace:       t.TempDir(),
 		Model:           "grok",
 		Yolo:            true,
-		Provider:        agent.CursorProvider(),
+		Provider:        agent.GrokProvider(),
 		Providers:       agent.Providers(),
 		PersistProvider: true,
 		// internal/cli's closure under --agent-bin, in the one respect this
@@ -346,7 +346,7 @@ func TestProviderPickerRefusesWhatTheCommandLineRefuses(t *testing.T) {
 	if !strings.Contains(view, "craze: --agent-bin cannot be used") {
 		t.Fatalf("no error row:\n%s", view)
 	}
-	for _, want := range []string{"cursor", "grok", "native", providerDialogHint} {
+	for _, want := range []string{"grok", "claude", "native", providerDialogHint} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("the error row pushed %q out of a full-size box:\n%s", want, view)
 		}
@@ -364,17 +364,17 @@ func TestProviderPickerRefusesWhatTheCommandLineRefuses(t *testing.T) {
 	}
 	tm, cmd = m.Update(enter())
 	m = tm.(Model)
-	if m.pickingProvider || cmd == nil || !reflect.DeepEqual(built, []string{"cursor"}) {
-		t.Fatalf("Enter on cursor under the same refusal: picking %v, command %v, built %v",
+	if m.pickingProvider || cmd == nil || !reflect.DeepEqual(built, []string{"grok"}) {
+		t.Fatalf("Enter on grok under the same refusal: picking %v, command %v, built %v",
 			m.pickingProvider, cmd != nil, built)
 	}
 	tm, _ = m.Update(runCmd(cmd))
 	m = tm.(Model)
-	if !m.started || m.snap.Provider.Name != "cursor" {
-		t.Fatalf("started %v on %q, want cursor", m.started, m.snap.Provider.Name)
+	if !m.started || m.snap.Provider.Name != "grok" {
+		t.Fatalf("started %v on %q, want grok", m.started, m.snap.Provider.Name)
 	}
-	if got := ConfigProvider(); got != "cursor" {
-		t.Fatalf("persisted %q, want the cursor row that started", got)
+	if got := ConfigProvider(); got != "grok" {
+		t.Fatalf("persisted %q, want the grok row that started", got)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestProviderPickerClickClearsTheRefusal(t *testing.T) {
 	m := New(Config{
 		Theme:      "tokyo-night",
 		Workspace:  t.TempDir(),
-		Provider:   agent.CursorProvider(),
+		Provider:   agent.GrokProvider(),
 		Providers:  agent.Providers(),
 		RefuseLoad: func(p agent.Provider) error { return fmt.Errorf("craze: %s refused", p.Name()) },
 		NewSession: pickerFactory(t),
@@ -399,14 +399,14 @@ func TestProviderPickerClickClearsTheRefusal(t *testing.T) {
 		t.Fatalf("setup: no error row:\n%s", plainView(m))
 	}
 	r := m.lay.Dialog
-	// Row 0 is the top border and row 1 the title, so native, the sixth
-	// provider, is row 7.
-	if out := clickXY(t, m, r.X+2, r.Y+7); out.providerCursor != 5 || !strings.Contains(plainView(out), "craze: native refused") {
+	// Row 0 is the top border and row 1 the title, so native, the fifth
+	// provider, is row 6.
+	if out := clickXY(t, m, r.X+2, r.Y+6); out.providerCursor != 4 || !strings.Contains(plainView(out), "craze: native refused") {
 		t.Fatalf("a click on the refused row itself: cursor %d\n%s", out.providerCursor, plainView(out))
 	}
 	out := clickXY(t, m, r.X+2, r.Y+2)
 	if out.providerCursor != 0 || strings.Contains(plainView(out), "refused") {
-		t.Fatalf("a click on cursor: cursor %d, the error row stayed\n%s", out.providerCursor, plainView(out))
+		t.Fatalf("a click on grok: cursor %d, the error row stayed\n%s", out.providerCursor, plainView(out))
 	}
 }
 
@@ -415,7 +415,7 @@ func TestProviderPickerClickClearsTheRefusal(t *testing.T) {
 // picker's error row: it goes before the footer does, never before the row the
 // cursor is on, and never past the budget.
 func TestProviderPickerErrorRowNeverTakesTheLastListRow(t *testing.T) {
-	m := newPickerRows(t, agent.CursorProvider(), fourPickerRows(t))
+	m := newPickerRows(t, agent.GrokProvider(), fourPickerRows(t))
 	m.providerErr = "craze: --agent-bin cannot be used with provider native, which runs inside craze"
 	m.providerCursor = 3
 	for budget, want := range map[int]struct {
@@ -448,7 +448,7 @@ func TestStartedMsgPersistsProvider(t *testing.T) {
 	}
 	isolateSkillsHome(t)
 	stub := NewStub()
-	stub.SetProvider(agent.GrokProvider())
+	stub.SetProvider(agent.ClaudeProvider())
 	m := New(Config{
 		Session:         stub,
 		Theme:           "tokyo-night",
@@ -463,7 +463,7 @@ func TestStartedMsgPersistsProvider(t *testing.T) {
 	if !tm.(Model).started {
 		t.Fatal("not started")
 	}
-	if got := ConfigProvider(); got != "grok" {
+	if got := ConfigProvider(); got != "claude" {
 		t.Fatalf("persisted %q", got)
 	}
 }
@@ -493,7 +493,7 @@ func TestStartedMsgDoesNotPersistAHiddenProvider(t *testing.T) {
 	// Skills first: isolateSkillsHome clears CRAZE_HOME, which is where
 	// writeConfigFile puts the seeded default.
 	isolateSkillsHome(t)
-	path := writeConfigFile(t, "provider = \"grok\"\n")
+	path := writeConfigFile(t, "provider = \"claude\"\n")
 	stub := NewStub()
 	stub.SetProvider(hidden)
 	m := New(Config{
@@ -511,7 +511,7 @@ func TestStartedMsgDoesNotPersistAHiddenProvider(t *testing.T) {
 	if !m.started {
 		t.Fatal("not started")
 	}
-	if got := ConfigProvider(); got != "grok" {
+	if got := ConfigProvider(); got != "claude" {
 		body, _ := os.ReadFile(path)
 		t.Fatalf("a hidden provider replaced the default: %q\n%s", got, body)
 	}
@@ -529,12 +529,12 @@ func TestStartedMsgDoesNotPersistAHiddenProvider(t *testing.T) {
 
 // TestStartedMsgDoesNotPersistTheFallbackForAHiddenDefault: a session that
 // has not reported its provider was started as the resolved default. When
-// that default is hidden, startedMsg must not save the cursor fallback in its
+// that default is hidden, startedMsg must not save the grok fallback in its
 // place — writeIndex resolves the same way.
 func TestStartedMsgDoesNotPersistTheFallbackForAHiddenDefault(t *testing.T) {
 	hidden := plantHidden(t)
 	isolateSkillsHome(t)
-	path := writeConfigFile(t, "provider = \"grok\"\n")
+	path := writeConfigFile(t, "provider = \"claude\"\n")
 	m := New(Config{
 		Session:         NewStub(), // reports no provider
 		Provider:        hidden,
@@ -554,9 +554,9 @@ func TestStartedMsgDoesNotPersistTheFallbackForAHiddenDefault(t *testing.T) {
 	if m.snap.Provider.Name != "" {
 		t.Fatalf("the stub reported %q; this test needs a session that reports none", m.snap.Provider.Name)
 	}
-	if got := ConfigProvider(); got != "grok" {
+	if got := ConfigProvider(); got != "claude" {
 		body, _ := os.ReadFile(path)
-		t.Fatalf("the cursor fallback replaced the default: %q\n%s", got, body)
+		t.Fatalf("the grok fallback replaced the default: %q\n%s", got, body)
 	}
 }
 
@@ -573,15 +573,15 @@ func TestProviderPickerShowsAHiddenDefaultAsOneLabelledRow(t *testing.T) {
 		list []agent.Provider
 		want []string
 	}{
-		{"default list", nil, []string{"cursor", "grok", "claude", "antigravity", "codex", "native", hiddenID}},
-		{"every provider", agent.Providers(), []string{"cursor", "grok", "claude", "antigravity", "codex", "native", hiddenID}},
+		{"default list", nil, []string{"grok", "claude", "antigravity", "codex", "native", hiddenID}},
+		{"every provider", agent.Providers(), []string{"grok", "claude", "antigravity", "codex", "native", hiddenID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := providerRowNames(pickerRows(tc.list, agent.CursorProvider())); slices.Contains(got, hiddenID) {
+			if got := providerRowNames(pickerRows(tc.list, agent.GrokProvider())); slices.Contains(got, hiddenID) {
 				t.Fatalf("a hidden provider that is not the default got a row: %q", got)
 			}
 			isolateSkillsHome(t)
-			path := writeConfigFile(t, "provider = \"grok\"\n")
+			path := writeConfigFile(t, "provider = \"claude\"\n")
 			m := New(Config{
 				Theme:           "tokyo-night",
 				Workspace:       t.TempDir(),
@@ -613,7 +613,7 @@ func TestProviderPickerShowsAHiddenDefaultAsOneLabelledRow(t *testing.T) {
 			if !m.started || m.snap.Provider.Name != hiddenID {
 				t.Fatalf("enter started %q (started=%v), want the hidden row", m.snap.Provider.Name, m.started)
 			}
-			if got := ConfigProvider(); got != "grok" {
+			if got := ConfigProvider(); got != "claude" {
 				body, _ := os.ReadFile(path)
 				t.Fatalf("picking the hidden row replaced the default: %q\n%s", got, body)
 			}
@@ -629,7 +629,7 @@ func TestProviderPickerCtrlDQuitsWithoutSession(t *testing.T) {
 		Theme:           "tokyo-night",
 		Workspace:       t.TempDir(),
 		Yolo:            true,
-		Provider:        agent.CursorProvider(),
+		Provider:        agent.GrokProvider(),
 		PersistProvider: true,
 		FallbackDefault: true,
 		NewSession: func(p agent.Provider) agent.Session {
@@ -668,7 +668,7 @@ func TestFallbackPickerEnterPersistsChosenProvider(t *testing.T) {
 		Theme:           "tokyo-night",
 		Workspace:       t.TempDir(),
 		Yolo:            true,
-		Provider:        agent.CursorProvider(),
+		Provider:        agent.GrokProvider(),
 		PersistProvider: true,
 		FallbackDefault: true,
 		NewSession:      pickerFactory(t),
@@ -681,10 +681,10 @@ func TestFallbackPickerEnterPersistsChosenProvider(t *testing.T) {
 	m = tm.(Model)
 	tm, _ = m.Update(runCmd(cmd))
 	m = tm.(Model)
-	if m.snap.Provider.Name != "grok" {
+	if m.snap.Provider.Name != "claude" {
 		t.Fatalf("provider %q", m.snap.Provider.Name)
 	}
-	if got := ConfigProvider(); got != "grok" {
+	if got := ConfigProvider(); got != "claude" {
 		t.Fatalf("persisted %q, file %s", got, path)
 	}
 }
@@ -695,7 +695,7 @@ func TestFallbackPickerEscDoesNotPersist(t *testing.T) {
 		Theme:           "tokyo-night",
 		Workspace:       t.TempDir(),
 		Yolo:            true,
-		Provider:        agent.CursorProvider(),
+		Provider:        agent.GrokProvider(),
 		PersistProvider: true,
 		FallbackDefault: true,
 		NewSession:      pickerFactory(t),
@@ -713,8 +713,8 @@ func TestFallbackPickerEscDoesNotPersist(t *testing.T) {
 	if !strings.Contains(string(body), "nosuch") {
 		t.Fatalf("esc on fallback persisted:\n%s", body)
 	}
-	if ConfigProvider() == "cursor" {
-		t.Fatal("esc on fallback must not write cursor over the unknown id")
+	if ConfigProvider() == "grok" {
+		t.Fatal("esc on fallback must not write grok over the unknown id")
 	}
 }
 
@@ -777,7 +777,7 @@ func goldenPicker(t *testing.T, def agent.Provider, list []agent.Provider, cols,
 func TestFrameGoldenProviderPicker(t *testing.T) {
 	isolateSkillsHome(t)
 	for _, size := range []struct{ cols, rows int }{{100, 30}, {80, 24}} {
-		m := goldenPicker(t, agent.CursorProvider(), nil, size.cols, size.rows)
+		m := goldenPicker(t, agent.GrokProvider(), nil, size.cols, size.rows)
 		name := "provider-picker-100x30"
 		if size.cols == 80 {
 			name = "provider-picker-80x24"
@@ -789,19 +789,19 @@ func TestFrameGoldenProviderPicker(t *testing.T) {
 // TestProviderPickerThreeRows is the listed picker: every listed provider —
 // four rows since claude was listed (plan 052 C5) — in registry order, with
 // the default tagged. Passing a list that already holds the default also pins
-// the deduplication — the union must not draw cursor twice.
+// the deduplication — the union must not draw grok twice.
 func TestProviderPickerThreeRows(t *testing.T) {
-	m := newPickerRows(t, agent.CursorProvider(), agent.Providers())
-	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) {
-		t.Fatalf("rows %q, want [cursor grok claude antigravity codex native]", got)
+	m := newPickerRows(t, agent.GrokProvider(), agent.Providers())
+	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"grok", "claude", "antigravity", "codex", "native"}) {
+		t.Fatalf("rows %q, want [grok claude antigravity codex native]", got)
 	}
-	for _, name := range []string{"cursor", "grok", "claude", "antigravity", "codex", "native"} {
+	for _, name := range []string{"grok", "claude", "antigravity", "codex", "native"} {
 		pickerRowLine(t, m, name)
 	}
-	if row := pickerRowLine(t, m, "cursor"); !strings.Contains(row, "default") {
+	if row := pickerRowLine(t, m, "grok"); !strings.Contains(row, "default") {
 		t.Fatalf("the default row is untagged: %q", row)
 	}
-	for _, name := range []string{"grok", "claude", "native"} {
+	for _, name := range []string{"claude", "antigravity", "native"} {
 		if row := pickerRowLine(t, m, name); strings.Contains(row, "default") {
 			t.Fatalf("only the default row may be tagged: %q", row)
 		}
@@ -817,7 +817,7 @@ func TestProviderPickerThreeRows(t *testing.T) {
 // concern is the modular arithmetic, so a fourth provider must not fail this
 // test about logic that would be innocent.
 func TestProviderPickerWrapsOverThreeRows(t *testing.T) {
-	three := []agent.Provider{agent.CursorProvider(), agent.GrokProvider(), agent.NativeProvider()}
+	three := []agent.Provider{agent.GrokProvider(), agent.ClaudeProvider(), agent.NativeProvider()}
 	for _, keys := range []struct {
 		name     string
 		fwd, rev string
@@ -826,7 +826,7 @@ func TestProviderPickerWrapsOverThreeRows(t *testing.T) {
 		{"tab", "tab", "shift+tab"},
 	} {
 		t.Run(keys.name, func(t *testing.T) {
-			m := newPickerRows(t, agent.CursorProvider(), three)
+			m := newPickerRows(t, agent.GrokProvider(), three)
 			for _, want := range []int{1, 2, 0, 1} {
 				tm, _ := m.Update(testKey(keys.fwd))
 				m = tm.(Model)
@@ -849,8 +849,8 @@ func TestProviderPickerWrapsOverThreeRows(t *testing.T) {
 // is an index into the rendered list and not a two-provider assumption.
 func TestProviderPickerNativeDefaultPreselectsThirdRow(t *testing.T) {
 	m := newPickerRows(t, agent.NativeProvider(), agent.Providers())
-	if m.providerCursor != 5 {
-		t.Fatalf("native default preselects row %d, want 5", m.providerCursor)
+	if m.providerCursor != 4 {
+		t.Fatalf("native default preselects row %d, want 4", m.providerCursor)
 	}
 	if row := pickerRowLine(t, m, "native"); !strings.Contains(row, "default") {
 		t.Fatalf("native row is not tagged default: %q", row)
@@ -858,26 +858,26 @@ func TestProviderPickerNativeDefaultPreselectsThirdRow(t *testing.T) {
 }
 
 // TestProviderPickerShowsDefaultMissingFromTheList is the §3.4 invariant, and
-// the whole reason the union lives in tui.New: grok is the persisted default and
+// the whole reason the union lives in tui.New: claude is the persisted default and
 // the caller's list leaves it out of the rows. Esc starts providerDefault regardless,
-// so a picker that dropped the row would preselect cursor, tag nothing, and lie
+// so a picker that dropped the row would preselect grok, tag nothing, and lie
 // about what Esc does.
 func TestProviderPickerShowsDefaultMissingFromTheList(t *testing.T) {
-	m := newPickerRows(t, agent.GrokProvider(), []agent.Provider{agent.CursorProvider(), agent.NativeProvider()})
-	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"cursor", "grok", "native"}) {
+	m := newPickerRows(t, agent.ClaudeProvider(), []agent.Provider{agent.GrokProvider(), agent.NativeProvider()})
+	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"grok", "claude", "native"}) {
 		t.Fatalf("rows %q, want the absent default inserted in registry order", got)
 	}
 	if m.providerCursor != 1 {
 		t.Fatalf("cursor %d, want the inserted default at 1", m.providerCursor)
 	}
-	if row := pickerRowLine(t, m, "grok"); !strings.Contains(row, "default") {
+	if row := pickerRowLine(t, m, "claude"); !strings.Contains(row, "default") {
 		t.Fatalf("the inserted row is not tagged default: %q", row)
 	}
 	tm, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m = tm.(Model)
 	tm, _ = m.Update(runCmd(cmd))
 	m = tm.(Model)
-	if m.snap.Provider.Name != "grok" {
+	if m.snap.Provider.Name != "claude" {
 		t.Fatalf("esc started %q, not the row the picker tagged", m.snap.Provider.Name)
 	}
 }
@@ -887,14 +887,14 @@ func TestProviderPickerShowsDefaultMissingFromTheList(t *testing.T) {
 // tui that resolved binaries itself would satisfy every other test here and
 // still make the two existing picker goldens differ between a dev box with
 // grok installed and CI, so this case runs with nothing on PATH and demands
-// cursor, grok and native all the same.
+// every built-in provider all the same.
 func TestProviderPickerZeroConfigIsHermetic(t *testing.T) {
 	t.Setenv("CRAZE_AGENT_BIN", "")
 	t.Setenv("PATH", t.TempDir())
 	isolateSkillsHome(t)
 	m := New(Config{Workspace: t.TempDir()})
-	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}) {
-		t.Fatalf("zero Config rows %q, want [cursor grok claude antigravity codex native]", got)
+	if got := providerRowNames(m.providers); !reflect.DeepEqual(got, []string{"grok", "claude", "antigravity", "codex", "native"}) {
+		t.Fatalf("zero Config rows %q, want [grok claude antigravity codex native]", got)
 	}
 }
 
@@ -902,11 +902,11 @@ func TestProviderPickerZeroConfigIsHermetic(t *testing.T) {
 // row moves the highlight and does nothing else. The picker stays up and no
 // session is built, so a mis-click cannot start an agent.
 func TestProviderPickerClickMovesHighlight(t *testing.T) {
-	m := newPickerRows(t, agent.CursorProvider(), agent.Providers())
+	m := newPickerRows(t, agent.GrokProvider(), agent.Providers())
 	r := m.lay.Dialog
 	// Row 0 is the top border and row 1 the title, so row 2 is the first
 	// provider.
-	for i, name := range []string{"cursor", "grok", "claude", "antigravity", "codex", "native"} {
+	for i, name := range []string{"grok", "claude", "antigravity", "codex", "native"} {
 		out := clickXY(t, m, r.X+2, r.Y+2+i)
 		if out.providerCursor != i {
 			t.Fatalf("click on %q moved the cursor to %d, want %d", name, out.providerCursor, i)
@@ -922,7 +922,7 @@ func TestProviderPickerClickMovesHighlight(t *testing.T) {
 
 func TestFrameGoldenProviderPickerThreeRows(t *testing.T) {
 	isolateSkillsHome(t)
-	m := goldenPicker(t, agent.CursorProvider(), agent.Providers(), 100, 30)
+	m := goldenPicker(t, agent.GrokProvider(), agent.Providers(), 100, 30)
 	assertGolden(t, "provider-picker-3rows-100x30", 100, 30, plainView(m))
 }
 
@@ -973,7 +973,7 @@ func TestProviderPickerShortBudgetKeepsTheSelectedRow(t *testing.T) {
 		{"middle", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := newPickerRows(t, agent.CursorProvider(), fourPickerRows(t))
+			m := newPickerRows(t, agent.GrokProvider(), fourPickerRows(t))
 			m.providerCursor = tc.cursor
 			want := m.providers[tc.cursor].Name()
 			// 2 is the smallest budget that keeps a row at all, 4 the largest
@@ -1006,22 +1006,23 @@ func TestProviderPickerShortBudgetKeepsTheSelectedRow(t *testing.T) {
 
 // TestProviderPickerShortBoxClickSelectsTheVisibleRow is the click half of
 // §3.10: the hit test maps a press back through the same offset the renderer
-// used. The box here draws rows 1 and 2, so a press on its first row is grok —
-// the bug this replaces answered cursor, the row that is not on screen.
+// used. The box here draws a window of two rows, so a press on its first row is
+// that window's — the bug this replaces answered the list's first row, which is
+// not on screen.
 //
 // The shortened box is set on m.lay.Dialog because View, providerDialogBody
 // and providerDialogClick all read that one rect, so the frame the test clicks
 // on is the frame the model draws.
 func TestProviderPickerShortBoxClickSelectsTheVisibleRow(t *testing.T) {
 	m := newPickerRows(t, agent.NativeProvider(), fourPickerRows(t))
-	if m.providerCursor != 5 {
-		t.Fatalf("fixture: native default preselects %d, want 5", m.providerCursor)
+	if m.providerCursor != 4 {
+		t.Fatalf("fixture: native default preselects %d, want 4", m.providerCursor)
 	}
 	// Two borders, the title, two rows and the footer.
 	m.lay.Dialog.H = dialogBorder + 4
 	top, shown, _ := m.providerDialogPlan(m.lay.Dialog.W-dialogBorder, m.lay.Dialog.H-dialogBorder)
-	if top != 4 || shown != 2 {
-		t.Fatalf("fixture: the squeezed box draws rows [%d,%d), want [4,6)", top, top+shown)
+	if top != 3 || shown != 2 {
+		t.Fatalf("fixture: the squeezed box draws rows [%d,%d), want [3,5)", top, top+shown)
 	}
 	if row := pickerRowLine(t, m, "codex"); !strings.HasPrefix(row, dialogNoMark+"codex") {
 		t.Fatalf("codex is not the box's first row: %q", row)
@@ -1032,7 +1033,7 @@ func TestProviderPickerShortBoxClickSelectsTheVisibleRow(t *testing.T) {
 	for i, want := range []struct {
 		name  string
 		index int
-	}{{"codex", 4}, {"native", 5}} {
+	}{{"codex", 3}, {"native", 4}} {
 		out := clickXY(t, m, r.X+2, r.Y+2+i)
 		if out.providerCursor != want.index {
 			t.Fatalf("click on %q moved the cursor to %d, want %d", want.name, out.providerCursor, want.index)
@@ -1046,7 +1047,7 @@ func TestProviderPickerShortBoxClickSelectsTheVisibleRow(t *testing.T) {
 	}
 	// A press on the footer is still not a row, and the rows the window scrolled
 	// past are not reachable by clicking below it either.
-	if out := clickXY(t, m, r.X+2, r.Y+4); out.providerCursor != 5 {
+	if out := clickXY(t, m, r.X+2, r.Y+4); out.providerCursor != 4 {
 		t.Fatalf("a click on the footer moved the cursor to %d", out.providerCursor)
 	}
 }
@@ -1056,7 +1057,7 @@ func TestProviderPickerShortBoxClickSelectsTheVisibleRow(t *testing.T) {
 // tracked the cursor unconditionally would put the default's row at the top of
 // a full-size box and move every picker golden with it.
 func TestProviderPickerWindowDoesNotScrollWhenEverythingFits(t *testing.T) {
-	for _, def := range []agent.Provider{agent.CursorProvider(), agent.NativeProvider()} {
+	for _, def := range []agent.Provider{agent.GrokProvider(), agent.NativeProvider()} {
 		m := newPickerRows(t, def, agent.Providers())
 		top, shown, footer := m.providerDialogPlan(m.lay.Dialog.W-dialogBorder, m.lay.Dialog.H-dialogBorder)
 		if top != 0 || shown != len(m.providers) || !footer {
@@ -1064,8 +1065,8 @@ func TestProviderPickerWindowDoesNotScrollWhenEverythingFits(t *testing.T) {
 		}
 		body := m.providerDialogBody(m.lay.Dialog.W-dialogBorder, m.lay.Dialog.H-dialogBorder)
 		first := strings.TrimPrefix(plain(body[1]), dialogCursorMark)
-		if got := strings.Fields(first); len(got) == 0 || got[0] != "cursor" {
-			t.Fatalf("%s default: the box opens on %q, want cursor", def.Name(), plain(body[1]))
+		if got := strings.Fields(first); len(got) == 0 || got[0] != "grok" {
+			t.Fatalf("%s default: the box opens on %q, want grok", def.Name(), plain(body[1]))
 		}
 	}
 }

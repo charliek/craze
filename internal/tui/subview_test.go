@@ -596,7 +596,7 @@ func TestLongUnicodeChipAndBanner(t *testing.T) {
 	now := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	m := agentModel(t, &now)
 	tool := taskTool("task-1", strings.Repeat("世界", 40), "in_progress")
-	tool.Task.Model = "cursor-grok-4.6-high-fast"
+	tool.Task.Model = "grok-4.6-high-fast"
 	m = applyInFlight(t, m, []agent.ToolEvent{tool})
 	m = openView(t, m)
 	for _, size := range []struct{ cols, rows int }{{80, 24}, {40, 12}} {
@@ -816,10 +816,10 @@ func TestFinishOnlySightingLeavesNoStaleStamp(t *testing.T) {
 	}
 }
 
-func TestCursorFinishedWhileViewedGetsTheWarnBanner(t *testing.T) {
+func TestReceiptOnlyFinishedWhileViewedGetsTheWarnBanner(t *testing.T) {
 	now := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	m := agentModel(t, &now)
-	stubOf(t, m).SetProvider(agent.CursorProvider())
+	stubOf(t, m).SetProvider(agent.AntigravityProvider())
 	m.recompute()
 	m = applyInFlight(t, m, []agent.ToolEvent{taskTool("task-1", "count lines", "in_progress")})
 	m.status = statusWorking

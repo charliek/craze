@@ -197,11 +197,11 @@ func (ts *targets) set(id string, t Reopening) {
 	ts.m[id] = t
 }
 
-// reopenCreates is creates("cursor") that also answers sessions.saved (no
+// reopenCreates is creates("grok") that also answers sessions.saved (no
 // sessions) and resolves session.reopen's ids from ts: an id ts does not hold
 // is unknown_session.
 func reopenCreates(ts *targets) *Creates {
-	c := creates("cursor")
+	c := creates("grok")
 	c.Saved = func(protocol.SavedParams, func(string, ...any)) (protocol.SavedResult, *protocol.Error) {
 		return protocol.SavedResult{Sessions: []protocol.SavedSession{}}, nil
 	}
@@ -221,7 +221,7 @@ func reopenCreates(ts *targets) *Creates {
 // plainTarget is a person's saved session id in workspace ws: loaded by its
 // craze id, no settings.
 func plainTarget(id, ws string) Reopening {
-	return Reopening{Load: id, CrazeID: id, Provider: "cursor", ProviderSessionID: "prov-" + id, Workspace: ws}
+	return Reopening{Load: id, CrazeID: id, Provider: "grok", ProviderSessionID: "prov-" + id, Workspace: ws}
 }
 
 // reopenHub is a hub that reopens ts's sessions over env, its schedule hk's

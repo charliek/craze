@@ -23,7 +23,7 @@ when it is named on the command line, and even then every case skips unless
 Run it either way, after ``make build``::
 
     cd tests/cli && CRAZE_TMUX=1 uv run pytest -v tmux_smoke.py
-    cd tests/cli && CRAZE_TMUX=1 uv run python tmux_smoke.py --cases echo,todos
+    cd tests/cli && CRAZE_TMUX=1 uv run python tmux_smoke.py --cases echo,tasks
 
 Captures land in ``<out>/<case>-<cols>x<rows>-<step>.txt``, with ``<out>``
 defaulting to ``./smoke-captures/`` (git-ignored), relative to the repo root
@@ -245,17 +245,16 @@ class Case:
     # dialog, a drag), and those ride on an existing script.
     script: str | None = None
     # chip is the mode chip every capture of this case must show, which is 005
-    # §7's "`◆ agent` on every script". None is for the two cases where no one
-    # chip holds all the way through: `planmode` starts in plan mode and ends in
-    # agent, and `authfail` never gets a session to have a mode at all.
-    chip: str | None = MODE_CHIPS[0]
+    # §7's mode chip on every script (grok's implement mode is `default`). None
+    # is for the two cases where no one chip holds all the way through:
+    # `planmode` starts in plan mode and ends in default, and `authfail` never
+    # gets a session to have a mode at all.
+    chip: str | None = "\u25c6 default"
     # clipboard is what the copy must have handed the platform clipboard tool,
     # checked against the stub run.sh puts on PATH.
     clipboard: str | None = None
-    # provider is which craze provider to start. The grok sub-agent scripts
-    # need grok: the cursor dialect drops every _x.ai/session_notification,
-    # so under cursor there is no row to watch.
-    provider: str = "cursor"
+    # provider is which craze provider to start: grok, the fake's dialect.
+    provider: str = "grok"
     # env is extra environment for the pane. The queue cases set
     # CRAZE_FAKE_STEP so the first turn is slow enough to type into.
     env: tuple[tuple[str, str], ...] = ()
@@ -271,33 +270,11 @@ CASES: dict[str, Case] = {
     "tool": Case(steps=(Wait("after tool", "reply"),)),
     "tasks": Case(steps=(Wait("done tasks", "reply"),)),
     "effort": Case(steps=(Wait("echo: go", "reply"),)),
-    "todos": Case(steps=(Wait("TASKS", "tasks-panel"), Wait("done todos", "reply"))),
-    "todos-notify": Case(
-        steps=(Wait("TASKS", "tasks-panel"), Wait("done todos", "reply"))
-    ),
     "diff": Case(steps=(Wait("+1 \u22121", "diff"), Wait("done diff", "reply"))),
     "bigdiff": Case(
         steps=(Wait("diff too large", "diff"), Wait("done bigdiff", "reply"))
     ),
     "bash": Case(steps=(Wait("exit 127", "exit-code"), Wait("done bash", "reply"))),
-    "task": Case(
-        steps=(
-            Watch("\u25cf agent", "agent-running", "\u2713 agent", "agent-done"),
-            Wait("8.0s", "agent-duration"),
-        ),
-        note=(
-            "the running row needs cmd/craze-fake-agent/server.go's taskRunFor pause "
-            "to survive a render frame; without it the model holds the state but no "
-            "terminal ever paints it"
-        ),
-    ),
-    "task-late": Case(
-        steps=(
-            Watch("\u25cf agent", "agent-running", "\u2713 agent", "agent-done"),
-            Wait("8.0s", "agent-duration"),
-        ),
-        note="same as `task`: taskRunFor is what makes the running row observable",
-    ),
     "markdown": Case(steps=(Wait("\u2022", "bullets"),)),
     # 005 §3.1 put the session title at the right end of the composer's top
     # rule, so the screen is where it is checked now; the reply is waited on
@@ -334,14 +311,14 @@ CASES: dict[str, Case] = {
             Wait("question 1/2", "question-card"),
             Send("1"),
             Send(" ", "3", ENTER),
-            Wait("asked:answered:", "answered"),
+            Wait("asked:accepted:", "answered"),
         )
     ),
     "plan": Case(
         steps=(
             Wait("PLAN", "plan-card"),
             Send("a"),
-            Wait("planned:accepted", "accepted"),
+            Wait("planned:approved", "accepted"),
         )
     ),
     "hang": Case(
@@ -396,41 +373,12 @@ CASES: dict[str, Case] = {
             ),
             Send(ENTER),
             Wait("implementing: Implement the plan above.", "implementing"),
-            Wait("\u25c6 agent", "agent-chip"),
+            Wait("\u25c6 default", "agent-chip"),
         ),
         note=(
             "the offer is armed by internal/tui/app.go's turnSeq bookkeeping and "
             "drawn by composer.go's planOfferPlaceholder; WRONG ORDER on the screen "
             "means the set_mode/prompt chain was batched instead"
-        ),
-    ),
-    # The plan-mode turn a real cursor-agent sends, which `planmode` alone does
-    # not model: assistant text, then a cursor/create_plan card, then more
-    # assistant text, and only then the turn's ending. The card therefore lands
-    # before the events that arm the offer, which is exactly what used to retire
-    # the offer for good — so `offer-after-card` is the step that fails without
-    # the fix. `no-offer-while-carded` is the weaker half: the fake is blocked on
-    # the answer, so what it pins is that a card on its own is not a turn ending.
-    "planmode-card": Case(
-        prompt="plan it",
-        chip=None,
-        steps=(
-            Wait("PLAN Print current time", "plan-card"),
-            Absent("enter implements this plan", "no-offer-while-carded"),
-            Send("a"),
-            Wait("planned: plan it", "reply"),
-            Wait(
-                "enter implements this plan  \u00b7  type to refine",
-                "offer-after-card",
-            ),
-            Send(ENTER),
-            Wait("implementing: Implement the plan above.", "implementing"),
-            Wait("\u25c6 agent", "agent-chip"),
-        ),
-        note=(
-            "the card must not kill the offer: internal/tui/cards.go's pushCard "
-            "leaves it standing, and internal/tui/app.go's planOffering is what "
-            "hides it while a card is open"
         ),
     ),
     # 005 §3.4's dialog, opened by /model and driven with the keys the golden
@@ -440,15 +388,22 @@ CASES: dict[str, Case] = {
     "model-dialog": Case(
         script="echo",
         prompt=None,
+        # grok's start model has no fast, so the dialog first moves the
+        # session to GPT-6.2 Sol, which has, and is then opened again on it.
         steps=(
             Send("/model"),
             Send(ENTER),
-            Wait("type to filter \u00b7 \u2191\u2193 \u00b7 tab effort/fast", "dialog"),
+            Wait("type to filter \u00b7 \u2191\u2193 \u00b7 tab effort", "dialog"),
+            Send(DOWN, DOWN, ENTER),
+            Wait("model \u2192 gpt-6.2-sol", "model-note"),
+            Send("/model"),
+            Send(ENTER),
+            Wait("type to filter \u00b7 \u2191\u2193 \u00b7 tab effort/fast", "dialog-fast"),
             Send(TAB, TAB, RIGHT),
             Wait("fast  off  [on]", "fast-row-armed"),
             Send(ENTER),
             Wait("fast \u2192 on", "fast-note"),
-            Wait("Default (medium \u00b7 fast)", "fast-status-row"),
+            Wait("GPT-6.2 Sol (high \u00b7 fast)", "fast-status-row"),
         ),
         note=(
             "the fast toggle's value is a string ('true'), not a JSON boolean \u2014 see "
@@ -497,9 +452,7 @@ CASES: dict[str, Case] = {
     ),
     # ------------------------------------------------------------ 007 §3.9
     # The grok sub-agent scripts, watched on the band and driven into the
-    # read-only view. They run under --provider grok (the cursor dialect drops
-    # the notifications, so under cursor there is no row to watch) and grok's
-    # default mode chip leads status row 2.
+    # read-only view. grok's default mode chip leads status row 2.
     "grok-subagent": Case(
         provider="grok",
         chip="\u25c6 default",
@@ -515,7 +468,7 @@ CASES: dict[str, Case] = {
         ),
         note=(
             "the running row needs the fake's taskRunFor pauses to survive a "
-            "render frame, like `task`; the chip wait after \u2191 is on the live "
+            "render frame; the chip wait after \u2191 is on the live "
             "pane, so it is also the proof that scrolling inside the view did not "
             "leave it"
         ),
@@ -578,25 +531,6 @@ CASES: dict[str, Case] = {
             "the parent ends the turn while the child still runs, and the finish "
             "that lands 400 ms later is what flips the row \u2014 done is not EOF "
             "here either"
-        ),
-    ),
-    # The cursor view rides on the task script the way the model dialog rides
-    # on echo: cursor streams no sub-agent transcript, so the view is what the
-    # cursor/task receipt carried, in the same chrome grok's view uses.
-    "task-view": Case(
-        script="task",
-        steps=(
-            Watch("\u25cf agent", "agent-running", "\u2713 agent", "agent-done"),
-            Wait("8.0s", "agent-duration"),
-            Send(DOWN, ENTER),
-            Wait("\u2713 @task \u00b7 completed \u00b7 receipt only", "view"),
-            Wait("esc to return", "banner"),
-            Send(ESC),
-            Gone("esc to return", "view-closed"),
-        ),
-        note=(
-            "the band row lingers ten seconds after the TUI saw it finish, which "
-            "is the window the down/enter pair has to land in"
         ),
     ),
     # 008: the queue band in a real terminal. The first turn is slow enough to
@@ -694,7 +628,7 @@ class TmuxPane:
         out_dir: Path,
         no_force: bool,
         chip: str | None,
-        provider: str = "cursor",
+        provider: str = "grok",
         env: tuple[tuple[str, str], ...] = (),
     ) -> None:
         self.name = name

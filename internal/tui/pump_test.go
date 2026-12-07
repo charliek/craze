@@ -939,14 +939,14 @@ func awaitBarrier(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
-// heldTurn holds a prompt *before* its turn opens, which is the live session's
-// wait for the agent's first command catalog (ParkNext). The prompt is claimed —
-// the model is working, so Enter queues and Ctrl+L confirms — but no turn exists
-// on the wire, so the only ending it can have is agent.ErrPromptCancelled, with
-// no event of any kind. That is the scenario for the tests that are about the
-// pre-open window; anything that wants a turn that is really open, or one that
-// ends cleanly or in an error, uses the scripted session instead
-// (scripted_session_test.go).
+// heldTurn holds a prompt *before* its turn opens (the Stub's ParkNext; live,
+// the pre-open wait is claude's fast-mode reset, awaitFastFix). The prompt is
+// claimed — the model is working, so Enter queues and Ctrl+L confirms — but no
+// turn exists on the wire, so the only ending it can have is
+// agent.ErrPromptCancelled, with no event of any kind. That is the scenario for
+// the tests that are about the pre-open window; anything that wants a turn that
+// is really open, or one that ends cleanly or in an error, uses the scripted
+// session instead (scripted_session_test.go).
 //
 // The barrier is the point: HangNext would hold a turn on the wire, but nothing
 // observable says when a hung prompt reached its select, so a cancel could land
@@ -971,7 +971,7 @@ func heldTurn(t *testing.T, m Model, stub *Stub, text string) Model {
 // has returned, which is exactly what the drain has to wait for.
 func heldWorking(t *testing.T) (Model, *scriptedSession) {
 	t.Helper()
-	m, sess := scriptedModel(t)
+	m, sess := sendNowScriptedModel(t)
 	return startScripted(t, m, sess, "go", scriptHeld()), sess
 }
 

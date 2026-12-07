@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -102,122 +101,6 @@ func (e *eventLog) askEndings(id string) []*AskUpdate {
 		}
 	}
 	return out
-}
-
-func TestTodosBothEnvelopes(t *testing.T) {
-	for _, script := range []string{"todos", "todos-notify"} {
-		t.Run(script, func(t *testing.T) {
-			s := startScript(t, script, true)
-			log := collect(t, s)
-			if _, err := s.Prompt(t.Context(), "go"); err != nil {
-				t.Fatal(err)
-			}
-			waitFor(t, "merged todos", func() bool {
-				todos := s.Snapshot().Todos
-				return len(todos) == 3 && todos[0].Status == "completed" && todos[1].Status == "in_progress"
-			})
-			todos := s.Snapshot().Todos
-			if todos[2].Status != "pending" || todos[2].Content != "Run go vet" {
-				t.Fatalf("todo 3 %+v", todos[2])
-			}
-			waitFor(t, "two EventTodos", func() bool {
-				n := 0
-				for _, ev := range log.snapshot() {
-					if ev.Type == EventTodos {
-						n++
-					}
-				}
-				return n == 2
-			})
-			if s.Snapshot().TodosUpdatedAt.IsZero() {
-				t.Fatal("TodosUpdatedAt not stamped")
-			}
-		})
-	}
-}
-
-// The todo tool call itself is still recorded, but flagged so the transcript
-// can hide it in favour of the request stream.
-func TestTodoToolClassified(t *testing.T) {
-	s := newSession(Options{})
-	title := "Update TODOs: Read main.go"
-	tool, _ := s.mergeTool(toolDelta{
-		id:          "t1",
-		title:       &title,
-		rawInput:    mustJSON(map[string]any{"_toolName": "updateTodos"}),
-		hasRawInput: true,
-	})
-	if !tool.IsTodoTool() || tool.IsTask() {
-		t.Fatalf("classification %+v", tool)
-	}
-}
-
-func TestTaskReceiptJoinsBothOrders(t *testing.T) {
-	for _, script := range []string{"task", "task-late"} {
-		t.Run(script, func(t *testing.T) {
-			s := startScript(t, script, true)
-			collect(t, s)
-			if _, err := s.Prompt(t.Context(), "go"); err != nil {
-				t.Fatal(err)
-			}
-			waitFor(t, "joined task receipt", func() bool {
-				for _, tool := range s.Snapshot().Tools {
-					if tool.Task != nil && tool.Task.Receipt && tool.Task.Model != "" {
-						return true
-					}
-				}
-				return false
-			})
-			tools := s.Snapshot().Tools
-			if len(tools) != 1 {
-				t.Fatalf("tools %+v", tools)
-			}
-			task := tools[0].Task
-			if task.Model != "cursor-grok-4.6-high-fast" || task.AgentID != "agent-1234" {
-				t.Fatalf("task %+v", task)
-			}
-			if task.DurationMs != 8010 || !task.Receipt {
-				t.Fatalf("task %+v", task)
-			}
-			if task.Description != "Count main.go lines" || !strings.Contains(task.Prompt, "Count the number of lines") {
-				t.Fatalf("task %+v", task)
-			}
-			if !tools[0].IsTask() || tools[0].ToolName != "task" {
-				t.Fatalf("not classified as a task: %+v", tools[0])
-			}
-			if tools[0].Status != "completed" {
-				t.Fatalf("status %q", tools[0].Status)
-			}
-		})
-	}
-}
-
-func TestDuplicateTaskReceiptOverwrites(t *testing.T) {
-	s := newSession(Options{})
-	title := "Task: work"
-	s.mergeTool(toolDelta{id: "t1", title: &title})
-	drainEvents(s)
-	go s.onTaskReceipt(acpTask("t1", "model-a", "agent-a", 1))
-	waitEventType(t, s, EventTool)
-	go s.onTaskReceipt(acpTask("t1", "model-b", "agent-b", 2))
-	waitEventType(t, s, EventTool)
-	task := s.Snapshot().Tools[0].Task
-	if task.Model != "model-b" || task.AgentID != "agent-b" || task.DurationMs != 2 {
-		t.Fatalf("task %+v", task)
-	}
-}
-
-func TestTaskReceiptBeforeToolIsParked(t *testing.T) {
-	s := newSession(Options{})
-	s.onTaskReceipt(acpTask("t1", "model-a", "agent-a", 9))
-	if len(s.Snapshot().Tools) != 0 {
-		t.Fatal("receipt must not create a tool row on its own")
-	}
-	title := "Task: work"
-	tool, changed := s.mergeTool(toolDelta{id: "t1", title: &title})
-	if !changed || tool.Task == nil || tool.Task.Model != "model-a" || !tool.Task.Receipt {
-		t.Fatalf("tool %+v", tool.Task)
-	}
 }
 
 func TestDiffToolCountsAndOutput(t *testing.T) {
@@ -323,43 +206,6 @@ func TestSessionTitleUpdate(t *testing.T) {
 	})
 }
 
-func TestHeadlessAutoAnswersLogged(t *testing.T) {
-	t.Run("ask", func(t *testing.T) {
-		s := startScript(t, "ask", true)
-		log := collect(t, s)
-		if _, err := s.Prompt(t.Context(), "q"); err != nil {
-			t.Fatal(err)
-		}
-		q := log.waitQuestion(t)
-		if !q.Auto || q.ID != "ask-1" {
-			t.Fatalf("question %+v", q)
-		}
-		if len(q.Answers["q1"]) != 1 || q.Answers["q1"][0] != "opt-a" {
-			t.Fatalf("answers %+v", q.Answers)
-		}
-		if len(q.Questions) != 2 || !q.Questions[1].AllowMultiple {
-			t.Fatalf("questions %+v", q.Questions)
-		}
-		log.waitTexts(t, "asked:answered:q1=opt-a;q2=opt-x")
-	})
-	t.Run("plan", func(t *testing.T) {
-		s := startScript(t, "plan", true)
-		log := collect(t, s)
-		if _, err := s.Prompt(t.Context(), "p"); err != nil {
-			t.Fatal(err)
-		}
-		ev := log.waitType(t, EventPlan)
-		p := ev.Plan
-		if !p.Auto || !p.Accepted || p.ID != "plan-1" {
-			t.Fatalf("plan %+v", p)
-		}
-		if p.Name != "Fake Plan" || !strings.Contains(p.Plan, "## Steps") || len(p.Todos) != 2 {
-			t.Fatalf("plan %+v", p)
-		}
-		log.waitTexts(t, "planned:accepted")
-	})
-}
-
 // answerAsk is how a client answers now: through the registry, with the
 // command that caused it (plan 021 §3.6). The tests below go straight to the
 // registry rather than through engine.Control, because internal/agent cannot
@@ -383,138 +229,6 @@ func newAskSession(t *testing.T, opts Options) *session {
 // own. With no client of its own a session reads "there is one turn and it is
 // turn 0" (turnLiveLocked), which is what a handler called directly is.
 func inTurn() acp.Arrival { return acp.Arrival{InTurn: true} }
-
-func TestInteractiveQuestionAnswered(t *testing.T) {
-	s := startScriptOpts(t, "ask", Options{Force: true, Interactive: true})
-	log := collect(t, s)
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.Prompt(t.Context(), "q")
-		done <- err
-	}()
-	q := log.waitQuestion(t)
-	if q.Auto || q.ID != "ask-1" {
-		t.Fatalf("question %+v", q)
-	}
-	if err := answerAsk(s, q.ID, AskAnswer{Answers: map[string][]string{"q1": {"opt-b"}, "q2": {"opt-y", "opt-z"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	log.waitTexts(t, "asked:answered:q1=opt-b;q2=opt-y,opt-z")
-	if err := answerAsk(s, q.ID, AskAnswer{Skip: true}); !errors.Is(err, ErrAlreadyResolved) {
-		t.Fatalf("answering twice must fail with ErrAlreadyResolved, got %v", err)
-	}
-	// One ending, and it is the answer.
-	if u := log.waitAsk(t, q.ID); u.Outcome != AskAnswered || u.By != AskByClient {
-		t.Fatalf("ending %+v", u)
-	}
-}
-
-func TestInteractivePlanRejected(t *testing.T) {
-	s := startScriptOpts(t, "plan", Options{Force: true, Interactive: true})
-	log := collect(t, s)
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.Prompt(t.Context(), "p")
-		done <- err
-	}()
-	ev := log.waitType(t, EventPlan)
-	if ev.Plan.Auto || ev.Plan.ID != "plan-1" {
-		t.Fatalf("plan %+v", ev.Plan)
-	}
-	if err := answerAsk(s, ev.Plan.ID, AskAnswer{Reject: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	log.waitTexts(t, "planned:rejected")
-	if err := answerAsk(s, ev.Plan.ID, AskAnswer{Accept: true}); !errors.Is(err, ErrAlreadyResolved) {
-		t.Fatalf("answering twice must fail with ErrAlreadyResolved, got %v", err)
-	}
-	if u := log.waitAsk(t, ev.Plan.ID); u.Outcome != AskAnswered || u.Accepted {
-		t.Fatalf("ending %+v", u)
-	}
-}
-
-func TestAnswerWrongKindRejected(t *testing.T) {
-	s := startScriptOpts(t, "ask", Options{Force: true, Interactive: true})
-	log := collect(t, s)
-	go func() { _, _ = s.Prompt(t.Context(), "q") }()
-	q := log.waitQuestion(t)
-	if err := answerAsk(s, q.ID, AskAnswer{Accept: true}); !errors.Is(err, ErrBadAnswer) {
-		t.Fatalf("a question id must not answer a plan, got %v", err)
-	}
-	if err := answerAsk(s, q.ID, AskAnswer{OptionID: "opt-a"}); !errors.Is(err, ErrBadAnswer) {
-		t.Fatalf("a question id must not answer a permission, got %v", err)
-	}
-	// Both were refused with nothing emitted and the ask still open, which is
-	// what the valid answer below proves: today's AnswerPermission cancelled
-	// the request before it validated (plan 021 §4's first recorded change).
-	if err := answerAsk(s, q.ID, AskAnswer{Skip: true}); err != nil {
-		t.Fatal(err)
-	}
-	for _, ev := range log.snapshot() {
-		if ev.Type == EventAsk && ev.Ask.ID == q.ID && ev.Ask.Outcome != AskAnswered {
-			t.Fatalf("a refused answer ended the ask: %+v", ev.Ask)
-		}
-	}
-}
-
-func TestCancelAnswersBlockedQuestionOnce(t *testing.T) {
-	s := startScriptOpts(t, "ask", Options{Force: true, Interactive: true})
-	log := collect(t, s)
-	done := make(chan Result, 1)
-	go func() {
-		res, _ := s.Prompt(t.Context(), "q")
-		done <- res
-	}()
-	q := log.waitQuestion(t)
-	if _, err := s.Cancel(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	res := <-done
-	if res.StopReason != "cancelled" {
-		t.Fatalf("stop %q", res.StopReason)
-	}
-	if err := answerAsk(s, q.ID, AskAnswer{Skip: true}); !errors.Is(err, ErrAlreadyResolved) {
-		t.Fatalf("cancel must have consumed the pending question, got %v", err)
-	}
-	if u := log.waitAsk(t, q.ID); u.Outcome != AskCancelled || u.By != AskByCancel {
-		t.Fatalf("ending %+v", u)
-	}
-}
-
-func TestCloseAnswersBlockedPlan(t *testing.T) {
-	s := startScriptOpts(t, "plan", Options{Force: true, Interactive: true})
-	log := collect(t, s)
-	done := make(chan struct{})
-	go func() {
-		_, _ = s.Prompt(t.Context(), "p")
-		close(done)
-	}()
-	log.waitType(t, EventPlan)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close left the plan request blocked")
-	}
-}
-
-func acpTask(id, model, agentID string, ms int) acp.TaskRequest {
-	return acp.TaskRequest{
-		ToolCallID:  id,
-		Description: "Count lines",
-		Model:       model,
-		AgentID:     agentID,
-		DurationMs:  ms,
-	}
-}
 
 func TestCancelWaitingAnswersEachKindWithItsOwnDecision(t *testing.T) {
 	s := newAskSession(t, Options{})
@@ -651,7 +365,7 @@ func askReq() acp.AskQuestionRequest {
 
 // A blocking request that arrives after the turn was cancelled must be
 // answered immediately: cancelWaiting only drains what is already parked, so
-// otherwise the handler blocks forever and cursor never gets its reply.
+// otherwise the handler blocks forever and the agent never gets its reply.
 func TestHandlerArrivingAfterCancelDoesNotPark(t *testing.T) {
 	kinds := []struct {
 		name string
@@ -1101,48 +815,6 @@ func TestParkRefusedAfterClose(t *testing.T) {
 	}
 	if rec := a.Wait(); rec.Status != AskResolved || rec.Outcome != AskClosing {
 		t.Fatalf("open must be refused on a closed session: %+v", rec)
-	}
-}
-
-func TestTaskReceiptsBoundedAndClearedAtTurnEnd(t *testing.T) {
-	s := newSession(Options{})
-	for i := 0; i < taskReceiptCap+10; i++ {
-		s.onTaskReceipt(acpTask(fmt.Sprintf("id-%d", i), "m", "a", 1))
-	}
-	s.mu.Lock()
-	n, order := len(s.taskReceipts), len(s.taskReceiptOrder)
-	_, oldestKept := s.taskReceipts["id-0"]
-	_, newestKept := s.taskReceipts[fmt.Sprintf("id-%d", taskReceiptCap+9)]
-	s.mu.Unlock()
-	if n != taskReceiptCap || order != taskReceiptCap {
-		t.Fatalf("parked %d receipts (order %d), cap %d", n, order, taskReceiptCap)
-	}
-	if oldestKept {
-		t.Fatal("the oldest receipt should have been evicted")
-	}
-	if !newestKept {
-		t.Fatal("the newest receipt should have been kept")
-	}
-
-	s.mu.Lock()
-	s.clearTaskReceiptsLocked()
-	n, order = len(s.taskReceipts), len(s.taskReceiptOrder)
-	s.mu.Unlock()
-	if n != 0 || order != 0 {
-		t.Fatalf("turn end left %d receipts (order %d)", n, order)
-	}
-}
-
-func TestJoinedReceiptLeavesNoOrderEntry(t *testing.T) {
-	s := newSession(Options{})
-	s.onTaskReceipt(acpTask("t1", "m", "a", 1))
-	title := "Task: work"
-	s.mergeTool(toolDelta{id: "t1", title: &title})
-	s.mu.Lock()
-	n, order := len(s.taskReceipts), len(s.taskReceiptOrder)
-	s.mu.Unlock()
-	if n != 0 || order != 0 {
-		t.Fatalf("joined receipt left %d entries (order %d)", n, order)
 	}
 }
 

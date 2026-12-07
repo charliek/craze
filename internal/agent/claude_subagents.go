@@ -353,8 +353,8 @@ func sessionMessageText(raw json.RawMessage) string {
 // CancelSubagent is SubagentCanceller for claude (plan 052 § E3): the child's
 // own session/cancel, written off this goroutine so the call waits on nothing.
 // The child's idle cancelled report ends its row, stopped by the user. Only a
-// running child whose capabilities grant cancel can be stopped; cursor and
-// grok have no per-child stop (ErrUnsupported).
+// running child whose capabilities grant cancel can be stopped; grok has no
+// per-child stop (ErrUnsupported).
 func (s *session) CancelSubagent(id string) error {
 	if !s.provider().Capabilities().SubagentCancel {
 		return ErrUnsupported

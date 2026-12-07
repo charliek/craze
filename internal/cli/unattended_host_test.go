@@ -34,7 +34,7 @@ func TestAnUnattendedHostNeverSavesItsProvider(t *testing.T) {
 			path := writeCrazeConfig(t, "host_idle_exit = \"30s\"\n")
 			env := rundir.ProcessEnv()
 			t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-			r := runServeIn(t, hostEnv{}, append([]string{"--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "cursor"}, tc.argv...)...)
+			r := runServeIn(t, hostEnv{}, append([]string{"--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "grok"}, tc.argv...)...)
 			e := r.waitServing(t, env, true)
 			stopOver(t, dialServe(t, e), "1")
 			if err := r.result(t, serveStep); err != nil {
@@ -44,21 +44,21 @@ func TestAnUnattendedHostNeverSavesItsProvider(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if saved := regexp.MustCompile(`(?m)^provider = "cursor"$`).Match(cfg); saved != tc.saves {
+			if saved := regexp.MustCompile(`(?m)^provider = "grok"$`).Match(cfg); saved != tc.saves {
 				t.Fatalf("the provider saved: %v, want %v; config.toml:\n%s", saved, tc.saves, cfg)
 			}
 		})
 	}
 }
 
-// planReturnHome is unattendedHome with the fake agent as cursor and as grok
-// (each its own dialect: the cursor-shaped and grok-shaped plan scripts), and
-// every call the agent reads dumped to the file it answers.
+// planReturnHome is unattendedHome — the fake agent as grok, whose plan
+// script sends x.ai/exit_plan_mode — with every call the agent reads dumped
+// to the file it answers.
 func planReturnHome(t *testing.T) (rundir.Env, string, *childCmds, string) {
 	t.Helper()
 	_, ws := serveHome(t)
 	fake := fakeAgentPath(t)
-	writeCrazeConfig(t, "host_idle_exit = \"30s\"\n\n[agents]\ncursor = \""+fake+"\"\ngrok = \""+fake+"\"\n")
+	writeCrazeConfig(t, "host_idle_exit = \"30s\"\n\n[agents]\ngrok = \""+fake+"\"\n")
 	env := rundir.ProcessEnv()
 	kids := spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
@@ -70,22 +70,23 @@ func planReturnHome(t *testing.T) (rundir.Env, string, *childCmds, string) {
 
 // TestAnUnattendedACPHostReturnsItsPlan is X28 (P15's fallback, on the host):
 // an unattended host on an ACP provider never accepts a plan. The fake agent's
-// plan scripts — cursor's cursor/create_plan, grok's x.ai/exit_plan_mode —
-// each carry on with `planned:<outcome>` (their stand-in for the work an
-// accepted plan starts) unless their request is answered cancelled. Here the
-// request is answered cancelled and the turn cancelled (session/cancel): no
-// `planned:` ever, the turn ends, and craze new --wait --plan reports
-// `completed` with the plan, its stop reason as the agent sent it, and the
-// plan auto-answered `returned`.
+// plan script — grok's x.ai/exit_plan_mode — carries on with
+// `planned:<outcome>` (its stand-in for the work an accepted plan starts)
+// unless its request is answered cancelled. Here the request is answered
+// cancelled and the turn cancelled (session/cancel): no `planned:` ever, the
+// turn ends, and craze new --wait --plan reports `completed` with the plan,
+// its stop reason as the agent sent it, and the plan auto-answered
+// `returned`. The script runs by its bare name under --plan and by its grok-
+// name without it.
 func TestAnUnattendedACPHostReturnsItsPlan(t *testing.T) {
 	for _, tc := range []struct {
 		provider, script, plan string
 		argv                   []string
 	}{
-		{"cursor", "plan", "## Steps\n\n- read main.go\n- edit main.go\n", []string{"--plan"}},
+		{"grok", "plan", "## Steps\n\n- read main.go\n- edit main.go\n", []string{"--plan"}},
 		{"grok", "grok-plan", "## Steps\n\n- read main.go\n- edit main.go\n", nil},
 	} {
-		t.Run(tc.provider, func(t *testing.T) {
+		t.Run(tc.script, func(t *testing.T) {
 			_, ws, _, calls := planReturnHome(t)
 			t.Setenv("CRAZE_FAKE_SCRIPT", tc.script)
 			argv := append([]string{"new", "--wait", "--json", "--provider", tc.provider, "-C", ws}, tc.argv...)
@@ -138,7 +139,7 @@ func TestAnUnattendedClaudeHostReturnsItsPlan(t *testing.T) {
 func TestAnAttendedHostStillParksItsPlan(t *testing.T) {
 	env, ws := serveHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "plan")
-	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "cursor")
+	r := runServeIn(t, hostEnv{}, "--agent-bin", fakeAgentPath(t), "--workspace", ws, "--provider", "grok")
 	e := r.waitServing(t, env, true)
 	promptUnattached(t, e, "plan it")
 	waitFor(t, "the plan to park", func() bool { return listRow(t, e).PendingAsks == 1 })

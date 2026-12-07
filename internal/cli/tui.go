@@ -40,12 +40,9 @@ type tuiFlags struct {
 	noWebSearch bool
 	agentBin    string
 	provider    string
-	// pluginDirs are extra plugin roots, cursor-agent's --plugin-dir spelled
-	// the same way. They are craze's own: the child agent is never told.
-	pluginDirs []string
-	force      bool
-	noForce    bool
-	noMouse    bool
+	force       bool
+	noForce     bool
+	noMouse     bool
 	// noBackground keeps the terminal's own background and text colours: the
 	// only override, since there is no --background to force it back on.
 	noBackground bool
@@ -135,7 +132,7 @@ func runTUI(cmd *cobra.Command, f *tuiFlags, env hostEnv) error {
 		return err
 	}
 	// The TUI owns the alt screen for the whole run, so nothing else may write
-	// to the terminal: a diagnostic from cursor-agent lands on top of a frame,
+	// to the terminal: a diagnostic from the agent lands on top of a frame,
 	// takes none of the renderer's locks, and would garble it. The agent's
 	// stderr and craze's own warnings are held here and printed once the screen
 	// is back.
@@ -235,7 +232,6 @@ func runTUI(cmd *cobra.Command, f *tuiFlags, env hostEnv) error {
 		Provider:        resolved.Provider,
 		Providers:       pickerProviders(resolved.Provider, f.agentBin),
 		Availability:    pickerAvailabilityFor(resolved.Provider, f.agentBin),
-		StartCheck:      startCheckFor(f.agentBin), // LM-2(a): every session this path starts is spawned here
 		ProviderLocked:  resolved.Locked,
 		PersistProvider: true,
 		FallbackDefault: resolved.Fallback,
@@ -315,8 +311,9 @@ func runTUI(cmd *cobra.Command, f *tuiFlags, env hostEnv) error {
 //
 // stderr and diag are the two lanes deferredStderr splits (§3.7.1): stderr is
 // the agent child's own stderr, diag is where craze's own notes about the
-// session — discoverPlugins' warn closure — go instead. craze serve, which has
-// no alt screen to defer for, hands both its log.
+// session — the journal's and the adapters' notes, through agent's
+// diagWriter — go instead. craze serve, which has no alt screen to defer for,
+// hands both its log.
 //
 // JournalDir is left to the caller — runTUI's build closure, craze serve —
 // which sets the directory it resolved once for the whole run (journalDir);
@@ -346,7 +343,6 @@ func sessionOptions(f *tuiFlags, ws, mode string, stderr, diag io.Writer, env []
 		Stderr:          stderr,
 		Diag:            diag,
 		Env:             env,
-		PluginDirs:      f.pluginDirs,
 		Interactive:     true,
 		Provider:        &p,
 		Compat:          compatClaude(diag),
@@ -550,13 +546,13 @@ func pickerAvailability(launch agent.Provider, explicitBin string, def agent.Pro
 
 // deferredStderr holds what was said until the terminal is craze's to write
 // on again, in two lanes behind one mutex (§3.7.1, issue #23): crazeBuf is
-// craze's own diagnostics — a host-status line, the unknown-provider line,
-// a plugin-dir note — and agentBuf is the agent child's stderr, which
-// internal/acp copies from a goroutine of its own. craze's own lane is
-// UNBOUNDED BY DESIGN: it holds a handful of one-line notes, each written at
-// most once or twice per run, and it must never be crowded out by an agent
-// that loops on its own stderr for an hour — which is what deferredStderrMax
-// exists to cap, and caps on the agent's lane alone.
+// craze's own diagnostics — a host-status line, the unknown- or
+// retired-provider line, a journal note — and agentBuf is the agent child's
+// stderr, which internal/acp copies from a goroutine of its own. craze's own
+// lane is UNBOUNDED BY DESIGN: it holds a handful of one-line notes, each
+// written at most once or twice per run, and it must never be crowded out by
+// an agent that loops on its own stderr for an hour — which is what
+// deferredStderrMax exists to cap, and caps on the agent's lane alone.
 type deferredStderr struct {
 	mu       sync.Mutex
 	crazeBuf bytes.Buffer
@@ -571,9 +567,9 @@ type deferredStderr struct {
 // craze's own lane (see deferredStderr's doc comment).
 const deferredStderrMax = 256 << 10
 
-// craze is the writer view of craze's own lane: host warnings, the
-// unknown-provider line and discoverPlugins' notes go here, never through the
-// agent's own Stderr.
+// craze is the writer view of craze's own lane: host warnings, the unknown-
+// or retired-provider line and the session's own notes (the journal's, the
+// adapters') go here, never through the agent's own Stderr.
 func (d *deferredStderr) craze() io.Writer { return crazeLane{d} }
 
 // agent is the writer view of the agent child's own stderr lane, capped at
@@ -635,12 +631,32 @@ func (d *deferredStderr) flush(w io.Writer, failed bool) {
 var themeFlagUsage = "TUI theme: " + strings.Join(tui.ThemeNames(), ", ") +
 	" (default: ~/.craze/config.toml, else " + tui.DefaultTheme + ")"
 
-// registerPluginDirFlag declares --plugin-dir once, for all three commands that
-// start a session. It is a stringArray, not a stringSlice: a plugin path may
-// hold a comma, and repeating the flag is how cursor-agent spells it.
-func registerPluginDirFlag(cmd *cobra.Command, dst *[]string) {
-	cmd.Flags().StringArrayVar(dst, "plugin-dir", nil,
-		"extra plugin directory whose commands and skills craze expands (repeatable)")
+// pluginDirFlag is --plugin-dir, deprecated and ignored (plan 060 A6): it fed
+// the ACP plugin pipeline only the cursor provider read, which left with it.
+const pluginDirFlag = "plugin-dir"
+
+// pluginDirDeprecated is the one line a command given --plugin-dir writes to
+// its stderr.
+const pluginDirDeprecated = "craze: --plugin-dir is deprecated and ignored (no provider reads it)"
+
+// registerPluginDirFlag declares --plugin-dir once, for every command that
+// starts a session (root, prompt, frame, serve): hidden, so neither --help nor
+// the docs list it, and still parsed — a stringArray, repeatable as it always
+// was — so a script that passes it keeps running. Its values go nowhere.
+// cobra's MarkDeprecated is not used: it prints to OutOrStderr, which is
+// stdout under SetOut and in the JSON modes; warnPluginDir writes to stderr.
+func registerPluginDirFlag(cmd *cobra.Command) {
+	cmd.Flags().StringArray(pluginDirFlag, nil, "deprecated and ignored")
+	_ = cmd.Flags().MarkHidden(pluginDirFlag)
+}
+
+// warnPluginDir writes pluginDirDeprecated to cmd's stderr, once, when the
+// command was given --plugin-dir (the root's PersistentPreRunE, so every
+// command that takes it says so the same way).
+func warnPluginDir(cmd *cobra.Command) {
+	if f := cmd.Flags().Lookup(pluginDirFlag); f != nil && f.Changed {
+		fmt.Fprintln(cmd.ErrOrStderr(), pluginDirDeprecated)
+	}
 }
 
 // resolveTheme is the pinned precedence: an explicitly passed --theme wins,

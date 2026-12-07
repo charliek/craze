@@ -409,20 +409,24 @@ func modeDeltas(t *testing.T, s *session, want int) []Event {
 // still while the display had already moved — so a delayed answer about the
 // model was judged against a revision no config-backed change could ever
 // advance.
+//
+// On grok (plan 060 C2): grok-echo keeps its model among its options, as
+// modelconfig did, and grok-modellate advertises none until an update brings
+// one, as echo and modellate did.
 func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 	t.Run("the setter", func(t *testing.T) {
-		s := startScript(t, "modelconfig", false)
-		if got := s.Snapshot().CurrentModel; got != "default" {
+		s := startGrokScript(t, "grok-echo", false)
+		if got := s.Snapshot().CurrentModel; got != grokStartModel {
 			t.Fatalf("the session started on %q", got)
 		}
-		out, err := s.SetConfig(context.Background(), "c-1/1", "model", "composer", "")
+		out, err := s.SetConfig(context.Background(), "c-1/1", "model", "composer-2.5", "")
 		if err != nil {
 			t.Fatalf("SetConfig: %v", err)
 		}
-		if out.Value != "composer" {
+		if out.Value != "composer-2.5" {
 			t.Fatalf("SetConfig confirmed %q", out.Value)
 		}
-		if got := s.Snapshot().CurrentModel; got != "composer" {
+		if got := s.Snapshot().CurrentModel; got != "composer-2.5" {
 			t.Fatalf("the snapshot's model is %q: a config-backed model change is a model change", got)
 		}
 		_ = s.log.Flush(context.Background(), s.done)
@@ -435,15 +439,15 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 		if own == nil {
 			t.Fatal("the setter published no delta of its own")
 		}
-		if own.State.Model == nil || *own.State.Model != "composer" || own.State.Config == nil {
+		if own.State.Model == nil || *own.State.Model != "composer-2.5" || own.State.Config == nil {
 			t.Fatalf("the delta carries %+v, want both sections", own.State)
 		}
-		if own.State.Config.Options[len(own.State.Config.Options)-1].Current != "composer" {
+		if opt := ModelConfigOption(Snapshot{Config: own.State.Config.Options}); opt == nil || opt.Current != "composer-2.5" {
 			t.Fatalf("the config section is %+v", own.State.Config)
 		}
 	})
 	t.Run("the agent's own update", func(t *testing.T) {
-		s := startScript(t, "modelconfig", false)
+		s := startGrokScript(t, "grok-echo", false)
 		settle(t, s)
 		s.onUpdate(modelConfigNotification("composer"))
 		ev := oneBufferedEvent(t, s)
@@ -463,7 +467,7 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 		}
 	})
 	t.Run("an agent with no model option is untouched", func(t *testing.T) {
-		s := startScript(t, "echo", false)
+		s := startGrokScript(t, "grok-modellate", false)
 		settle(t, s)
 		before := s.Snapshot().CurrentModel
 		s.onUpdate(configOptionNotification("effort", "high"))
@@ -476,16 +480,16 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 		}
 	})
 	// r25 finding 3: the model option's FIRST appearance. A session that started
-	// without one — `echo` advertises an effort and a fast toggle and no model
+	// without one — `grok-modellate` advertises an effort and no model
 	// category at all — learns its model from the update that introduces it.
 	// Before the fix "there was no previous value" meant "say nothing", and
 	// since every later update then HAD a previous value equal to the new one,
 	// nothing ever repaired CurrentModel: the status row and the snapshot
 	// disagreed with the agent's own option for the rest of the session.
 	t.Run("the option's first appearance", func(t *testing.T) {
-		s := startScript(t, "echo", false)
+		s := startGrokScript(t, "grok-modellate", false)
 		settle(t, s)
-		if got := s.Snapshot().CurrentModel; got != "default" {
+		if got := s.Snapshot().CurrentModel; got != grokStartModel {
 			t.Fatalf("the session started on %q", got)
 		}
 		if ModelConfigOption(s.Snapshot()) != nil {
@@ -503,7 +507,7 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 	// The same first appearance, naming the model the session is ALREADY on:
 	// nothing changed, so nothing is said about the model.
 	t.Run("a first appearance that agrees says nothing", func(t *testing.T) {
-		s := startScript(t, "echo", false)
+		s := startGrokScript(t, "grok-modellate", false)
 		settle(t, s)
 		s.onUpdate(modelConfigNotification(s.Snapshot().CurrentModel))
 		ev := oneBufferedEvent(t, s)
@@ -528,7 +532,7 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 	// marker suppresses (r27 finding 2) and which leaves the option behind the
 	// model. The same list again is then a re-list and still says nothing.
 	t.Run("a stale re-list after SetModel", func(t *testing.T) {
-		s := startScript(t, "modellate", false)
+		s := startGrokScript(t, "grok-modellate", false)
 		settle(t, s)
 		if _, err := s.SetModel(context.Background(), "c-1/1", "composer"); err != nil {
 			t.Fatalf("SetModel: %v", err)
@@ -536,12 +540,12 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 		if got := s.Snapshot().CurrentModel; got != "composer" {
 			t.Fatalf("SetModel left the session on %q", got)
 		}
-		// The first appearance, stale and suppressed: the option reads
-		// "default", the model stays where SetModel put it.
-		s.onUpdate(modelConfigNotification("default"))
+		// The first appearance, stale and suppressed: the option reads the
+		// start model, the model stays where SetModel put it.
+		s.onUpdate(modelConfigNotification(grokStartModel))
 		// And the same list again: the option is at the value it was already
 		// at, which is not a change.
-		s.onUpdate(modelConfigNotification("default"))
+		s.onUpdate(modelConfigNotification(grokStartModel))
 		if got := s.Snapshot().CurrentModel; got != "composer" {
 			t.Fatalf("a stale re-list put the model back to %q", got)
 		}
@@ -554,18 +558,21 @@ func TestAConfigBackedModelChangeMovesTheModelSection(t *testing.T) {
 		}
 	})
 	t.Run("a list after a one-call SetModel is a change", func(t *testing.T) {
-		s := startScript(t, "modelconfig", false)
+		// The set's answer alone: grok pushes the same list after it, which
+		// would race the test's own update below.
+		t.Setenv("CRAZE_FAKE_GROK_REPLY_ONLY", "1")
+		s := startGrokScript(t, "grok-echo", false)
 		awaitCatalog(t, s)
-		if _, err := s.SetModel(context.Background(), "c-1/1", "composer"); err != nil {
+		if _, err := s.SetModel(context.Background(), "c-1/1", "composer-2.5"); err != nil {
 			t.Fatalf("SetModel: %v", err)
 		}
-		if opt := ModelConfigOption(s.Snapshot()); opt == nil || opt.Current != "composer" {
+		if opt := ModelConfigOption(s.Snapshot()); opt == nil || opt.Current != "composer-2.5" {
 			t.Fatalf("SetModel went through the option, which should read the new model: %+v", opt)
 		}
 		// The option moved, so this list moves it back: the agent's word, in
 		// arrival order, after its answer to the set.
-		s.onUpdate(modelConfigNotification("default"))
-		if got := s.Snapshot().CurrentModel; got != "default" {
+		s.onUpdate(modelConfigNotification(grokStartModel))
+		if got := s.Snapshot().CurrentModel; got != grokStartModel {
 			t.Fatalf("the agent moved its option back and the model stayed on %q", got)
 		}
 		_ = s.log.Flush(context.Background(), s.done)
@@ -817,8 +824,8 @@ func wantFoldMatchesSnapshot(t *testing.T, evs []Event, snap Snapshot) {
 //
 // The concrete bug: a session/load whose replay carried a mode and a config
 // update produced deltas for both, and then the load result silently replaced
-// them (another mode, and no options at all, because cursor's load result
-// carries none). The folding client kept the replayed values for ever.
+// them (another mode, and no options at all, because the load result carried
+// none). The folding client kept the replayed values for ever.
 func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 	t.Run("a new session", func(t *testing.T) {
 		s := startScript(t, "echo", false)
@@ -827,17 +834,20 @@ func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 		wantFoldMatchesSnapshot(t, drainBuffered(s), s.Snapshot())
 	})
 	t.Run("a new session with --mode and --model", func(t *testing.T) {
-		s := startScriptOpts(t, "echo", Options{Mode: "plan", Model: "gpt-5"})
+		s := startScriptOpts(t, "echo", Options{Mode: "plan", Model: "gpt-6.2-sol"})
 		awaitCatalog(t, s)
 		_ = s.log.Flush(context.Background(), s.done)
 		evs := drainBuffered(s)
 		wantFoldMatchesSnapshot(t, evs, s.Snapshot())
-		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "gpt-5" {
+		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "gpt-6.2-sol" {
 			t.Fatalf("the fold is on %q/%q, want the overrides", got.Mode, got.Model)
 		}
 	})
-	t.Run("a load the replay contradicts", func(t *testing.T) {
-		s := newLoadSession(t, "load-settings", nil)
+	// grok-load-settings: grok's result carries neither modes nor options, so
+	// the mode goes back to grok's fallback (default) and the options the
+	// replay installed vanish.
+	t.Run("a grok load the replay contradicts", func(t *testing.T) {
+		s := newLoadSession(t, "grok-load-settings", nil)
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -853,8 +863,19 @@ func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 		if !slices.Contains(replayed, "plan") {
 			t.Fatalf("the replay carried no mode update to contradict: %v\n%s", replayed, formatEvents(evs))
 		}
+		// And options: a replayed config that names some, which the result
+		// then clears.
+		configured := false
+		for _, ev := range evs {
+			if ev.Type == EventMeta && ev.Replayed && ev.State != nil && ev.State.Config != nil && len(ev.State.Config.Options) > 0 {
+				configured = true
+			}
+		}
+		if !configured {
+			t.Fatalf("the replay carried no options to clear:\n%s", formatEvents(evs))
+		}
 		snap := s.Snapshot()
-		if snap.CurrentMode != "agent" || len(snap.Config) != 0 {
+		if snap.CurrentMode != "default" || len(snap.Config) != 0 {
 			t.Fatalf("the load result did not contradict the replay: %q %+v", snap.CurrentMode, snap.Config)
 		}
 		wantFoldMatchesSnapshot(t, evs, snap)
@@ -884,14 +905,14 @@ func TestStartAndLoadFoldToTheSnapshot(t *testing.T) {
 	t.Run("a load with --mode and --model over it", func(t *testing.T) {
 		s := newLoadSession(t, "grok-load", func(o *Options) {
 			o.Mode = "plan"
-			o.Model = "grok-4.6"
+			o.Model = "kimi-k3"
 		})
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		_ = s.log.Flush(context.Background(), s.done)
 		evs := drainBuffered(s)
-		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "grok-4.6" {
+		if got := foldDeltas(evs); got.Mode != "plan" || got.Model != "kimi-k3" {
 			t.Fatalf("the post-load overrides folded to %q/%q", got.Mode, got.Model)
 		}
 		wantFoldMatchesSnapshot(t, evs, s.Snapshot())
@@ -951,7 +972,7 @@ func TestTheInstallDeltaIsCrazesOwn(t *testing.T) {
 // outbox now, so Start returns whatever the primary holds and whether or not
 // anyone is reading it (Session.Start).
 //
-// The live half uses `nocommands` — a fake agent that advertises no catalog —
+// The live half uses `grok-nocommands` — a fake agent that advertises no catalog —
 // on purpose, and the reason is worth recording: an update that arrives BEFORE
 // session/new's reply is buffered by the ACP client and flushed inside
 // NewSession, on **Start's own goroutine** (acp/client.go's
@@ -964,12 +985,7 @@ func TestTheInstallDeltaIsCrazesOwn(t *testing.T) {
 // test measuring the one thing finding 1 is about.
 func TestStartReturnsWithThePrimaryFullAndNobodyReading(t *testing.T) {
 	t.Run("a live session", func(t *testing.T) {
-		s := newTestSession(t, Options{
-			Binary:    fakeAgentPath(t),
-			ExtraArgs: []string{"-script=nocommands"},
-			Workspace: t.TempDir(),
-			Stderr:    io.Discard,
-		})
+		s := newTestSession(t, grokOptions(t, "grok-nocommands", Options{}))
 		fillPrimary(t, s.log)
 		within(t, "Start with a primary nobody reads", func() {
 			if err := s.Start(t.Context()); err != nil {
@@ -1004,15 +1020,12 @@ func TestStartReturnsWithThePrimaryFullAndNobodyReading(t *testing.T) {
 // ACP client flushes its buffer inside NewSession, on Start's own goroutine
 // (acp's flushSessionUpdates). In each case the update contradicts the response
 // on three sections at once, and Snapshot() and the fold must both end on the
-// update's values.
+// update's values. Both run on grok (plan 060 C2), whose catalog keeps the
+// model among its options as modelconfig's did: grok-echo, and
+// grok-preinstall for the agent that speaks first.
 func TestAnUpdateAppliedBeforeTheInstallSurvivesIt(t *testing.T) {
 	t.Run("after session/new's reply", func(t *testing.T) {
-		s := newTestSession(t, Options{
-			Binary:    fakeAgentPath(t),
-			ExtraArgs: []string{"-script=modelconfig"},
-			Workspace: t.TempDir(),
-			Stderr:    io.Discard,
-		})
+		s := newTestSession(t, grokOptions(t, "grok-echo", Options{}))
 		// The barrier stands exactly where the read loop's update would land:
 		// after the reply, before the install. Driving onUpdate from it is the
 		// read loop's own call, on a goroutine the install cannot outrun.
@@ -1024,11 +1037,11 @@ func TestAnUpdateAppliedBeforeTheInstallSurvivesIt(t *testing.T) {
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		wantTheInstallKeptTheUpdate(t, s, "named before the install")
+		wantTheInstallKeptTheUpdate(t, s, "named before the install", "composer")
 	})
 	t.Run("before session/new's reply", func(t *testing.T) {
-		s := startScript(t, "preinstall", false)
-		wantTheInstallKeptTheUpdate(t, s, "named before the reply")
+		s := startGrokScript(t, "grok-preinstall", false)
+		wantTheInstallKeptTheUpdate(t, s, "named before the reply", "composer-2.5")
 	})
 }
 
@@ -1036,7 +1049,7 @@ func TestAnUpdateAppliedBeforeTheInstallSurvivesIt(t *testing.T) {
 // title, the model and the config option the update moved all survive the
 // install — in Snapshot(), and in the fold a client builds from the deltas,
 // which is the half the finding is really about.
-func wantTheInstallKeptTheUpdate(t *testing.T, s *session, title string) {
+func wantTheInstallKeptTheUpdate(t *testing.T, s *session, title, model string) {
 	t.Helper()
 	awaitCatalog(t, s)
 	_ = s.log.Flush(context.Background(), s.done)
@@ -1048,16 +1061,16 @@ func wantTheInstallKeptTheUpdate(t *testing.T, s *session, title string) {
 	if snap.Title != title {
 		t.Fatalf("the install left the title %q, want %q", snap.Title, title)
 	}
-	if snap.CurrentModel != "composer" {
+	if snap.CurrentModel != model {
 		t.Fatalf("the install put the model back to %q", snap.CurrentModel)
 	}
-	if opt := ModelConfigOption(snap); opt == nil || opt.Current != "composer" {
+	if opt := ModelConfigOption(snap); opt == nil || opt.Current != model {
 		t.Fatalf("the install put the config option back: %+v", snap.Config)
 	}
 	// State order is event order: the install delta is the LAST word and it
 	// agrees with the update rather than undoing it.
 	wantFoldMatchesSnapshot(t, evs, snap)
-	if got := foldDeltas(evs); got.Mode != "plan" || got.Title != title || got.Model != "composer" {
+	if got := foldDeltas(evs); got.Mode != "plan" || got.Title != title || got.Model != model {
 		t.Fatalf("a client folding the stream ends on mode %q, title %q, model %q\n%s",
 			got.Mode, got.Title, got.Model, formatEvents(evs))
 	}
@@ -1098,12 +1111,12 @@ func wantTheInstallKeptTheUpdate(t *testing.T, s *session, title string) {
 // onUpdate here, after SetModel has already returned, rules that schedule
 // OUT and forces the one that actually exercises the marker.
 func TestAFirstModelOptionDoesNotUndoASetModel(t *testing.T) {
-	s := startScript(t, "modellate", false)
+	s := startGrokScript(t, "grok-modellate", false)
 	settle(t, s)
 	if ModelConfigOption(s.Snapshot()) != nil {
 		t.Fatal("the session already advertises a model option, so nothing is introduced here")
 	}
-	if got := s.Snapshot().CurrentModel; got != "default" {
+	if got := s.Snapshot().CurrentModel; got != grokStartModel {
 		t.Fatalf("the session started on %q", got)
 	}
 	if _, err := s.SetModel(t.Context(), "c-1/1", "composer"); err != nil {
@@ -1112,12 +1125,12 @@ func TestAFirstModelOptionDoesNotUndoASetModel(t *testing.T) {
 	// The marker is armed with the value CurrentModel held before this set —
 	// the whole point of forcing the schedule is to check this BEFORE
 	// delivering the option, not to infer it from the outcome.
-	if !s.modelBeforeSet["default"] || len(s.modelBeforeSet) != 1 {
-		t.Fatalf("the marker after SetModel is %v, want {default}", s.modelBeforeSet)
+	if !s.modelBeforeSet[grokStartModel] || len(s.modelBeforeSet) != 1 {
+		t.Fatalf("the marker after SetModel is %v, want {%s}", s.modelBeforeSet, grokStartModel)
 	}
 	_ = s.log.Flush(context.Background(), s.done)
 	drainBuffered(s) // SetModel's own delta, not what this test is about.
-	s.onUpdate(modelConfigNotification("default"))
+	s.onUpdate(modelConfigNotification(grokStartModel))
 	ev := oneBufferedEvent(t, s)
 	if ev.State.Model != nil {
 		t.Fatalf("the first appearance carried the model section: %+v", ev.State)
@@ -1129,7 +1142,7 @@ func TestAFirstModelOptionDoesNotUndoASetModel(t *testing.T) {
 		t.Fatalf("the marker survived the option's first appearance: %v", s.modelBeforeSet)
 	}
 	snap := s.Snapshot()
-	if opt := ModelConfigOption(snap); opt.Current != "default" {
+	if opt := ModelConfigOption(snap); opt.Current != grokStartModel {
 		t.Fatalf("the first list carried %q, so there was nothing stale to adopt", opt.Current)
 	}
 	if snap.CurrentModel != "composer" {
@@ -1145,16 +1158,16 @@ func TestAFirstModelOptionDoesNotUndoASetModel(t *testing.T) {
 		t.Fatalf("the model moved to %q on an update that changed nothing", got)
 	}
 	// And a report that really MOVES the option is a change like any other —
-	// even carrying "default", the very value the marker suppressed above: the
-	// marker's whole life was that one first appearance, and a genuine return
-	// to the pre-set value much later is indistinguishable from another stale
-	// report and is NOT suppressed a second time (r28 finding 2's documented
-	// residual).
-	s.onUpdate(modelConfigNotification("default"))
-	if ev := oneBufferedEvent(t, s); ev.State.Model == nil || *ev.State.Model != "default" {
+	// even carrying the start model, the very value the marker suppressed
+	// above: the marker's whole life was that one first appearance, and a
+	// genuine return to the pre-set value much later is indistinguishable from
+	// another stale report and is NOT suppressed a second time (r28 finding
+	// 2's documented residual).
+	s.onUpdate(modelConfigNotification(grokStartModel))
+	if ev := oneBufferedEvent(t, s); ev.State.Model == nil || *ev.State.Model != grokStartModel {
 		t.Fatalf("a real change of the option carried %+v", ev.State)
 	}
-	if got := s.Snapshot().CurrentModel; got != "default" {
+	if got := s.Snapshot().CurrentModel; got != grokStartModel {
 		t.Fatalf("a real change of the option left the model on %q", got)
 	}
 }
@@ -1167,14 +1180,14 @@ func TestAFirstModelOptionDoesNotUndoASetModel(t *testing.T) {
 // way the pre-fix marker did for every value on the option's first
 // appearance, regardless of what it carried.
 func TestAFirstModelOptionCarryingAThirdValueIsARealChange(t *testing.T) {
-	s := startScript(t, "modellate", false)
+	s := startGrokScript(t, "grok-modellate", false)
 	settle(t, s)
 	if _, err := s.SetModel(t.Context(), "c-1/1", "composer"); err != nil {
 		t.Fatalf("SetModel: %v", err)
 	}
 	_ = s.log.Flush(context.Background(), s.done)
 	drainBuffered(s) // SetModel's own delta, not what this test is about.
-	// Neither "default" (the pre-set value the marker names) nor "composer"
+	// Neither the start model (the pre-set value the marker names) nor "composer"
 	// (the current model): a value the marker must not touch.
 	s.onUpdate(modelConfigNotification("opus"))
 	ev := oneBufferedEvent(t, s)
@@ -1200,7 +1213,7 @@ func TestAFirstModelOptionCarryingAThirdValueIsARealChange(t *testing.T) {
 func TestTwoSetModelsBeforeTheOptionAppearsKeepBothPreSetValues(t *testing.T) {
 	newTwoSets := func(t *testing.T) *session {
 		t.Helper()
-		s := startScript(t, "modellate", false)
+		s := startGrokScript(t, "grok-modellate", false)
 		settle(t, s)
 		if _, err := s.SetModel(t.Context(), "c-1/1", "composer"); err != nil {
 			t.Fatalf("first SetModel: %v", err)
@@ -1208,8 +1221,8 @@ func TestTwoSetModelsBeforeTheOptionAppearsKeepBothPreSetValues(t *testing.T) {
 		if _, err := s.SetModel(t.Context(), "c-1/2", "opus"); err != nil {
 			t.Fatalf("second SetModel: %v", err)
 		}
-		if !s.modelBeforeSet["default"] || !s.modelBeforeSet["composer"] || len(s.modelBeforeSet) != 2 {
-			t.Fatalf("the marker after two sets is %v, want {default, composer}", s.modelBeforeSet)
+		if !s.modelBeforeSet[grokStartModel] || !s.modelBeforeSet["composer"] || len(s.modelBeforeSet) != 2 {
+			t.Fatalf("the marker after two sets is %v, want {%s, composer}", s.modelBeforeSet, grokStartModel)
 		}
 		_ = s.log.Flush(context.Background(), s.done)
 		drainBuffered(s) // both SetModels' own deltas, not what this test is about.
@@ -1217,7 +1230,7 @@ func TestTwoSetModelsBeforeTheOptionAppearsKeepBothPreSetValues(t *testing.T) {
 	}
 	t.Run("the value before the FIRST set is still suppressed", func(t *testing.T) {
 		s := newTwoSets(t)
-		s.onUpdate(modelConfigNotification("default"))
+		s.onUpdate(modelConfigNotification(grokStartModel))
 		if ev := oneBufferedEvent(t, s); ev.State.Model != nil {
 			t.Fatalf("a pre-set value from before the first set carried the model section: %+v", ev.State)
 		}
@@ -1250,13 +1263,13 @@ func TestTwoSetModelsBeforeTheOptionAppearsKeepBothPreSetValues(t *testing.T) {
 // sight. Both are consumed by that first appearance, exactly as the set alone
 // always was.
 func TestTheModelMarkerIsBounded(t *testing.T) {
-	s := startScript(t, "modellate", false)
+	s := startGrokScript(t, "grok-modellate", false)
 	settle(t, s)
-	if got := s.Snapshot().CurrentModel; got != "default" {
+	if got := s.Snapshot().CurrentModel; got != grokStartModel {
 		t.Fatalf("the session started on %q", got)
 	}
 	// One more than the cap: the first modelBeforeSetCap sets fill it — the
-	// value before each, starting at "default" — and the next overflows it.
+	// value before each, starting at the start model — and the next overflows it.
 	for i := 1; i <= modelBeforeSetCap+1; i++ {
 		id := fmt.Sprintf("m-%d", i)
 		if _, err := s.SetModel(t.Context(), fmt.Sprintf("c-1/%d", i), id); err != nil {

@@ -188,12 +188,12 @@ func TestAgyModelsFollowTheCatalog(t *testing.T) {
 	if got := agyModelIDs(s); !slices.Equal(got, []string{"c", "d"}) {
 		t.Fatalf("after another option's reply: %q", got)
 	}
-	// Cursor keeps its models block: the option does not replace it.
-	c := CursorProvider()
+	// Another provider keeps its models block: the option does not replace it.
+	c := GrokProvider()
 	cs := newTestSession(t, Options{Provider: &c})
 	cs.onUpdate(acp.SessionNotification{SessionID: "s", Update: upd})
 	if got := agyModelIDs(cs); len(got) != 0 {
-		t.Fatalf("cursor's models moved: %q", got)
+		t.Fatalf("grok's models moved: %q", got)
 	}
 }
 

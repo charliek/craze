@@ -183,8 +183,9 @@ func (m *Model) recompute() {
 // mode id means, the implement prompt, the label (§3.13): read from this
 // binary's provider table by name, a documented, protocol-stable vocabulary
 // per provider. "" is the zero value, as a session that has not reported one
-// answers (it reads as cursor's); a name this binary does not know is that
-// name with no vocabulary of its own — today's zero-value behaviour.
+// answers (it reads as the default provider's, grok's); a name this binary
+// does not know — a retired provider's, from a host still running — is that
+// name with no vocabulary and no capabilities of its own (plan 060 A3).
 func providerNamed(name string) agent.ProviderInfo {
 	if name == "" {
 		return agent.ProviderInfo{}

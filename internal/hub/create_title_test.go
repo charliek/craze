@@ -22,10 +22,10 @@ import (
 // as normalized and only when present, handed to the host it spawns, and
 // served only by a hub whose hosts take one — which its hello says.
 
-// titleCreates is creates("cursor") for a hub whose hosts take a title: every
+// titleCreates is creates("grok") for a hub whose hosts take a title: every
 // craze hub's (internal/cli's hubCreates).
 func titleCreates() *Creates {
-	c := creates("cursor")
+	c := creates("grok")
 	c.Title = true
 	return c
 }
@@ -262,7 +262,7 @@ func TestATitledCreateWhoseStartFails(t *testing.T) {
 func TestARetryAcrossAnUpgradeJoinsItsSession(t *testing.T) {
 	env := testEnv(t)
 	s := hostsAsChildren(t, env, always("ok"))
-	older := runWith(t, env, nil, creates("cursor"))
+	older := runWith(t, env, nil, creates("grok"))
 	c := dial(t, older.line(t).Socket)
 	if res := c.hello(t); res.Capabilities.CreateTitle {
 		t.Fatalf("a hub whose hosts take no title says createTitle: %+v", res.Capabilities)
@@ -303,7 +303,7 @@ func TestARetryAcrossAnUpgradeJoinsItsSession(t *testing.T) {
 func TestAHubWhoseHostsTakeNoTitleRefusesOne(t *testing.T) {
 	env := testEnv(t)
 	s := hostsAsChildren(t, env, always("ok"))
-	rn := runWith(t, env, nil, creates("cursor"))
+	rn := runWith(t, env, nil, creates("grok"))
 	sock := rn.line(t).Socket
 	rn.serving(t)
 	c := dial(t, sock)

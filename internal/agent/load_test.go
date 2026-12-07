@@ -27,11 +27,10 @@ const replayedPrompt = "List the files in the current working directory in one l
 // is left to the caller: half of these tests are about what it refuses.
 func newLoadSession(t *testing.T, script string, mutate func(*Options)) *session {
 	t.Helper()
-	grok := strings.HasPrefix(script, "grok-")
-	if grok {
-		t.Setenv("XAI_API_KEY", "")
-		t.Setenv("GROK_CODE_XAI_API_KEY", "")
-	}
+	// Every ACP fake script is grok's (plan 060): an API key in the
+	// environment would change the sign-in it is offered.
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	opts := Options{
 		Binary:        fakeAgentPath(t),
 		ExtraArgs:     []string{"-script=" + script},
@@ -40,10 +39,8 @@ func newLoadSession(t *testing.T, script string, mutate func(*Options)) *session
 		Stderr:        io.Discard,
 		LoadSessionID: loadSessionID,
 	}
-	if grok {
-		p := GrokProvider()
-		opts.Provider = &p
-	}
+	p := GrokProvider()
+	opts.Provider = &p
 	if mutate != nil {
 		mutate(&opts)
 	}
@@ -117,28 +114,37 @@ func sessionInfoNotification(title string) acp.SessionNotification {
 	}
 }
 
-// TestLoadReplayIsBracketedAndStamped is the whole shape of a cursor replay:
-// the brackets, one user block for the two chunks the agent split the prompt
-// into, and Replayed on everything between them and on neither bracket.
-func TestLoadReplayIsBracketedAndStamped(t *testing.T) {
-	s := newLoadSession(t, "load", nil)
+// TestGrokLoadReplayIsBracketedAndStamped is the same over grok's replay
+// (grok-load): every notification tagged _meta.isReplay, the tool already
+// completed, a sub-agent's lifecycle and a turn_completed among them. The
+// brackets, one user block for the two chunks, the thought, the tool
+// completed, and Replayed on everything between them and on neither bracket.
+func TestGrokLoadReplayIsBracketedAndStamped(t *testing.T) {
+	s := newLoadSession(t, "grok-load", nil)
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	evs := drainBuffered(s)
-	// The meta before the end bracket is the install: the restored snapshot,
-	// said in the stream in the section that installed it, flushed before
-	// EventReplay{end} so it precedes the boundary that means "the restored
-	// snapshot is in place" (r23 finding 2). It is stamped replayed like
-	// everything else inside the bracket, which the loop below checks.
-	want := []string{"replay:start", "user", "thought", "tool", "text", "meta", "replay:end"}
+	// The original's shape with grok's sub-agent lifecycle in it, the
+	// install last before the end bracket.
+	want := []string{"replay:start", "user", "thought", "tool", "subagent", "text", "meta", "replay:end"}
 	if got := eventShape(evs); !equalStrings(got, want) {
 		t.Fatalf("replay shape %v, want %v\n%s", got, want, formatEvents(evs))
 	}
-	var users []Event
 	for _, ev := range evs {
-		if ev.Type == EventUser {
-			users = append(users, ev)
+		switch ev.Type {
+		case EventUser:
+			if ev.Text != replayedPrompt {
+				t.Fatalf("coalesced prompt %q, want %q", ev.Text, replayedPrompt)
+			}
+		case EventThought:
+			if ev.Text != "Recalling the earlier turn." {
+				t.Fatalf("replayed thought %q", ev.Text)
+			}
+		case EventTool:
+			if ev.Tool == nil || ev.Tool.Title != "List Directory" || ev.Tool.Status != "completed" {
+				t.Fatalf("replayed tool %+v, want List Directory completed", ev.Tool)
+			}
 		}
 		if ev.Type == EventReplay && ev.Replayed {
 			t.Fatalf("a bracket must not be marked replayed: %+v", ev.Replay)
@@ -146,12 +152,6 @@ func TestLoadReplayIsBracketedAndStamped(t *testing.T) {
 		if ev.Type != EventReplay && !ev.Replayed {
 			t.Fatalf("event %s inside the bracket is not marked replayed: %+v", ev.Type, ev)
 		}
-	}
-	if len(users) != 1 {
-		t.Fatalf("two replayed chunks must be one user block, got %d:\n%s", len(users), formatEvents(evs))
-	}
-	if users[0].Text != replayedPrompt {
-		t.Fatalf("coalesced prompt %q, want %q", users[0].Text, replayedPrompt)
 	}
 	if got := s.Snapshot().SessionID; got != loadSessionID {
 		t.Fatalf("snapshot session id %q, want %q", got, loadSessionID)
@@ -164,7 +164,7 @@ func TestLoadReplayIsBracketedAndStamped(t *testing.T) {
 func TestLoadRequiresTheCapability(t *testing.T) {
 	s := newLoadSession(t, "echo", nil)
 	err := s.Start(t.Context())
-	want := "agent: " + CursorProvider().Name() + " does not support session/load"
+	want := "agent: " + DefaultProvider().Name() + " does not support session/load"
 	if err == nil || err.Error() != want {
 		t.Fatalf("start error %v, want %q", err, want)
 	}
@@ -176,7 +176,7 @@ func TestLoadRequiresTheCapability(t *testing.T) {
 // TestLoadMissingSessionCarriesTheAgentsMessage: an id the agent does not have
 // fails Start with what the agent said, and never opens the end bracket.
 func TestLoadMissingSessionCarriesTheAgentsMessage(t *testing.T) {
-	s := newLoadSession(t, "load-missing", nil)
+	s := newLoadSession(t, "grok-load-missing", nil)
 	err := s.Start(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "Session not found") {
 		t.Fatalf("start error %v, want the agent's message", err)
@@ -193,7 +193,7 @@ func TestLoadMissingSessionCarriesTheAgentsMessage(t *testing.T) {
 // session/load. The deadline is the only thing that can end that call.
 func TestLoadHangFailsAtTheDeadline(t *testing.T) {
 	t.Cleanup(acp.SetLoadSessionTimeout(200 * time.Millisecond))
-	s := newLoadSession(t, "load-hang", nil)
+	s := newLoadSession(t, "grok-load-hang", nil)
 	err := s.Start(t.Context())
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("start error %v, want a deadline", err)
@@ -237,7 +237,7 @@ func TestGrokLoadResultGetsFallbackModes(t *testing.T) {
 	if snap.CurrentMode != "plan" {
 		t.Fatalf("current mode %q, want plan", snap.CurrentMode)
 	}
-	if snap.CurrentModel != "grok-4.6" || len(snap.Models) != 1 {
+	if snap.CurrentModel != "muse-spark-1.3" || len(snap.Models) != 4 {
 		t.Fatalf("models came from somewhere else: %q %+v", snap.CurrentModel, snap.Models)
 	}
 	// grok returns no configOptions on a load, so the chips are absent after a
@@ -291,7 +291,7 @@ func TestLoadNeverCallsSessionNew(t *testing.T) {
 			}
 		})
 	}
-	for _, script := range []string{"load-missing", "load-hang"} {
+	for _, script := range []string{"grok-load-missing", "grok-load-hang"} {
 		t.Run(script, func(t *testing.T) {
 			t.Cleanup(acp.SetLoadSessionTimeout(200 * time.Millisecond))
 			s := newLoadSession(t, script, nil)
@@ -352,7 +352,7 @@ func TestReplayUserChunksCoalesceIntoOneEvent(t *testing.T) {
 // the models — are all readable from the snapshot the moment the end bracket
 // is seen. The pin then holds against a title the agent sends later.
 func TestLoadSeedsTitleAndPinBeforeReplayEnd(t *testing.T) {
-	s := newLoadSession(t, "load", func(o *Options) {
+	s := newLoadSession(t, "grok-load", func(o *Options) {
 		o.Title = "yesterday's thread"
 		o.TitlePinned = true
 	})
@@ -400,7 +400,7 @@ func TestLoadSeedsTitleAndPinBeforeReplayEnd(t *testing.T) {
 // TestLoadWithoutPinLetsTheAgentRetitle is the other half: an unpinned seeded
 // title is a starting point, not a decision.
 func TestLoadWithoutPinLetsTheAgentRetitle(t *testing.T) {
-	s := newLoadSession(t, "load", func(o *Options) { o.Title = "first prompt fallback" })
+	s := newLoadSession(t, "grok-load", func(o *Options) { o.Title = "first prompt fallback" })
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestSetTitlePinsAndPublishesADelta(t *testing.T) {
 // goroutines read the snapshot across the phase transitions. It is also the
 // proof that a draining consumer cannot deadlock the load.
 func TestLoadLongReplayRacesConsumers(t *testing.T) {
-	s := newLoadSession(t, "load-long", nil)
+	s := newLoadSession(t, "grok-load-long", nil)
 	var (
 		mu      sync.Mutex
 		texts   int

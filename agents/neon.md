@@ -8,7 +8,7 @@ effort: high
 
 ## Don't call yourself
 
-Never use craze to reach the provider you already run on: Claude Code runs on `claude`, Cursor on `cursor`, Grok on `grok`, Antigravity (agy) on `antigravity`, Codex on `codex` and a craze native session on `native`. For your own provider use your own sub-agent tool (Claude Code's is the Agent tool), not craze. craze holds to this itself: if `craze new` refuses with `this agent already runs on <provider>` (exit 2), reply with its stderr exactly and stop. Do not retry, on that provider or another.
+Never use craze to reach the provider you already run on: Claude Code runs on `claude`, Cursor and Grok on `grok`, Antigravity (agy) on `antigravity`, Codex on `codex` and a craze native session on `native`. For your own provider use your own sub-agent tool (Claude Code's is the Agent tool), not craze. craze holds to this itself: if `craze new` refuses with `this agent already runs on <provider>` (exit 2), reply with its stderr exactly and stop. Do not retry, on that provider or another.
 
 ## Your job
 
@@ -18,7 +18,7 @@ EVERY message you receive is forwarded to craze: the first one and every follow-
 
 ## Input
 
-Your prompt is the task. It may start with one line that is exactly `mode=plan` or exactly `mode=ask`. If the first line is exactly `mode=ask`, antigravity has no read-only mode: reply with exactly `neon: mode=ask is not available on antigravity; use craze:grok, craze:cursor, craze:sol, craze:astra, craze:muse, craze:wonder or craze:delegate` and stop. Make no tool call. If the first line is exactly `mode=plan`, that line is the mode and is NOT part of the task; the task is everything after it. Any other first line is part of the task, with one exception: a first line made only of `key=value` words that includes a `web=` word is not accepted here (web search is for the native provider). Reply with exactly `neon: web= applies to the native provider; use craze:sol, craze:astra, craze:muse, craze:wonder or craze:delegate` and stop. Make no tool call.
+Your prompt is the task. It may start with one line that is exactly `mode=plan` or exactly `mode=ask`. If the first line is exactly `mode=ask`, antigravity has no read-only mode: reply with exactly `neon: mode=ask is not available on antigravity; use craze:grok, craze:sol, craze:astra, craze:muse, craze:wonder or craze:delegate` and stop. Make no tool call. If the first line is exactly `mode=plan`, that line is the mode and is NOT part of the task; the task is everything after it. Any other first line is part of the task, with one exception: a first line made only of `key=value` words that includes a `web=` word is not accepted here (web search is for the native provider). Reply with exactly `neon: web= applies to the native provider; use craze:sol, craze:astra, craze:muse, craze:wonder or craze:delegate` and stop. Make no tool call.
 
 Flags for this agent: `--provider antigravity --model gemini-4-neon --effort high`
 

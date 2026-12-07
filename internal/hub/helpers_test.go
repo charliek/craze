@@ -184,6 +184,16 @@ func stallAt(dir string) {
 	}
 }
 
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
+
 // TestMain isolates the package: a test that forgot its own HOME, CRAZE_HOME
 // or runtime directory would otherwise reach the developer's own hub lock,
 // record and socket.
@@ -198,11 +208,9 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("CRAZE_RUNTIME_DIR", filepath.Join(dir, "run"))
 	_ = os.Unsetenv("XDG_RUNTIME_DIR")
 	// The macOS login session is pinned to the GUI's for the package and
-	// every hub or host child a test starts (plan 036): the provider
-	// availability check marks cursor unavailable outside it, so a Mac runner
-	// whose session is not the GUI one would otherwise see a fake cursor
-	// unavailable. A test about the session sets rundir.GUISessionEnv itself,
-	// over this.
+	// every hub or host child a test starts (plan 036), so the hub's log line
+	// and a host's login-session hint never depend on the runner's session.
+	// A test about the session sets rundir.GUISessionEnv itself, over this.
 	_ = os.Setenv(rundir.GUISessionEnv, "1")
 	code := m.Run()
 	_ = os.RemoveAll(dir)
@@ -210,9 +218,9 @@ func TestMain(m *testing.M) {
 }
 
 // TestTheLoginSessionIsPinned (plan 036): TestMain pins the macOS login
-// session to the GUI's for the package, so the provider availability check
-// never marks a fake cursor unavailable for the machine's own session, on
-// either OS: known, and the GUI's, here too where it would not be known.
+// session to the GUI's for the package, so nothing a test sees depends on the
+// machine's own session, on either OS: known, and the GUI's, here too where
+// it would not be known.
 func TestTheLoginSessionIsPinned(t *testing.T) {
 	if _, gui, known := rundir.GUISession(); !gui || !known {
 		t.Fatalf("the package's login session: gui %v, known %v; want the GUI's, pinned by TestMain (%s=1)", gui, known, rundir.GUISessionEnv)

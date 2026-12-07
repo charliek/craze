@@ -52,7 +52,7 @@ nfpms:
     vendor: charliek
     homepage: "https://github.com/charliek/craze"
     maintainer: "Charlie Knudsen <charlie.knudsen@gmail.com>"
-    description: "Terminal UI for coding agents: cursor-agent, grok, or a built-in agent"
+    description: "Terminal UI for coding agents: grok, Claude Code, agy, codex, or a built-in agent"
     license: MIT
     formats:
       - deb
@@ -65,7 +65,7 @@ nfpms:
     vendor: charliek
     homepage: "https://github.com/charliek/craze"
     maintainer: "Charlie Knudsen <charlie.knudsen@gmail.com>"
-    description: "Terminal UI for coding agents: cursor-agent, grok, or a built-in agent"
+    description: "Terminal UI for coding agents: grok, Claude Code, agy, codex, or a built-in agent"
     license: MIT
     formats:
       - archlinux
@@ -91,7 +91,7 @@ brews:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Formula
     homepage: "https://github.com/charliek/craze"
-    description: "Terminal UI for coding agents: cursor-agent, grok, or a built-in agent"
+    description: "Terminal UI for coding agents: grok, Claude Code, agy, codex, or a built-in agent"
     license: "MIT"
     install: |
       bin.install "craze"
@@ -100,8 +100,8 @@ brews:
     caveats: |
       craze's built-in agent needs no other CLI: `craze auth login` stores a
       model provider's API key, and `craze auth login chatgpt` signs in to a
-      ChatGPT plan. cursor-agent and grok are optional: install one and
-      log in to drive it over ACP instead.
+      ChatGPT plan. grok (which also runs Cursor's models), Claude Code, agy
+      and codex are optional: install one and sign in to drive it instead.
       Docs: https://charliek.github.io/craze/
 
 checksum:

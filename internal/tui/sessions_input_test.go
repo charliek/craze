@@ -952,7 +952,7 @@ func TestALongLineShowsAroundItsCursor(t *testing.T) {
 	m, _ = press(m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	m, _ = typeList(t, m, "@~/projects/a/very/deeply/nested/directory/for/lumen ")
 	rule := plain(m.sessTargetRule(60))
-	if !strings.HasPrefix(rule, "─ new session → …") || !strings.Contains(rule, "/for/lumen · cursor · Grok ─") || lipgloss.Width(rule) != 60 {
+	if !strings.HasPrefix(rule, "─ new session → …") || !strings.Contains(rule, "/for/lumen · grok · Grok ─") || lipgloss.Width(rule) != 60 {
 		t.Fatalf("a long directory's rule: %q", rule)
 	}
 }

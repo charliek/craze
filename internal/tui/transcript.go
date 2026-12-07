@@ -453,9 +453,9 @@ func (m *Model) retractedRows(e *entry, key renderKey) []string {
 
 // thoughtRows collapses a whole thought run to one row; Ctrl+O reveals the text.
 func (m *Model) thoughtRows(e *entry, key renderKey) []string {
-	// Cursor delivers a thought run in a burst, so a whole run can land inside
-	// one second and the row is honestly "0s" — which reads like a bug seven
-	// rows in a row. Nothing was measured, so nothing is shown.
+	// An agent may deliver a thought run in a burst, so a whole run can land
+	// inside one second and the row is honestly "0s" — which reads like a bug
+	// seven rows in a row. Nothing was measured, so nothing is shown.
 	head, sep := "+ Thought", " for "
 	if e.open {
 		head, sep = "+ Thinking…", " "
@@ -1027,7 +1027,7 @@ func (m *Model) otherRows(t *agent.ToolEvent, width int) []string {
 }
 
 // taskRows render a sub-agent call. The model name only appears once the
-// cursor/task receipt has been joined in.
+// child's result has been joined in.
 func (m *Model) taskRows(t *agent.ToolEvent, width int) []string {
 	desc := taskDesc(t)
 	st := t.Status
@@ -1072,12 +1072,12 @@ func (m *Model) toolTarget(tr *pane, tool *agent.ToolEvent) string {
 	return sanitizeLine(tool.Title)
 }
 
-// toolPath finds the file a read or edit acted on: the location cursor reports,
-// else rawInput.path, else the diff it produced.
+// toolPath finds the file a read or edit acted on: the location the agent
+// reports, else rawInput.path, else the diff it produced.
 // queryNotInTitle returns raw only when it would tell the user something the
-// title does not already say. Cursor titles its search "Find `**/main.go`" and
-// sends rawInput `{"pattern":"**/main.go"}`, so appending it verbatim printed
-// the pattern twice, the second time as raw JSON.
+// title does not already say. An agent that titles its search
+// "Find `**/main.go`" and sends rawInput `{"pattern":"**/main.go"}` would
+// otherwise have the pattern printed twice, the second time as raw JSON.
 func queryNotInTitle(raw, title string) string {
 	vals := rawInputValues(raw)
 	if len(vals) == 0 {
@@ -1128,8 +1128,9 @@ func toolPath(t *agent.ToolEvent) string {
 	return ""
 }
 
-// execCommand prefers the command cursor put in rawInput; its title is the same
-// command wrapped in backticks.
+// execCommand prefers a plain-text command the agent put in rawInput (not a
+// JSON object); else its title, with the backticks an agent may wrap the
+// command in trimmed.
 func execCommand(t *agent.ToolEvent) string {
 	if t.RawInput != "" && !strings.HasPrefix(t.RawInput, "{") {
 		return sanitizeLine(t.RawInput)
@@ -1144,12 +1145,10 @@ func taskDesc(t *agent.ToolEvent) string {
 	return strings.TrimPrefix(sanitizeLine(t.Title), "Task: ")
 }
 
-// shortModelName drops cursor's provider prefix: the row has no space for it.
-// shortModelName is the model id as a row can afford it: cursor's `cursor-`
-// prefix and a routing prefix such as `openrouter/` carry no information the
-// provider column does not already show.
+// shortModelName is the model id as a row can afford it: a routing prefix
+// such as `openrouter/` carries no information the provider column does not
+// already show.
 func shortModelName(s string) string {
-	s = strings.TrimPrefix(s, "cursor-")
 	if i := strings.LastIndex(s, "/"); i >= 0 {
 		s = s[i+1:]
 	}

@@ -69,7 +69,6 @@ var (
 
 // goldenManifest is every golden file, by name, with its transports.
 var goldenManifest = map[string]goldenRuns{
-	"ask-100x30":                             bothTransports,
 	"bash-80x24":                             bothTransports,
 	"btw-followup-100x30":                    bothTransports,
 	"btw-menu-100x30":                        bothTransports,
@@ -121,8 +120,6 @@ var goldenManifest = map[string]goldenRuns{
 	"help-40x12":                             bothTransports,
 	"help-80x24":                             bothTransports,
 	"help-bottom-100x30":                     bothTransports,
-	"help-plugins":                           bothTransports,
-	"load-long-100x30":                       bothTransports,
 	"markdown-120x40":                        bothTransports,
 	"markdown-80x24":                         bothTransports,
 	"model-dialog-100x30":                    bothTransports,
@@ -171,15 +168,9 @@ var goldenManifest = map[string]goldenRuns{
 	"native-tools-80x24":                     bothTransports,
 	"native-usage-80x24":                     bothTransports,
 	"permission-noforce-100x30":              bothTransports,
-	"plan-100x30":                            bothTransports,
 	"planmode-enter-100x30":                  bothTransports,
 	"planmode-offer-100x30":                  bothTransports,
 	"planmode-refine-100x30":                 bothTransports,
-	"plugin-accept-qualified":                bothTransports,
-	"plugin-filter-qualified":                bothTransports,
-	"plugin-open":                            bothTransports,
-	"plugin-provisional":                     bothTransports,
-	"plugin-sent":                            bothTransports,
 	"presence-100x30":                        bothTransports,
 	"provider-picker-100x30":                 inprocOnly,
 	"provider-picker-3rows-100x30":           inprocOnly,
@@ -189,13 +180,9 @@ var goldenManifest = map[string]goldenRuns{
 	"provider-picker-narrow-40x12":           inprocOnly,
 	"provider-picker-refused-80x24":          inprocOnly,
 	"queue-degrade-40x12":                    bothTransports,
-	"queue-drain-80x24":                      bothTransports,
 	"queue-edit-100x30":                      bothTransports,
 	"queue-hover-100x30":                     bothTransports,
-	"queue-rows-100x30":                      bothTransports,
-	"queue-rows-80x24":                       bothTransports,
 	"queue-selected-80x24":                   bothTransports,
-	"queue-sendnow-confirm-100x30":           bothTransports,
 	"quick-not-quit":                         bothTransports,
 	"rename-100x30":                          bothTransports,
 	"replay-100x30":                          bothTransports,
@@ -252,17 +239,9 @@ var goldenManifest = map[string]goldenRuns{
 	"slash-open-100x30":                      bothTransports,
 	"slash-scroll-100x30":                    bothTransports,
 	"status-60x24":                           bothTransports,
-	"task-80x24":                             bothTransports,
-	"task-late-80x24":                        bothTransports,
-	"task-rows-100x30":                       bothTransports,
-	"tasks-80x24":                            bothTransports,
-	"task-view-100x30":                       bothTransports,
 	"theme-dialog-100x30":                    bothTransports,
 	"thought-expanded-120x40":                bothTransports,
 	"title-100x30":                           bothTransports,
-	"todos-100x30":                           bothTransports,
-	"todos-expanded-100x30":                  bothTransports,
-	"todos-notes-80x24":                      bothTransports,
 	"too-small-30x8":                         bothTransports,
 }
 
@@ -538,7 +517,10 @@ func transportList(set map[frameTransport]bool) string {
 // dialog with a highlighted model's effort row and with a model that has
 // none, the /effort picker and the slash menu on `/ef` — and plan 052's four
 // of claude's question card with its "Other…" row, shut and open (C3,
-// claude-ask-*) — under both — 147 in all.
+// claude-ask-*) — under both — 147 in all, less the twenty-one plan 060
+// removed with cursor (C3: its task, todos, ask, plan and plugin frames and
+// the queue's send-now confirm, and the queue rows, drain and long load,
+// whose grok halves are content tests) — 126.
 func TestTheGoldenManifestIsEveryGolden(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("testdata", "*.golden"))
 	if err != nil {
@@ -566,8 +548,8 @@ func TestTheGoldenManifestIsEveryGolden(t *testing.T) {
 			t.Errorf("the manifest runs %s under %v: a golden runs under both transports, or in process alone", name, runs)
 		}
 	}
-	if both != 147 || inprocAlone != 48 {
-		t.Errorf("the manifest lists %d goldens under both transports and %d in process alone, want 147 and 48 (A8)", both, inprocAlone)
+	if both != 126 || inprocAlone != 48 {
+		t.Errorf("the manifest lists %d goldens under both transports and %d in process alone, want 126 and 48 (A8)", both, inprocAlone)
 	}
 }
 

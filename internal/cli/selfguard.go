@@ -9,7 +9,7 @@ import (
 
 // The self-delegation guard (plan 052 § J2): craze new refuses a session on
 // the very provider the agent running it is on — Claude Code delegating to
-// claude, a cursor session to cursor — which that agent's own sub-agent tool
+// claude, a grok session to grok — which that agent's own sub-agent tool
 // does better and which would only nest it inside itself. It is a usage
 // error, exit 2 (the usage object under --json), and --allow-same-provider
 // passes it. craze send, wait and cancel are not guarded: they continue a
@@ -25,9 +25,12 @@ const (
 	allowSameProviderFlag = "allow-same-provider"
 	// claudeCodeEnv is set to 1 by Claude Code in its Bash tool's commands.
 	claudeCodeEnv = "CLAUDECODE"
-	// cursorAgentEnv is set by a standalone cursor-agent in its shell tool's
-	// commands (plan 052 L2: with CURSOR_INVOKED_AS, and per-run ids beside).
-	cursorAgentEnv = "CURSOR_AGENT"
+	// grokAgentEnv is set to 1 by grok in every agent shell command (its
+	// configuration docs; the unified build sets CURSOR_AGENT=1 beside it).
+	// Only "1" is the marker: a user may export an agent's name there (plan
+	// 060 A7). CURSOR_AGENT is not read: Cursor's editor agent may set it
+	// without being grok.
+	grokAgentEnv = "GROK_AGENT"
 	// antigravityAgentEnv is set to 1 by agy (Antigravity) in its run_command
 	// shell (plan 053 E1).
 	antigravityAgentEnv = "ANTIGRAVITY_AGENT"
@@ -39,13 +42,13 @@ const (
 // callerProvider is the provider the agent that ran this craze is on, by
 // getenv, or "" when it cannot tell. CRAZE_SESSION_PROVIDER comes first: craze
 // sets it fresh for each agent it spawns, so it names the immediate caller
-// (a cursor session Claude Code started has CLAUDECODE too, and may target
-// claude). Without it, claude when CLAUDECODE=1, cursor when CURSOR_AGENT is
-// set, antigravity when ANTIGRAVITY_AGENT is set, codex when CODEX_THREAD_ID
-// is set — but only when exactly one of them is: each inherits the others'
+// (a grok session Claude Code started has CLAUDECODE too, and may target
+// claude). Without it, claude when CLAUDECODE=1, grok when GROK_AGENT=1,
+// antigravity when ANTIGRAVITY_AGENT is set, codex when CODEX_THREAD_ID is
+// set — but only when exactly one of them is: each inherits the others'
 // environment when one launches another, so with two or more the immediate
 // caller is unknown, and the guard stands aside (the plugin's text rule still
-// holds). grok sets no marker craze trusts, so its rule is the text alone.
+// holds).
 func callerProvider(getenv func(string) string) string {
 	if p := strings.TrimSpace(getenv(agent.SessionProviderEnv)); p != "" {
 		return p
@@ -54,8 +57,8 @@ func callerProvider(getenv func(string) string) string {
 	if getenv(claudeCodeEnv) == "1" {
 		named = append(named, agent.ClaudeProvider().Name())
 	}
-	if getenv(cursorAgentEnv) != "" {
-		named = append(named, agent.CursorProvider().Name())
+	if getenv(grokAgentEnv) == "1" {
+		named = append(named, agent.GrokProvider().Name())
 	}
 	if getenv(antigravityAgentEnv) != "" {
 		named = append(named, agent.AntigravityProvider().Name())

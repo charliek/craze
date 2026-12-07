@@ -19,6 +19,7 @@ import (
 	"github.com/charliek/craze/internal/hostspawn"
 	"github.com/charliek/craze/internal/journal"
 	"github.com/charliek/craze/internal/protocol"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
 	"github.com/charliek/craze/internal/version"
@@ -753,6 +754,11 @@ func (f *serveFlags) loadID(cmd *cobra.Command) (*loadID, error) {
 	}
 	if prov, sid, ok := strings.Cut(f.load, ":"); ok {
 		if _, err := agent.ProviderByName(prov); err != nil {
+			// A retired provider's session is named on purpose and cannot be
+			// loaded by its successor: explained, exit 1 (plan 060 A2).
+			if note := retired.Note(prov); note != "" {
+				return nil, exitf(1, "craze serve: --load %q: that session's provider %q is not one this craze can resume; %s", f.load, prov, note)
+			}
 			return nil, usagef("craze serve: --load %q: unknown provider %q (want %s)", f.load, prov, providerIDs)
 		}
 		if strings.TrimSpace(sid) == "" {
@@ -783,6 +789,11 @@ func loadRow(id loadID, filter string) (sessions.Row, error) {
 		var rows map[string]sessions.Row
 		if rows, err = index.ByCrazeID(); err == nil {
 			row, ok = rows[id.crazeID]
+			// ByCrazeID reads every row, known or not: a retired provider's
+			// is explained rather than missing (plan 060 A2).
+			if note := retired.Note(row.Provider); ok && note != "" {
+				return sessions.Row{}, exitf(1, "craze serve: --load %q: that session's provider %q is not one this craze can resume; %s", id.crazeID, row.Provider, note)
+			}
 			ok = ok && knownProvider(row.Provider)
 		}
 	} else {
@@ -875,7 +886,7 @@ func (h *serveHost) start(persist bool, p resolvedProvider) {
 // (rundir.GUISession): "" otherwise, and on every other OS. A host inherits
 // its login session from whoever spawned it — craze moves no process into
 // another — so a host the hub created runs in the hub's, and one a TUI
-// launched in that terminal's. The keychain cursor needs is unlocked only in
+// launched in that terminal's. A login keychain is unlocked only in
 // the GUI login session; whether it is what failed this start, the flag
 // cannot say (a keychain can be locked in the GUI session too, or unlocked by
 // hand over ssh), so the hint says "if". hubPID, the hub that created the
@@ -886,7 +897,7 @@ func loginSessionHint(hubPID int) string {
 		return ""
 	}
 	hint := "; this session runs outside your macOS login session (its launcher was started over ssh): " +
-		"if the agent needs the login keychain, as cursor does,"
+		"if the agent needs the login keychain,"
 	if hubPID > 0 {
 		return hint + fmt.Sprintf(" stop the hub with kill %d (no session ends) and run this again "+
 			"from a terminal in your Mac's login session (a Roost tab, Terminal.app)", hubPID)

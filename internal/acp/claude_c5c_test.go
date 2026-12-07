@@ -325,7 +325,7 @@ func TestStderrSinkQueueIsClaudesAlone(t *testing.T) {
 	// per line, 600 fork-execs that took 6s on an idle Mac and passed the 10s
 	// bound on a loaded macOS runner under -race.
 	script := `pad=$(printf "%033000d" 0); i=0; while [ $i -lt 600 ]; do echo "line $i $pad" >&2; i=$((i+1)); done; exit 0`
-	for _, d := range []DialectID{"", DialectClaude} {
+	for _, d := range []DialectID{DialectGrok, DialectClaude} {
 		t.Run("dialect="+string(d), func(t *testing.T) {
 			release := make(chan struct{})
 			var got syncBuffer

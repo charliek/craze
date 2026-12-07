@@ -65,7 +65,7 @@ func TestReviewAttemptStopsOwnedHost(t *testing.T) {
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	ctx, cancel := context.WithTimeout(t.Context(), serveStep)
 	defer cancel()
-	a := runUnattendedAttempt(ctx, ws, "review", routing.Choice{Provider: "cursor"}, false, 0)
+	a := runUnattendedAttempt(ctx, ws, "review", routing.Choice{Provider: "grok"}, false, 0)
 	if a.cleanupErr != nil || a.turn.Status != statusCompleted || a.turn.message() != "echo: review" {
 		t.Fatalf("review %+v cleanup %v", a.turn, a.cleanupErr)
 	}
@@ -75,7 +75,7 @@ func TestReviewAttemptStopsOwnedHost(t *testing.T) {
 		t.Fatalf("hosts %+v, %v", entries, err)
 	}
 	cancel()
-	a = runUnattendedAttempt(ctx, ws, "again", routing.Choice{Provider: "cursor"}, false, 0)
+	a = runUnattendedAttempt(ctx, ws, "again", routing.Choice{Provider: "grok"}, false, 0)
 	if a.turn.Status != statusCancelled || kids.count() != 1 {
 		t.Fatal(a, kids.count())
 	}
@@ -96,7 +96,7 @@ func TestReviewAttemptSilentTurnStopsWithinBudget(t *testing.T) {
 			t.Setenv("CRAZE_FAKE_SCRIPT", "hang")
 			ctx, cancel := context.WithTimeout(t.Context(), tc.cap)
 			defer cancel()
-			a := runUnattendedAttempt(ctx, ws, "silent review", routing.Choice{Provider: "cursor"}, false, tc.stall)
+			a := runUnattendedAttempt(ctx, ws, "silent review", routing.Choice{Provider: "grok"}, false, tc.stall)
 			if a.cleanupErr != nil || a.turn.Status != tc.status || tc.kind != "" && (a.turn.Error == nil || a.turn.Error.Kind != tc.kind) {
 				t.Fatalf("turn %+v, error %+v, cleanup %v", a.turn, a.turn.Error, a.cleanupErr)
 			}
@@ -158,10 +158,10 @@ func TestReviewStartupBudgetAllowsFallback(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 60\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeCrazeConfig(t, fmt.Sprintf("[agents]\ncursor = %q\n", script))
+	writeCrazeConfig(t, fmt.Sprintf("[agents]\ngrok = %q\n", script))
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	a := runUnattendedAttempt(ctx, ws, "review", routing.Choice{Provider: "cursor"}, false, 0)
+	a := runUnattendedAttempt(ctx, ws, "review", routing.Choice{Provider: "grok"}, false, 0)
 	if a.cleanupErr != nil || !a.startFailure || a.turn.Error == nil || a.turn.Error.Kind != errkind.StartFailed || ctx.Err() != nil {
 		t.Fatalf("turn %+v cleanup %v", a.turn, a.cleanupErr)
 	}
@@ -301,7 +301,7 @@ func TestLateReviewReadinessNeverSubmits(t *testing.T) {
 	t.Cleanup(func() { readReviewSettings = original })
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	a := runUnattendedAttempt(ctx, ws, "unsubmitted", routing.Choice{Provider: "cursor"}, false, 0)
+	a := runUnattendedAttempt(ctx, ws, "unsubmitted", routing.Choice{Provider: "grok"}, false, 0)
 	if !reached || a.cleanupErr != nil || !mayRetry(a) || a.turn.Error.Kind != errkind.StartFailed {
 		t.Fatal(reached, a)
 	}

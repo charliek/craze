@@ -155,18 +155,18 @@ func TestPTYCardsAnswerFromARealTerminal(t *testing.T) {
 	}{
 		{
 			name:   "ask",
-			script: "ask",
+			script: "grok-ask",
 			steps: [][2]string{
 				{"question 1/2", "1"},
 				{"question 2/2", " 3\r"},
 			},
-			want: "asked:answered:q1=opt-a;q2=opt-x,opt-z",
+			want: "asked:accepted:Pick one=A;Pick any=X,Z",
 		},
 		{
 			name:   "plan",
-			script: "plan",
+			script: "grok-plan",
 			steps:  [][2]string{{"[a]ccept", "a"}},
-			want:   "planned:accepted",
+			want:   "planned:approved",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +210,7 @@ func TestPTYCardsAnswerFromARealTerminal(t *testing.T) {
 				_ = sess.Close()
 			}()
 
-			if !screen.wait(t, "cursor", 10*time.Second) {
+			if !screen.wait(t, "grok", 10*time.Second) {
 				t.Fatal("craze never started")
 			}
 			if _, err := ptmx.Write([]byte("go\r")); err != nil {

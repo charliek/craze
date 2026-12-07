@@ -59,15 +59,6 @@ func TestInterjectNonQueuedStatusIsAnError(t *testing.T) {
 	}
 }
 
-func TestInterjectUnsupportedOnCursorWritesNothing(t *testing.T) {
-	p := newRawPipe(t)
-	p.setSession("s1")
-	if err := p.client.Interject(t.Context(), "hi", "craze-1"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err %v", err)
-	}
-	p.noReply(t)
-}
-
 func TestInterjectNeedsASession(t *testing.T) {
 	p := newRawPipeDialect(t, DialectGrok)
 	if err := p.client.Interject(t.Context(), "hi", "craze-1"); !errors.Is(err, ErrNoSession) {
@@ -333,24 +324,6 @@ func TestTurnCompletedForCrazesOwnTurnIsNotForeign(t *testing.T) {
 	}
 }
 
-func TestQueueNotificationsIgnoredOnCursor(t *testing.T) {
-	p := newRawPipe(t)
-	p.setSession("s1")
-	p.client.SetInterjectionHandler(func(InterjectionNotification) {
-		t.Error("cursor must not route interjections")
-	})
-	p.client.SetForeignTurnHandler(func(ForeignTurn) {
-		t.Error("cursor must not route foreign turns")
-	})
-	p.send(t, nil, MethodGrokInterjectionWrapped, `{"sessionId":"s1","text":"BANANA"}`)
-	p.send(t, nil, MethodGrokQueueChangedWrapped,
-		`{"sessionId":"s1","entries":[],"runningPromptId":"interject-fallback-1"}`)
-	time.Sleep(120 * time.Millisecond)
-	if p.client.ForeignTurnRunning() {
-		t.Fatal("cursor tracked a foreign turn")
-	}
-}
-
 func TestMalformedQueueNotificationsAreCounted(t *testing.T) {
 	p := newRawPipeDialect(t, DialectGrok)
 	p.setSession("s1")
@@ -362,7 +335,8 @@ func TestMalformedQueueNotificationsAreCounted(t *testing.T) {
 }
 
 // queueFixtures are the sanitized live captures of the queue extension.
-var queueFixtures = []string{"fallback.jsonl", "interject.jsonl", "queue-changed.jsonl"}
+// unified-interject.jsonl is grok 2.0.13 [unified]'s (grok_unified_test.go).
+var queueFixtures = []string{"fallback.jsonl", "interject.jsonl", "queue-changed.jsonl", "unified-interject.jsonl"}
 
 func queueFixtureLines(t *testing.T, name string) []string {
 	t.Helper()

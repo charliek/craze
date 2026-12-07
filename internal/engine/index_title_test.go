@@ -29,7 +29,7 @@ func writerLearningID(t *testing.T, idx Index) (w *indexWriter, reported func() 
 	id := ""
 	w = newIndexWriter(
 		IndexOptions{
-			Store: idx, CWD: "/w", Provider: "cursor",
+			Store: idx, CWD: "/w", Provider: "grok",
 			TitleLine: func(s string) string { return strings.TrimSpace(s) },
 		},
 		"018f-the-thread",
@@ -369,9 +369,9 @@ func TestCloseMakesOneLastAttemptOnAnOwedUserTitle(t *testing.T) {
 // reported.
 func TestAUserTitleWithNoStoreOrAnUnindexedProviderIsDone(t *testing.T) {
 	for name, opts := range map[string]IndexOptions{
-		"no store":   {CWD: "/w", Provider: "cursor"},
+		"no store":   {CWD: "/w", Provider: "grok"},
 		"unindexed":  {Store: newFakeIndex(), CWD: "/w", Provider: "native", Unindexed: func(p string) bool { return p == "native" }},
-		"no title":   {Store: newFakeIndex(), CWD: "/w", Provider: "cursor"},
+		"no title":   {Store: newFakeIndex(), CWD: "/w", Provider: "grok"},
 		"both, none": {},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -405,7 +405,7 @@ func TestACreatedTitleIsWrittenOnceTheSessionIsUp(t *testing.T) {
 		s := newFake(t, agent.EventLogOptions{NoPrimary: true})
 		s.noIDYet, s.startErr = true, startErr
 		e, err := newEngine(s, Options{Index: IndexOptions{
-			Store: idx, CWD: "/w", Provider: "cursor", Title: "the created title",
+			Store: idx, CWD: "/w", Provider: "grok", Title: "the created title",
 			TitleLine: func(s string) string { return strings.TrimSpace(s) },
 		}}, nil)
 		if err != nil {
@@ -449,7 +449,7 @@ func TestACreatedTitleFailureIsAnIndexErrDelta(t *testing.T) {
 	idx := newFakeIndex()
 	idx.setErr(boom)
 	s := newFake(t, agent.EventLogOptions{NoPrimary: true})
-	e, err := newEngine(s, Options{Index: IndexOptions{Store: idx, CWD: "/w", Provider: "cursor", Title: "the created title"}}, nil)
+	e, err := newEngine(s, Options{Index: IndexOptions{Store: idx, CWD: "/w", Provider: "grok", Title: "the created title"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

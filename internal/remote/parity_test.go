@@ -203,7 +203,7 @@ func parityScripts() []parityScript {
 		{name: "a rename", run: func(sd *side) []outcome {
 			return []outcome{{"rename", nil, sd.cmd.SetTitle(sd.ctx(), sd.next(), "a better name")}}
 		}},
-		{name: "a rename whose index write fails", opts: []hostOpt{withIndex(engine.IndexOptions{Store: bad, CWD: "/w", Provider: "cursor"})},
+		{name: "a rename whose index write fails", opts: []hostOpt{withIndex(engine.IndexOptions{Store: bad, CWD: "/w", Provider: "claude"})},
 			run: func(sd *side) []outcome {
 				return []outcome{{"rename", nil, sd.cmd.SetTitle(sd.ctx(), sd.next(), "a better name")}}
 			}},

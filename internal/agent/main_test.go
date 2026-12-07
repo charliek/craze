@@ -11,6 +11,16 @@ import (
 	"github.com/charliek/craze/internal/harness/websearch"
 )
 
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
+
 // TestMain unsets every variable the shipped model catalog takes a key from
 // (plan 031 §3.13). The catalog brings those names into every native table
 // Start loads, and a native session reads the process environment wherever a
@@ -38,6 +48,10 @@ func TestMain(m *testing.M) {
 	// session offered the web tools whose test reads the process environment
 	// gets a refused connection instead of reaching Exa.
 	_ = os.Unsetenv(modeltable.ExaKeyEnv)
+	// Every ACP fake script speaks grok (plan 060), whose sign-in an xAI key
+	// in the developer's shell would change.
+	_ = os.Unsetenv("XAI_API_KEY")
+	_ = os.Unsetenv("GROK_CODE_XAI_API_KEY")
 	_ = os.Setenv(websearch.TestEndpointEnv, "http://127.0.0.1:9/mcp")
 	// The claude overage guard's trip record (plan 052 § D3) is the package's
 	// own, in a directory of its own: no test reads or writes the user's.

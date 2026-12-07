@@ -55,7 +55,7 @@ func TestStderrTailIsWhatTheAgentWrote(t *testing.T) {
 		})
 	}
 	t.Run("an in-process client has none", func(t *testing.T) {
-		if got := newClient(NewConn(strings.NewReader(""), &bytes.Buffer{}), nil).StderrTail(time.Second); got != nil {
+		if got := newClient(NewConn(strings.NewReader(""), &bytes.Buffer{}), nil, DialectGrok).StderrTail(time.Second); got != nil {
 			t.Fatalf("StderrTail = %q, want nil", got)
 		}
 	})

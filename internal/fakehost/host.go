@@ -119,9 +119,9 @@ type Options struct {
 	// the info document, session.aside answered with the Stub's scripted
 	// answer (tui.StubAsidePieces) streamed as aside notifications, one per
 	// piece, and session.aside.cancel served; the hold_aside op parks the
-	// next answer after its first piece. Off, the Host is cursor's as far as
-	// the methods go — it refuses both, aside_unsupported — and its wire is
-	// exactly what it was. It does not go with Start.
+	// next answer after its first piece. Off, the Host is a claude, antigravity
+	// or codex session's as far as the methods go — it refuses both,
+	// aside_unsupported — and its wire is exactly what it was. It does not go with Start.
 	Aside bool
 
 	// Slash is plan 043's opt-in (C2): every incarnation's session is the
@@ -135,8 +135,10 @@ type Options struct {
 	// Provider, when set, is the provider every incarnation's session names
 	// (agent.ProviderByName; tui.Stub.SetProvider): its name, label and
 	// capabilities in the info document, and the catalog's provider facts
-	// (native's /connect). "" is the Stub's own, which names none and reads
-	// as cursor's — the wire of every fixture from before it.
+	// (native's /connect). "" is the Stub's own, which names none and so
+	// reads as the default provider's (grok's label and capabilities,
+	// agent.ProviderInfo's zero value) — the wire of every fixture from
+	// before it.
 	Provider string
 	// Plugins, when non-empty, is the resolved plugin rows every
 	// incarnation's session starts with (tui.Stub.SeedPlugins), carried by its

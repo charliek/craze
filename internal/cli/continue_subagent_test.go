@@ -24,8 +24,8 @@ func subAgentRow(id, provider, cwd string) sessions.Row {
 func TestContinueSkipsANewerSubAgentSession(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
-	seedRow(t, sessions.Row{SessionID: "person", Provider: "cursor", CWD: ws, Title: "mine", TitleKind: sessions.TitleKindAgent}, time.Hour)
-	seedRow(t, subAgentRow("sub", "cursor", ws), time.Minute)
+	seedRow(t, sessions.Row{SessionID: "person", Provider: "grok", CWD: ws, Title: "mine", TitleKind: sessions.TitleKindAgent}, time.Hour)
+	seedRow(t, subAgentRow("sub", "grok", ws), time.Minute)
 
 	cfg, built, err := runResolveLoad(t, ws, "--continue")
 	if err != nil {
@@ -45,9 +45,9 @@ func TestContinueSkipsANewerSubAgentSession(t *testing.T) {
 func TestContinueWithOnlySubAgentSessionsRefusesWithAHint(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
-	seedRow(t, subAgentRow("a", "cursor", ws), 2*time.Hour)
+	seedRow(t, subAgentRow("a", "claude", ws), 2*time.Hour)
 	seedRow(t, subAgentRow("b", "grok", ws), time.Hour)
-	seedRow(t, subAgentRow("c", "cursor", t.TempDir()), time.Minute)
+	seedRow(t, subAgentRow("c", "grok", t.TempDir()), time.Minute)
 
 	hint := " sub-agent sessions here: craze -r lists them)"
 	one := " sub-agent session here: craze -r lists them)"
@@ -78,9 +78,9 @@ func TestContinueWithOnlySubAgentSessionsRefusesWithAHint(t *testing.T) {
 func TestResumePickerOffersPeopleSessionsFirst(t *testing.T) {
 	indexHome(t)
 	ws := t.TempDir()
-	seedRow(t, sessions.Row{SessionID: "p-old", Provider: "cursor", CWD: ws, Title: "p-old", TitleKind: sessions.TitleKindAgent}, 3*time.Hour)
-	seedRow(t, subAgentRow("sub-new", "cursor", ws), time.Minute)
-	seedRow(t, sessions.Row{SessionID: "p-new", Provider: "cursor", CWD: ws, Title: "p-new", TitleKind: sessions.TitleKindAgent}, time.Hour)
+	seedRow(t, sessions.Row{SessionID: "p-old", Provider: "grok", CWD: ws, Title: "p-old", TitleKind: sessions.TitleKindAgent}, 3*time.Hour)
+	seedRow(t, subAgentRow("sub-new", "grok", ws), time.Minute)
+	seedRow(t, sessions.Row{SessionID: "p-new", Provider: "grok", CWD: ws, Title: "p-new", TitleKind: sessions.TitleKindAgent}, time.Hour)
 
 	cfg, _, err := runResolveLoad(t, ws, "--resume")
 	if err != nil {

@@ -181,7 +181,7 @@ func runUnattendedAttempt(ctx context.Context, dir, prompt string, route routing
 		flags.force = true
 	case "antigravity":
 		flags.noForce = true
-	case "cursor", "grok":
+	case "grok":
 		flags.ask, flags.noForce = true, true
 	default:
 		return attemptFailure(errkind.Config, "unknown review provider", true)

@@ -717,7 +717,7 @@ func TestHiddenProviderSessionIsNeverIndexed(t *testing.T) {
 	}{
 		{"snapshot", func(stub *Stub) agent.Provider {
 			stub.SetProvider(hidden)
-			return agent.CursorProvider()
+			return agent.GrokProvider()
 		}},
 		{"resolved default", func(*Stub) agent.Provider { return hidden }},
 	} {

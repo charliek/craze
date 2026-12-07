@@ -275,7 +275,7 @@ func hostChildCmd(exe string, env rundir.Env, mode string, argv []byte) *exec.Cm
 
 // creates is session.create's options for a test's hub: def is the
 // configured default provider ("" for none), and the providers it knows are
-// cursor and grok.
+// grok and claude.
 func creates(def string) *Creates {
 	c, _ := mutableCreates(def)
 	return c
@@ -291,7 +291,7 @@ func mutableCreates(def string) (*Creates, func(string)) {
 			defer mu.Unlock()
 			return def
 		},
-		KnownProvider: func(p string) bool { return p == "cursor" || p == "grok" },
+		KnownProvider: func(p string) bool { return p == "grok" || p == "claude" },
 	}, func(v string) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -305,7 +305,7 @@ func mutableCreates(def string) (*Creates, func(string)) {
 func creating(t *testing.T, env rundir.Env, hk *hooks, mode func(n int) string) (*running, *spawned, string) {
 	t.Helper()
 	s := hostsAsChildren(t, env, mode)
-	rn := runWith(t, env, hk, creates("cursor"))
+	rn := runWith(t, env, hk, creates("grok"))
 	sock := rn.line(t).Socket
 	rn.serving(t)
 	return rn, s, sock

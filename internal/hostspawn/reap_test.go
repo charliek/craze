@@ -1722,7 +1722,7 @@ func TestASweepNeverSignalsALineWithNoOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	liveID := rundir.NewHostID()
-	bindEntry(t, env, liveID, "sid", "cursor", "psid")
+	bindEntry(t, env, liveID, "sid", "claude", "psid")
 	heldPath := recordIn(t, env, liveID, AgentGroup{PGID: held.pid, Start: held.start})
 	if err := os.Chtimes(heldPath, long, long); err != nil {
 		t.Fatal(err)

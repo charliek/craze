@@ -109,17 +109,17 @@ func TestOnlyTheDirectSpawnLeavesTheSpawnersTree(t *testing.T) {
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	kids := spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
-	cursor, err := agent.ProviderByName("cursor")
+	grok, err := agent.ProviderByName("grok")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &launcher{env: env, own: cursor}
+	l := &launcher{env: env, own: grok}
 	flags := tuiFlags{force: true, agentBin: fakeAgentPath(t), workspace: ws}
 	direct := spawnFor(t, env, ws)
 	direct.hubEnv, direct.reparent = true, true
 	me := os.Getpid()
 
-	ref, err := spawnNow(t, l.hostOptions(flags, cursor, ""))
+	ref, err := spawnNow(t, l.hostOptions(flags, grok, ""))
 	if err != nil {
 		t.Fatalf("the launcher's spawn: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestATreeKillOfNewWaitCancelsOnlyItsTurn(t *testing.T) {
 			if !tc.reparent {
 				extra = append(extra, cliChildNoReparent+"=1")
 			}
-			waiter := startCrazeChildWith(t, extra, "new", "--wait", "--json", "--provider", "cursor", "-C", ws, "a long task")
+			waiter := startCrazeChildWith(t, extra, "new", "--wait", "--json", "--provider", "grok", "-C", ws, "a long task")
 
 			// The fake opens its gate when its first turn reaches its first
 			// step: from then on the turn is running.
@@ -404,7 +404,7 @@ func TestAnUnreportedHostIsEndedUnlessShared(t *testing.T) {
 // and stops on its own.
 func TestNewWaitTimeoutCutsAStalledIntermediate(t *testing.T) {
 	env, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	// Held for good: the file is never made.
 	never := filepath.Join(t.TempDir(), "never")
@@ -417,7 +417,7 @@ func TestNewWaitTimeoutCutsAStalledIntermediate(t *testing.T) {
 
 	const timeout = 2 * time.Second
 	start := time.Now()
-	stdout, stderr, code := executeErr([]string{"new", "--wait", "--timeout", timeout.String(), "--provider", "cursor", "-C", ws, "never sent"})
+	stdout, stderr, code := executeErr([]string{"new", "--wait", "--timeout", timeout.String(), "--provider", "grok", "-C", ws, "never sent"})
 	took := time.Since(start)
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "craze new: timed out before the prompt was sent") {
 		t.Fatalf("craze new --wait past its timeout: exit %d, %q %q", code, stdout, stderr)
@@ -447,7 +447,7 @@ func TestNewWaitTimeoutCutsAStalledIntermediate(t *testing.T) {
 // 3, the host sent SIGTERM and left (its log says so), still running.
 func TestASecondSignalHurriesAnAbandonedSpawn(t *testing.T) {
 	env, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
 	never := filepath.Join(t.TempDir(), "never")
 	spawnAsChild(t, func(int) []string { return []string{cliChildReparentHold + "=" + never, cliChildReady + "=block"} })
@@ -458,7 +458,7 @@ func TestASecondSignalHurriesAnAbandonedSpawn(t *testing.T) {
 	hostspawn.ReparentAbandoning = func() { abandoning <- struct{}{} }
 	t.Cleanup(func() { hostspawn.ReparentAbandoning = prev })
 
-	run := goCraze("new", "--wait", "--json", "--provider", "cursor", "-C", ws, "never sent")
+	run := goCraze("new", "--wait", "--json", "--provider", "grok", "-C", ws, "never sent")
 	e := onlyHost(t, env)
 	t.Cleanup(func() {
 		// It never acts on SIGTERM: killed, and the agents it recorded.

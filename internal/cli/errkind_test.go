@@ -111,6 +111,8 @@ var internalFailureSites = []string{
 	`serve_cmd.go: exitf "%s"`,
 	`serve_cmd.go: exitf "%s: %v"`,
 	`serve_cmd.go: exitf "craze serve: %v"`,
+	`serve_cmd.go: exitf "craze serve: --load %q: that session's provider %q is not one this craze can resume; %s"`,
+	`serve_cmd.go: exitf "craze serve: --load %q: that session's provider %q is not one this craze can resume; %s"`,
 	`serve_cmd.go: exitf "craze serve: that session ran in %s, which is no longer a directory"`,
 	`serve_cmd.go: exitf "craze serve: the control socket: %v"`,
 	`sessionflags.go: exitError "craze: " + refusal(err)`,
@@ -702,7 +704,7 @@ func TestUsageErrorsUnderJSON(t *testing.T) {
 		}
 	})
 	t.Run("an empty prompt on stdin", func(t *testing.T) {
-		run := goCrazeIn(strings.NewReader("  \n"), "new", "--wait", "--json", "--provider", "cursor")
+		run := goCrazeIn(strings.NewReader("  \n"), "new", "--wait", "--json", "--provider", "grok")
 		stdout, stderr, code := run.wait(t)
 		if code != 2 || !errorIs(decodeResult(t, stdout), strings.TrimSuffix(stderr, "\n"), "prompt", false) {
 			t.Fatalf("exit %d, %q %q", code, stdout, stderr)

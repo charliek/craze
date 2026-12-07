@@ -46,7 +46,7 @@ func TestTheSessionListDispatchesANewSession(t *testing.T) {
 	f.plan, f.model = true, "launch-model"
 	var id string
 	fakeRun(t, func(cfg tui.Config) (tui.Result, error) {
-		ref, err := cfg.Sessions.Spawn(tui.SpawnSpec{Workspace: elsewhere, Provider: agent.CursorProvider(), PermissionMode: backend.PermissionPrompt})
+		ref, err := cfg.Sessions.Spawn(tui.SpawnSpec{Workspace: elsewhere, Provider: agent.GrokProvider(), PermissionMode: backend.PermissionPrompt})
 		if err != nil {
 			t.Fatalf("Spawn: %v", err)
 		}
@@ -92,7 +92,7 @@ func TestTheSessionListDispatchesANewSession(t *testing.T) {
 		t.Fatalf("runTUI: %v", err)
 	}
 	argv := argvOf(t, cmds, 0)
-	for _, want := range []string{"--workspace=" + elsewhere, "--provider=cursor", "--no-force", "--agent-bin="} {
+	for _, want := range []string{"--workspace=" + elsewhere, "--provider=grok", "--no-force", "--agent-bin="} {
 		if !hasArg(argv, want) {
 			t.Fatalf("the host's command line %q lacks %s", argv, want)
 		}

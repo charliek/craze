@@ -24,6 +24,16 @@ import (
 // been sent is refused there.
 const chatgptFence = "http://127.0.0.1:9"
 
+// init clears the unified grok fake's knobs (cmd/craze-fake-agent/grok.go)
+// from the environment the package inherits: one left in a developer's shell
+// would change what every test of the default grok fixture sees. A test that
+// wants one sets it itself.
+func init() {
+	for _, knob := range []string{"CRAZE_FAKE_GROK_REPLY_ONLY", "CRAZE_FAKE_GROK_FAST", "CRAZE_FAKE_GROK_PUSH", "CRAZE_FAKE_GROK_LOAD_OPTIONS"} {
+		_ = os.Unsetenv(knob)
+	}
+}
+
 // TestMain is the guard plan 020 R6 asks for. The TUI and `craze prompt`
 // journal every session by default, so a test in this package that builds a
 // real session without pointing CRAZE_HOME at a temp directory would journal
@@ -95,18 +105,30 @@ func TestMain(m *testing.M) {
 	_ = os.Unsetenv(modeltable.ExaKeyEnv)
 	_ = os.Setenv(websearch.TestEndpointEnv, chatgptFence+"/mcp")
 	// The macOS login session is pinned to the GUI's for the package and
-	// every test child it starts (plan 036): the provider availability check
-	// marks cursor unavailable outside it, so on a Mac runner whose session
-	// is not the GUI one a test of a fake cursor would otherwise see it
-	// unavailable, and on Linux, where the session is not known, see what a
-	// Mac would not. A test about the session sets rundir.GUISessionEnv
-	// itself, over this.
+	// every test child it starts (plan 036): a host whose agent exits at its
+	// start says the login-session hint outside it (loginSessionHint), so a
+	// host's start failure never depends on the runner's session — a Mac
+	// runner's that is not the GUI one, or Linux's, which is not known. A
+	// test about the session sets rundir.GUISessionEnv itself, over this.
 	_ = os.Setenv(rundir.GUISessionEnv, "1")
 	// The caller markers the self-delegation guard reads (plan 052 § J2): a
-	// run of the suite from inside Claude Code (CLAUDECODE=1), cursor-agent
-	// or a craze session would otherwise refuse a test's craze new on that
-	// provider. None is set for the package; a test that wants one sets it.
-	for _, name := range []string{claudeCodeEnv, cursorAgentEnv, antigravityAgentEnv, codexThreadEnv, agent.SessionProviderEnv} {
+	// run of the suite from inside Claude Code (CLAUDECODE=1), grok
+	// (GROK_AGENT=1) or a craze session would otherwise refuse a test's craze
+	// new on that provider. None is set for the package; a test that wants
+	// one sets it. CURSOR_AGENT is not read, but is cleared all the same:
+	// a test of that (plan 060 A7) sets it itself.
+	for _, name := range []string{claudeCodeEnv, grokAgentEnv, "CURSOR_AGENT", antigravityAgentEnv, codexThreadEnv, agent.SessionProviderEnv} {
+		_ = os.Unsetenv(name)
+	}
+	// What grok's billing inference and sign-in order read (plan 060 § B2;
+	// resolve_cmd.go's grok probe, agent.GrokSignedIn): the review tests run
+	// grok, so a key exported in the developer's shell (XAI_API_KEY, the
+	// legacy GROK_CODE_XAI_API_KEY, or CURSOR_API_KEY, which the unified
+	// build pays with ahead of its sign-in) would mark their route api_key
+	// and block it as paid, and a GROK_HOME, GROK_AUTH_PATH or GROK_AUTH
+	// pointing at a real sign-in would undo the inference a test expects.
+	// None is set for the package; a test that wants one sets it.
+	for _, name := range []string{"XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "CURSOR_API_KEY", "GROK_HOME", "GROK_AUTH_PATH", "GROK_AUTH"} {
 		_ = os.Unsetenv(name)
 	}
 	code := m.Run()
@@ -122,9 +144,9 @@ func TestMain(m *testing.M) {
 }
 
 // TestTheLoginSessionIsPinned (plan 036): TestMain pins the macOS login
-// session to the GUI's for the package, so the provider availability check
-// never marks a fake cursor unavailable for the machine's own session, on
-// either OS: known, and the GUI's, here too where it would not be known.
+// session to the GUI's for the package, so a host's login-session hint never
+// depends on the machine's own session, on either OS: known, and the GUI's,
+// here too where it would not be known.
 func TestTheLoginSessionIsPinned(t *testing.T) {
 	if _, gui, known := rundir.GUISession(); !gui || !known {
 		t.Fatalf("the package's login session: gui %v, known %v; want the GUI's, pinned by TestMain (%s=1)", gui, known, rundir.GUISessionEnv)

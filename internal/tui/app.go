@@ -115,27 +115,13 @@ type Config struct {
 	// golden but the availability ones, and the frame runner — so they draw
 	// what they always drew.
 	Availability func() []ProviderAvail
-	// StartCheck is a start's own availability check (LM-2(a), plan 037
-	// §3.5): asked, off the Update, of the provider a start makes without the
-	// provider picker — an explicit --provider, --continue's row, the resume
-	// picker's row — when this process spawns that session's agent or its
-	// host, and never for an attach to a host that was running already (the
-	// launch flow's backend says which: hostSpawner). It answers why the
-	// provider may not start here and what to do about it, one line each, or
-	// "" with nothing to say: internal/cli answers the not-GUI verdict alone —
-	// cursor outside the macOS login session, which sits at starting… rather
-	// than failing — since a missing binary or an unreadable native table
-	// fails on its own, in its own words. An answer for the start the model
-	// is still waiting on is one local note carrying the reason and the fix,
-	// and the start goes on: nothing is refused (plan 036 decision 3). nil —
-	// every test Config, every golden and the frame runner — asks nothing.
-	StartCheck func(p agent.Provider) (reason, fix string)
 	// ProviderLocked skips the picker: an explicit --provider, or the frame
 	// runner. The session is constructed immediately.
 	ProviderLocked bool
 	// PersistProvider writes the provider id after a successful Start.
 	PersistProvider bool
-	// FallbackDefault is an unknown env/config id that resolved to cursor.
+	// FallbackDefault is an unknown env/config id that resolved to the
+	// default provider, grok.
 	// Esc on the picker must not persist that automatic fallback; Enter on a
 	// row is a real choice and is saved.
 	FallbackDefault bool
@@ -339,7 +325,6 @@ func (c Config) viewing() Config {
 	c.ClaimSession, c.RefuseLoad, c.OnEngine, c.OnQuit = nil, nil, nil, nil
 	c.LocalPresence = nil
 	c.NewBackend, c.LoadBackend, c.Continue = nil, nil, nil
-	c.StartCheck = nil
 	c.PersistProvider = false
 	c.SessionIndex = nil
 	c.Host = nil
@@ -794,14 +779,6 @@ type Model struct {
 	// native when it says native is ready (plan 036 X21); 0 for none, and
 	// once the user has moved the cursor themselves.
 	availNative uint64
-	// startCheck is Config.StartCheck, and startAsk the start its answer is
-	// taken for — the session generation it runs under and its provider —
-	// the zero value when no answer is (LM-2(a), start_check.go).
-	startCheck func(agent.Provider) (string, string)
-	startAsk   startIdentity
-	// startWarn is the note the check drew, kept for the first restore of
-	// its start's session, which takes every local row (redrawStartWarning).
-	startWarn startWarnNote
 
 	// backCmd is the command the pre-session connect dialog's way back left
 	// to run (connectReturned): the list's reopening, the picker's states
@@ -1629,10 +1606,10 @@ func configWorkspace(ws string) string {
 }
 
 // configProvider is the resolved default New starts from: Config.Provider, or
-// cursor when it names none.
+// the default provider, grok, when it names none.
 func configProvider(p agent.Provider) agent.Provider {
 	if p.Name() == "" {
-		return agent.CursorProvider()
+		return agent.DefaultProvider()
 	}
 	return p
 }
@@ -1807,7 +1784,6 @@ func newModel(cfg Config, profile colorprofile.Profile) Model {
 		providerDefault: prov,
 		providers:       pickerRows(cfg.Providers, prov),
 		availability:    cfg.Availability,
-		startCheck:      cfg.StartCheck,
 		newSession:      cfg.NewSession,
 		loadSession:     cfg.LoadSession,
 		spawnNew:        cfg.NewBackend,
@@ -1854,7 +1830,6 @@ func newModel(cfg Config, profile colorprofile.Profile) Model {
 		composerGen: 1,
 	}.withSession(sessionSeed{workspace: cwd, model: cfg.Model, provider: prov.Name(), loading: cfg.Loading})
 	sess := cfg.Session
-	checked := false
 	switch {
 	case cfg.Backend != nil:
 		// A session served elsewhere: there is nothing to pick, build or
@@ -1884,10 +1859,6 @@ func newModel(cfg Config, profile colorprofile.Profile) Model {
 		if sess == nil && m.newSession != nil {
 			sess = m.newSession(prov)
 		}
-		// A session of this process's own making, started with no picker —
-		// an explicit --provider, --continue's row: its agent is spawned
-		// here, so a start's check is asked of its provider (LM-2(a)).
-		checked = sess != nil
 		if sess == nil {
 			sess = NewStub()
 		}
@@ -1903,10 +1874,6 @@ func newModel(cfg Config, profile colorprofile.Profile) Model {
 		m.localPresence = nil
 	} else {
 		m.setLoadedSession(sess, m.crazeID, m.webSearch)
-	}
-	if checked {
-		// Init asks it, and cannot record the request: New does.
-		m.recordStartCheck(prov)
 	}
 	// Init arms the stream's first read exactly when it has a session to read
 	// and no picker to wait for, and it cannot record that itself (a value
@@ -2183,9 +2150,7 @@ func (m Model) Init() tea.Cmd {
 		// start and its reader are armed once it is adopted (launch.go).
 		return tea.Batch(m.initSpawn(), presence)
 	}
-	// A start's check, beside the start it is about (start_check.go): nil
-	// unless New recorded one.
-	return tea.Batch(m.startCmd(), waitEvent(m.eng, m.bgen), presence, m.startCheckCmd(m.providerDefault))
+	return tea.Batch(m.startCmd(), waitEvent(m.eng, m.bgen), presence)
 }
 
 // startCmd starts the session through the engine, whose gate opens on it: until
@@ -2400,9 +2365,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.startInc == "" {
 			m.startInc = m.incarnation()
 		}
-		// The host's start is over, come up or failed: the start's check
-		// takes no answer from here on (LM-2(a), start_check.go).
-		m.retireStartCheck()
 		m.recompute()
 		return m, nil
 
@@ -2486,9 +2448,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case providerAvailMsg:
 		return m.providerAvailed(msg), nil
-
-	case startCheckMsg:
-		return m.startChecked(msg), nil
 
 	case unstartedSpawnedMsg:
 		return m.unstartedSpawned(msg)
@@ -3779,7 +3738,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		// So does /btw where the session would answer side questions (plan
 		// 040 §3.6) — a native or grok one, by its provider: refused
 		// with a line, rather than spawning a session whose first prompt is
-		// the side question; on cursor it is the text it always was.
+		// the side question; elsewhere it is the text it always was.
 		if _, isBtw := btwDraft(m.input.Value()); isBtw && m.unstarted.spec.Provider.Aside() {
 			m.addError(btwUnstarted)
 			return m, nil
@@ -4258,7 +4217,7 @@ func (m Model) planEarnsOffer(stopReason string) bool {
 }
 
 // implementPlan is Enter on the offer. The mode change and the prompt are
-// chained rather than batched: cursor must not be asked to build the plan
+// chained rather than batched: the agent must not be asked to build the plan
 // while the session is still in plan mode, so the prompt is only written once
 // SetMode has come back, and a SetMode that fails sends nothing at all.
 func (m Model) implementPlan() (tea.Model, tea.Cmd) {
@@ -5323,13 +5282,13 @@ func (m *Model) comeUp() {
 	if m.persistProvider && (!m.fallbackDefault || m.pickedExplicit) {
 		name := m.snap.Provider.Name
 		if name == "" {
-			name = agent.CursorProvider().Name()
+			name = agent.DefaultProvider().Name()
 		}
 		// A hidden provider is never written as the default (plan 018
 		// §3.4): trying it once must not change what a plain craze starts.
 		// A session that has not reported its provider yet was started as
 		// the resolved default (as in writeIndex), so a hidden default is
-		// skipped too rather than saving the cursor fallback.
+		// skipped too rather than saving the default's fallback.
 		hidden := hiddenProvider(name) || (m.snap.Provider.Name == "" && m.providerDefault.Hidden())
 		if !hidden {
 			if err := SaveProvider(name); err != nil {

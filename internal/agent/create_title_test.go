@@ -49,8 +49,7 @@ func TestALiveSessionCreatedWithATitleIsNamedFromItsConstruction(t *testing.T) {
 		title string
 	}{{"titled", createdTitle}, {"untitled", ""}} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newTestSession(t, Options{Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=modelconfig"},
-				Workspace: t.TempDir(), Stderr: io.Discard, Title: tc.title, TitlePinned: tc.title != ""})
+			s := newTestSession(t, grokOptions(t, "grok-echo", Options{Title: tc.title, TitlePinned: tc.title != ""}))
 			if got := s.Snapshot().Title; got != tc.title {
 				t.Fatalf("before Start the session is named %q, want %q", got, tc.title)
 			}
@@ -74,7 +73,7 @@ func TestALiveSessionCreatedWithATitleIsNamedFromItsConstruction(t *testing.T) {
 
 // TestAnEarlyAgentTitleLosesToTheCreatedOne (P8): an agent's
 // session_info_update that lands before the install — before session/new's
-// reply (the preinstall script, flushed inside NewSession) and after it (the
+// reply (the grok-preinstall script, flushed inside NewSession) and after it (the
 // read loop's, at the install barrier) — is the window where the install
 // keeps what the agent wrote (r27 finding 1). Against a created title it
 // writes nothing: the pin refuses it, no delta names it, and the install and
@@ -101,16 +100,14 @@ func TestAnEarlyAgentTitleLosesToTheCreatedOne(t *testing.T) {
 		wantFoldMatchesSnapshot(t, evs, s.Snapshot())
 	}
 	t.Run("before session/new's reply", func(t *testing.T) {
-		s := newTestSession(t, Options{Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=preinstall"},
-			Workspace: t.TempDir(), Stderr: io.Discard, Title: createdTitle, TitlePinned: true})
+		s := newTestSession(t, grokOptions(t, "grok-preinstall", Options{Title: createdTitle, TitlePinned: true}))
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		check(t, s, "named before the reply")
 	})
 	t.Run("after session/new's reply", func(t *testing.T) {
-		s := newTestSession(t, Options{Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=modelconfig"},
-			Workspace: t.TempDir(), Stderr: io.Discard, Title: createdTitle, TitlePinned: true})
+		s := newTestSession(t, grokOptions(t, "grok-echo", Options{Title: createdTitle, TitlePinned: true}))
 		s.beforeInstall = func() { s.onUpdate(sessionInfoNotification("named before the install")) }
 		if err := s.Start(t.Context()); err != nil {
 			t.Fatal(err)
@@ -127,8 +124,7 @@ func TestAnEarlyAgentTitleLosesToTheCreatedOne(t *testing.T) {
 // the session starts (engine's refusalLocked): this is the seam's own
 // contract, called directly.
 func TestARenameBeforeTheInstallSurvivesIt(t *testing.T) {
-	s := newTestSession(t, Options{Binary: fakeAgentPath(t), ExtraArgs: []string{"-script=modelconfig"},
-		Workspace: t.TempDir(), Stderr: io.Discard})
+	s := newTestSession(t, grokOptions(t, "grok-echo", Options{}))
 	s.beforeInstall = func() {
 		if err := s.SetTitle("c-1/1", "renamed early"); err != nil {
 			t.Errorf("SetTitle: %v", err)

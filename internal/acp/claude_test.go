@@ -29,7 +29,7 @@ var outboundOnly = []string{
 // dialects is every dialect the client speaks, each held to a decision on
 // every method (dialectHandles).
 func dialects() []DialectID {
-	return []DialectID{DialectCursor, DialectGrok, DialectClaude, DialectAntigravity}
+	return []DialectID{DialectGrok, DialectClaude, DialectAntigravity}
 }
 
 // notUpdateKinds is every Update constant that is not a session/update kind:
@@ -128,35 +128,28 @@ func TestDialectHandlesEveryMethod(t *testing.T) {
 }
 
 // TestDialectDecisionsPinned holds the decisions the plan names (B1's table):
-// claude refuses or ignores cursor/* and x.ai/*, reads its auth push, and
-// handles elicitation/create, the form it declares (C3); cursor and grok keep
-// their own families and refuse it.
+// claude refuses or ignores x.ai/*, reads its auth push, and handles
+// elicitation/create, the form it declares (C3); grok keeps its own family and
+// refuses it; a method nobody names has no row on any dialect.
 func TestDialectDecisionsPinned(t *testing.T) {
 	for _, tc := range []struct {
 		d      DialectID
 		method string
 		want   decision
 	}{
-		{DialectCursor, MethodCursorAskQuestion, decisionHandle},
-		{DialectGrok, MethodCursorAskQuestion, decisionRefuse},
-		{DialectClaude, MethodCursorAskQuestion, decisionRefuse},
-		{DialectClaude, MethodCursorUpdateTodos, decisionRefuse},
-		{DialectClaude, MethodCursorTask, decisionRefuse},
+		{DialectGrok, "vendor/unknown_request", decisionNone},
+		{DialectClaude, "vendor/unknown_request", decisionNone},
 		{DialectGrok, MethodGrokExitPlanModeWrapped, decisionHandle},
-		{DialectCursor, MethodGrokExitPlanMode, decisionRefuse},
 		{DialectClaude, MethodGrokAskUserQuestion, decisionRefuse},
 		{DialectClaude, MethodGrokPromptComplete, decisionIgnore},
 		{DialectClaude, MethodGrokQueueChanged, decisionIgnore},
 		{DialectClaude, MethodGrokSessionNotification, decisionIgnore},
 		{DialectClaude, MethodClaudeAuthStatus, decisionHandle},
-		{DialectCursor, MethodClaudeAuthStatus, decisionIgnore},
 		{DialectGrok, MethodClaudeAuthStatus, decisionIgnore},
 		{DialectClaude, MethodAuthStatusUpdate, decisionIgnore},
 		{DialectClaude, MethodElicitationCreate, decisionHandle},
-		{DialectCursor, MethodElicitationCreate, decisionRefuse},
 		{DialectGrok, MethodElicitationCreate, decisionRefuse},
 		{DialectClaude, MethodCancelRequest, decisionHandle},
-		{DialectCursor, MethodCancelRequest, decisionIgnore},
 		{DialectGrok, MethodCancelRequest, decisionIgnore},
 		{DialectClaude, MethodRequestPermission, decisionHandle},
 	} {
@@ -167,23 +160,23 @@ func TestDialectDecisionsPinned(t *testing.T) {
 }
 
 // TestClaudeRefusesOtherDialectsRequests is the behaviour behind the table: a
-// cursor/ask_question or x.ai/exit_plan_mode request sent to a claude client
-// is answered -32601 and raises nothing, and so is an elicitation/create sent
-// to cursor or grok, which never declare the form capability.
+// x.ai/ask_user_question, x.ai/exit_plan_mode or unknown request sent to a
+// claude client is answered -32601 and raises nothing, and so is an
+// elicitation/create sent to grok, which never declares the form capability.
 func TestClaudeRefusesOtherDialectsRequests(t *testing.T) {
 	p := newRawPipeDialect(t, DialectClaude)
 	p.setSession("s-1")
 	asked := false
 	p.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { asked = true; return AskDecision{} })
 	p.client.SetPlanHandler(func(Arrival, CreatePlanRequest) PlanDecision { asked = true; return PlanDecision{} })
-	for i, m := range []string{MethodCursorAskQuestion, MethodCursorCreatePlan, MethodGrokExitPlanModeWrapped} {
+	for i, m := range []string{MethodGrokAskUserQuestion, "vendor/unknown_request", MethodGrokExitPlanModeWrapped} {
 		p.send(t, i+1, m, `{"sessionId":"s-1","questions":[],"plan":"x"}`)
 		msg := p.readWithin(t, 3*time.Second, m)
 		if msg.Error == nil || msg.Error.Code != CodeMethodNotFound {
 			t.Fatalf("%s: reply %+v", m, msg)
 		}
 	}
-	for _, d := range []DialectID{DialectCursor, DialectGrok} {
+	for _, d := range []DialectID{DialectGrok} {
 		q := newRawPipeDialect(t, d)
 		q.setSession("s-1")
 		q.client.SetAskHandler(func(Arrival, AskQuestionRequest) AskDecision { asked = true; return AskDecision{} })
@@ -200,7 +193,7 @@ func TestClaudeRefusesOtherDialectsRequests(t *testing.T) {
 
 // TestClaudeAuthStatusRead pins the push's real shape (probe2, adapter
 // 0.107.3): the kind, the label and the account's plan are read; the email
-// and organisation never are; grok and cursor ignore it; a payload with no
+// and organisation never are; grok and agy ignore it; a payload with no
 // authStatus is not a status.
 func TestClaudeAuthStatusRead(t *testing.T) {
 	const real = `{"authStatus":{"kind":"account","label":"Claude Max","account":{"plan":"max","email":"user@example.com","organization":"Example Org"}}}`
@@ -242,14 +235,14 @@ func TestClaudeAuthStatusRead(t *testing.T) {
 }
 
 // TestClaudeToolNameFromMeta: the claude dialect names a tool by
-// _meta.claudeCode.toolName (the real Write frame's shape); cursor leaves it
-// to rawInput._toolName, as ever.
+// _meta.claudeCode.toolName (the real Write frame's shape); grok, which names
+// a tool from its own _meta key, leaves it empty.
 func TestClaudeToolNameFromMeta(t *testing.T) {
 	const upd = `{"sessionId":"s-1","update":{"_meta":{"claudeCode":{"toolName":"Write"}},"toolCallId":"toolu_1","sessionUpdate":"tool_call","name":"Write","rawInput":{},"status":"pending","title":"Preparing file…","kind":"edit","content":[],"locations":[]}}`
 	for _, tc := range []struct {
 		d    DialectID
 		want string
-	}{{DialectClaude, "Write"}, {DialectCursor, ""}} {
+	}{{DialectClaude, "Write"}, {DialectGrok, ""}} {
 		p := newRawPipeDialect(t, tc.d)
 		p.setSession("s-1")
 		got := make(chan SessionNotification, 1)
@@ -266,12 +259,12 @@ func TestClaudeToolNameFromMeta(t *testing.T) {
 	}
 }
 
-// TestInitializeAndSessionParamsBytes pins cursor's and grok's initialize,
+// TestInitializeAndSessionParamsBytes pins grok's initialize,
 // session/new and session/load params byte for byte (plan 052 AC5): the
 // SessionParams seam leaves them exactly as they were. Claude's initialize
 // adds the elicitation form capability (C3); its session/new carries
 // configOptions and _meta. Antigravity's adds the form capability alone (plan
-// 053 § B2) and its setup requests are cursor's.
+// 053 § B2) and its setup requests are grok's.
 func TestInitializeAndSessionParamsBytes(t *testing.T) {
 	cwd := t.TempDir()
 	quotedCWD, _ := json.Marshal(cwd)

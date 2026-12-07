@@ -125,7 +125,7 @@ func socketMenu(t *testing.T, publish bool, ws, skillsWS string, cmds []string, 
 	stub.snap.Commands = infos
 	stub.snap.Plugins = agent.ResolvePluginNames(entries, cmds, false)
 	if publish {
-		stub.skills = agent.DiscoverSkills(agent.CursorProvider(), skillsWS, "")
+		stub.skills = agent.DiscoverSkills(agent.GrokProvider(), skillsWS, "")
 	}
 	stub.mu.Unlock()
 	h := newAttachHostWith(t, stub, stub, true, control.Options{Workspace: ws})
@@ -155,7 +155,7 @@ func TestTheMenuOverTheSocketIsTheSameWithAndWithout(t *testing.T) {
 		pluginEntry("beta", "rescue", "the other"),
 	}
 	skillsWS := t.TempDir()
-	writeSkillMD(t, filepath.Join(skillsWS, ".cursor", "skills", "on-disk", "SKILL.md"), "---\nname: on-disk\ndescription: found by a walk\n---\n")
+	writeSkillMD(t, filepath.Join(skillsWS, ".grok", "skills", "on-disk", "SKILL.md"), "---\nname: on-disk\ndescription: found by a walk\n---\n")
 
 	isolateSkillsHome(t)
 	older := socketMenu(t, false, skillsWS, "", cmds, entries)
@@ -278,7 +278,7 @@ func TestARequiresAsideBtwYieldsToTheAgents(t *testing.T) {
 	m := publishingModel(t, "btw")
 	it, ok := catalogByName(m, "btw")
 	if !m.slashHosted() || m.btwOffered() || !ok || it.Builtin || it.Desc != "advertised btw" {
-		t.Fatalf("on cursor /btw is %+v (on the menu %v); want the agent's", it, ok)
+		t.Fatalf("on grok /btw is %+v (on the menu %v); want the agent's", it, ok)
 	}
 
 	isolateSkillsHome(t)
@@ -394,7 +394,7 @@ func TestTheBareSlashRescanIsTheLocalMenus(t *testing.T) {
 			if m.slashHosted() != publish {
 				t.Fatalf("fixture: the menu draws the host's catalog %v", m.slashHosted())
 			}
-			writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "later", "SKILL.md"), skill)
+			writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "later", "SKILL.md"), skill)
 			tm, _ := m.Update(runeKey('/'))
 			m = tm.(Model)
 			walked := slices.ContainsFunc(m.skills, func(s agent.Skill) bool { return s.Name == "later" })
@@ -405,7 +405,7 @@ func TestTheBareSlashRescanIsTheLocalMenus(t *testing.T) {
 			if publish {
 				// The host's scan is what brings it (the live session's
 				// scanner; the Stub's SetSkills stands in for it).
-				stub.SetSkills(agent.DiscoverSkills(agent.CursorProvider(), ws, homeDir()))
+				stub.SetSkills(agent.DiscoverSkills(agent.GrokProvider(), ws, homeDir()))
 				m = applyPending(t, m)
 				if it, ok := catalogByName(m, "later"); !ok || !it.Skill {
 					t.Fatalf("the host's scan did not bring the skill to the menu: %v", menuNames(m))
@@ -441,8 +441,8 @@ func TestLeavingTheHostsCatalogWalksTheDiskAgain(t *testing.T) {
 	stub := publishingStub()
 	ws := t.TempDir()
 	m := startStub(t, stub, ws, 100, 30)
-	writeSkillMD(t, filepath.Join(ws, ".cursor", "skills", "later", "SKILL.md"), "---\nname: later\ndescription: saved after the start\n---\n")
-	stub.SetSkills(agent.DiscoverSkills(agent.CursorProvider(), ws, homeDir()))
+	writeSkillMD(t, filepath.Join(ws, ".grok", "skills", "later", "SKILL.md"), "---\nname: later\ndescription: saved after the start\n---\n")
+	stub.SetSkills(agent.DiscoverSkills(agent.GrokProvider(), ws, homeDir()))
 	m = applyPending(t, m)
 	m, _ = press(m, runeKey('/'))
 	if !m.slashHosted() || len(m.skills) != 0 {

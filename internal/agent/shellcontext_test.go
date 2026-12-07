@@ -221,54 +221,30 @@ func FuzzSplitShellContext(f *testing.F) {
 // splitter is in this package at all: a /name at the start of a line inside a
 // command's output is output, not an invocation. `!cat plan.md` on a file that
 // holds a /flows:gauntlet line must expand nothing — otherwise reading a file
-// would be enough to run a command with it, on any provider.
-//
-// Cursor and grok share one scan (pluginRefs, anywhere after whitespace) and
-// native has its own (nativeRefs, start of line only), so both are driven here
-// with the same text: the two rules differ in where a name may sit, and neither
-// may look inside the block at all.
+// would be enough to run a command with it. Native is the one provider that
+// expands a /name craze-side (nativeRefs, start of line only), and it may not
+// look inside the block at all.
 func TestShellOutputInvokesNothing(t *testing.T) {
 	entries := []PluginEntry{
 		entryOf("flows", "gauntlet", PluginKindCommand, "the gauntlet body"),
 		entryOf("git-commands", "watch-pr", PluginKindCommand, "the watch body"),
 	}
-	provider := map[string]func(string, map[string]pluginTarget) []pluginRef{
-		"cursor": pluginRefs,
-		"grok":   pluginRefs,
-		"native": nativeRefs,
-	}
-	lookups := map[string]map[string]pluginTarget{
-		"cursor": lookupOf(entries),
-		"grok":   lookupOf(entries),
-		"native": nativeLookup(entries),
-	}
+	lookup := nativeLookup(entries)
 	// A plan file whose text is full of the commands it tells you to run,
 	// which is exactly what `!cat plan.md` prints.
 	out := "run this first:\n/flows:gauntlet\nthen /git-commands:watch-pr 12\n"
 	block := blockOne("cat plan.md", 0, out)
-	for name, scan := range provider {
-		t.Run(name, func(t *testing.T) {
-			lookup := lookups[name]
-			if refs := scan(block, lookup); len(refs) != 0 {
-				t.Fatalf("output expanded %v", refNames(refs))
-			}
-			if refs := scan(block+"summarise that", lookup); len(refs) != 0 {
-				t.Fatalf("output expanded %v under a message", refNames(refs))
-			}
-			// The message itself still expands: the block is skipped, not the
-			// prompt it leads.
-			refs := scan(block+"/flows:gauntlet", lookup)
-			if len(refs) != 1 || refs[0].typed != "flows:gauntlet" {
-				t.Fatalf("the user's own line expanded to %v", refNames(refs))
-			}
-		})
+	if refs := nativeRefs(block, lookup); len(refs) != 0 {
+		t.Fatalf("output expanded %v", refNames(refs))
 	}
-	// And the catalog wait does not wait for a name it will never expand.
-	if hasUnresolvedSlash(blockOne("cat plan.md", 0, "/nope\n"), lookups["cursor"]) {
-		t.Fatal("a /name inside the output held the prompt for the catalog")
+	if refs := nativeRefs(block+"summarise that", lookup); len(refs) != 0 {
+		t.Fatalf("output expanded %v under a message", refNames(refs))
 	}
-	if !hasUnresolvedSlash(blockOne("cat plan.md", 0, "")+"/nope", lookups["cursor"]) {
-		t.Fatal("the user's own unresolved name is still a reason to wait")
+	// The message itself still expands: the block is skipped, not the
+	// prompt it leads.
+	refs := nativeRefs(block+"/flows:gauntlet", lookup)
+	if len(refs) != 1 || refs[0].typed != "flows:gauntlet" {
+		t.Fatalf("the user's own line expanded to %v", refNames(refs))
 	}
 }
 

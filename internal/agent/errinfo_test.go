@@ -150,9 +150,10 @@ func TestStartErrorKind(t *testing.T) {
 	}
 }
 
-// TestStartModelRefusal: cursor's and grok's -32602 for a --model at the start
-// names the model and the reply's generic Message, and still classes as the RPC
-// error it is. Any other failure is left as it was.
+// TestStartModelRefusal: an agent's -32602 for a --model at the start, its data
+// an object's message or grok's bare string, names the model and the reply's
+// generic Message, and still classes as the RPC error it is. Any other failure
+// is left as it was.
 func TestStartModelRefusal(t *testing.T) {
 	want := `the agent refused model "nope": Invalid params`
 	for _, data := range []string{`{"message":"Invalid model value: nope"}`, `"unknown model id"`, ``} {

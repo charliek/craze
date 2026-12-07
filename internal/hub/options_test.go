@@ -24,9 +24,9 @@ import (
 // cannedOptions is a deterministic answer, §3.4's example.
 var cannedOptions = protocol.CreateOptionsResult{
 	Providers: []protocol.ProviderOption{
-		{ID: "cursor", Label: "cursor", State: protocol.ProviderUnavailable,
-			Reason: "this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain",
-			Fix:    `kill 5150 (no session ends), then run "craze ps" in a terminal on the Mac`},
+		{ID: "claude", Label: "Claude Code", State: protocol.ProviderUnavailable,
+			Reason: "claude-agent-acp not found on PATH",
+			Fix:    "install claude-agent-acp, or set [agents].claude in ~/.craze/config.toml"},
 		{ID: "grok", Label: "grok", State: protocol.ProviderReady},
 		{ID: "native", Label: "native", State: protocol.ProviderNeedsSetup, Reason: "no model provider has a key", Fix: "craze auth login"},
 	},
@@ -37,7 +37,7 @@ var cannedOptions = protocol.CreateOptionsResult{
 // optionsCreates is session.create's options with answer as
 // sessions.createOptions'.
 func optionsCreates(answer func(logf func(string, ...any)) protocol.CreateOptionsResult) *Creates {
-	c := creates("cursor")
+	c := creates("grok")
 	c.Options = answer
 	return c
 }
@@ -114,7 +114,7 @@ func TestCreateOptionsServesTheAnswer(t *testing.T) {
 // unsupported, reason unsupported, whatever its params: the dispatch's
 // fall-through.
 func TestAHubWithoutAnAnswerRefusesCreateOptions(t *testing.T) {
-	for name, creates := range map[string]*Creates{"no Options": creates("cursor"), "no Creates": nil} {
+	for name, creates := range map[string]*Creates{"no Options": creates("grok"), "no Creates": nil} {
 		t.Run(name, func(t *testing.T) {
 			rn := runWith(t, testEnv(t), quiet(), creates)
 			c := dial(t, rn.line(t).Socket)
@@ -186,7 +186,7 @@ func TestCreateOptionsClient(t *testing.T) {
 		t.Fatalf("CreateOptions = %s, %v\nwant %s", raw, err, encoded(t, cannedOptions))
 	}
 
-	older := runWith(t, testEnv(t), quiet(), creates("cursor"))
+	older := runWith(t, testEnv(t), quiet(), creates("grok"))
 	_, err = CreateOptions(ctx, older.line(t).Socket, who)
 	var lacks *LacksError
 	// The hub runs in this process: its pid is the test's.

@@ -1176,7 +1176,7 @@ func TestTheBandHasNoRowsUntilTheListOpens(t *testing.T) {
 		t.Fatalf("the transcript has %d rows with the band, %d without: the band's row is not counted in the chrome", got, was)
 	}
 	top := strings.Split(plainView(opened), "\n")[0]
-	if !strings.HasPrefix(top, "─ new session · cursor · ws ") || !strings.HasSuffix(top, bandBack+" ─") {
+	if !strings.HasPrefix(top, "─ new session · grok · ws ") || !strings.HasSuffix(top, bandBack+" ─") {
 		t.Fatalf("the band reads %q", top)
 	}
 
@@ -1302,7 +1302,7 @@ var (
 		"resumeAttempt", "spawnSeq", "restores", "turnStarts", "held", "heldBytes", "heldDrained", "syncAck",
 		"syncPending", "gateSync", "harnessQuit", "completeLoads", "signIns", "unstartedSeq", "sessPick",
 		"connSeq", "nativeDir", "nativeEnv", "composerAt", "images", "attachSeq", "attachDir", "attachRuns",
-		"localPresence", "hostAttached", "availability", "availSeq", "backCmd", "startCheck",
+		"localPresence", "hostAttached", "availability", "availSeq", "backCmd",
 		"composerGen", "btwSeq",
 	}
 	sessionFields = []string{
@@ -1322,7 +1322,7 @@ var (
 		"turnStart", "foreignStart", "lastThought", "ctrlCDeadline", "shellCtx", "remote", "cancelled", "prompted",
 		"sessProvider", "foreignEnded", "foreignNoted", "gate", "reading", "ended", "endErr", "infoPin",
 		"upDone", "indexTitle", "unstarted", "first", "cdlg", "attachReads", "editImages", "attached",
-		"provAvail", "providerBack", "availNative", "startAsk", "startWarn", "btw",
+		"provAvail", "providerBack", "availNative", "btw",
 	}
 )
 

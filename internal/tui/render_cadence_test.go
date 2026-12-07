@@ -684,7 +684,8 @@ func TestASelectionOverAnUnpaintedChunkGoesWithIt(t *testing.T) {
 // and so does the replay's end, whose frame is the oracle's. Outside a replay
 // the event paints at once, as it always has.
 func TestAReceiptPaneKeepsTheReplaysCadence(t *testing.T) {
-	r := newCadenceRun(t, 100, 30, nil)
+	receipts := agent.AntigravityProvider()
+	r := newCadenceRun(t, 100, 30, &receipts)
 	if r.lazy.showSubagentTranscript() {
 		t.Fatal("fixture: the stub's provider streams its children")
 	}

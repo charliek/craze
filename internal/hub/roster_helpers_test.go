@@ -270,7 +270,7 @@ func sessionOf(n int) string { return fmt.Sprintf("session-%d", n) }
 func (m *memHosts) add(n int, row string) string {
 	id := hostOf(n)
 	m.put(rundir.Entry{Protocol: 1, HostID: id, PID: 1000 + n, Socket: memSocket(id), CrazeSessionID: sessionOf(n),
-		Provider: "cursor", Workspace: "/work/" + id, Ready: true, StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, row)
+		Provider: "grok", Workspace: "/work/" + id, Ready: true, StartedAt: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}, row)
 	return id
 }
 

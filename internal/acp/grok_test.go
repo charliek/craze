@@ -14,24 +14,6 @@ const grokPlanParams = `{"sessionId":"s1","toolCallId":"tc-p","planContent":"## 
 
 const grokPlanWrappedParams = `{"method":"x.ai/exit_plan_mode","params":` + grokPlanParams + `}`
 
-func TestCursorMethodNotFoundOnGrokAsk(t *testing.T) {
-	p := newRawPipe(t)
-	p.send(t, 1, MethodGrokAskUserQuestion, grokAskParams)
-	msg := p.read(t)
-	if msg.Error == nil || msg.Error.Code != CodeMethodNotFound {
-		t.Fatalf("got %+v", msg.Error)
-	}
-}
-
-func TestGrokMethodNotFoundOnCursorAsk(t *testing.T) {
-	p := newRawPipeDialect(t, DialectGrok)
-	p.send(t, 1, MethodCursorAskQuestion, `{"toolCallId":"t","questions":[{"id":"q1","prompt":"?","options":[{"id":"a","label":"A"}]}]}`)
-	msg := p.read(t)
-	if msg.Error == nil || msg.Error.Code != CodeMethodNotFound {
-		t.Fatalf("got %+v", msg.Error)
-	}
-}
-
 func TestGrokAskDirectAndWrapped(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -87,12 +69,12 @@ func TestGrokAskSkipAndHeadlessAuto(t *testing.T) {
 	}
 }
 
-func TestGrokAskCursorEnvelopeIsNotSent(t *testing.T) {
+func TestGrokAskNestedEnvelopeIsNotSent(t *testing.T) {
 	p := newRawPipeDialect(t, DialectGrok)
 	p.send(t, 1, MethodGrokAskUserQuestion, grokAskParams)
 	msg := p.read(t)
 	if json.Valid(msg.Result) && string(msg.Result) == `{"outcome":{"outcome":"answered","answers":[{"questionId":"Pick one","selectedOptionIds":["A"]},{"questionId":"Pick any","selectedOptionIds":["X"]}]}}` {
-		t.Fatal("grok ask must not use the nested cursor answered envelope")
+		t.Fatal("grok ask must not use a nested answered envelope")
 	}
 	var flat struct {
 		Outcome string              `json:"outcome"`
@@ -205,11 +187,11 @@ func TestPickKindPrefersSpelledID(t *testing.T) {
 	if id, ok := PickYoloAllow(opts); !ok || id != "allow-once" {
 		t.Fatalf("yolo picked %q %v", id, ok)
 	}
-	cursor := []PermissionOption{{OptionID: "opt-1", Kind: KindAllowAlways}, {OptionID: "opt-2", Kind: KindAllowOnce}}
-	if id, ok := PickYoloAllow(cursor); !ok || id != "opt-1" {
-		t.Fatalf("cursor yolo picked %q %v", id, ok)
+	plain := []PermissionOption{{OptionID: "opt-1", Kind: KindAllowAlways}, {OptionID: "opt-2", Kind: KindAllowOnce}}
+	if id, ok := PickYoloAllow(plain); !ok || id != "opt-1" {
+		t.Fatalf("plain yolo picked %q %v", id, ok)
 	}
-	if _, ok := PickKind(cursor, KindRejectAlways); ok {
+	if _, ok := PickKind(plain, KindRejectAlways); ok {
 		t.Fatal("a kind the request did not offer is not picked")
 	}
 }

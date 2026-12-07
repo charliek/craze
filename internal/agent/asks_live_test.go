@@ -69,10 +69,12 @@ func TestForcedPermissionWithNoAllowOptionIsCancelledByPolicy(t *testing.T) {
 // not "whenever the drainer got there".
 func TestAnAutomaticAnswerIsRecordedBeforeTheAgentsNextOutput(t *testing.T) {
 	for _, tc := range []struct {
-		script, text, id, reply string
+		script, text, reply string
 	}{
-		{"ask", "q", "ask-1", "asked:answered:q1=opt-a;q2=opt-x"},
-		{"plan", "go", "plan-1", "planned:accepted"},
+		// Grok's fake (plan 060): the forced answer picks each question's
+		// first option, and a forced plan is approved.
+		{"ask", "q", "asked:accepted:Pick one=A;Pick any=X"},
+		{"plan", "go", "planned:approved"},
 	} {
 		t.Run(tc.script, func(t *testing.T) {
 			s := startScriptOpts(t, tc.script, Options{Force: true})
@@ -82,13 +84,16 @@ func TestAnAutomaticAnswerIsRecordedBeforeTheAgentsNextOutput(t *testing.T) {
 			}
 			log.waitTexts(t, tc.reply)
 			var order []string
+			id := ""
 			for _, ev := range log.snapshot() {
 				switch {
-				case ev.Type == EventQuestion && ev.Question.ID == tc.id:
+				case ev.Type == EventQuestion && id == "":
+					id = ev.Question.ID
 					order = append(order, "opening")
-				case ev.Type == EventPlan && ev.Plan.ID == tc.id:
+				case ev.Type == EventPlan && id == "":
+					id = ev.Plan.ID
 					order = append(order, "opening")
-				case ev.Type == EventAsk && ev.Ask.ID == tc.id:
+				case ev.Type == EventAsk && id != "" && ev.Ask.ID == id:
 					order = append(order, "ending")
 				case ev.Type == EventText && ev.Text == tc.reply:
 					order = append(order, "reply")
@@ -107,7 +112,7 @@ func TestAnAutomaticAnswerIsRecordedBeforeTheAgentsNextOutput(t *testing.T) {
 	}
 }
 
-// A cursor/ask_question carrying no questions at all, answered by policy. The
+// A question request carrying no questions at all, answered by policy. The
 // agent gets the accepted reply with empty answers it always got, and the Auto
 // question line it always had is still published: the registry's "the zero
 // AskAnswer is never valid" rule briefly turned this into cancelled-by-policy,

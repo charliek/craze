@@ -221,7 +221,7 @@ type Backend interface {
 	// lost answers ErrConnectionLost (the host may have run it), and a ctx
 	// ended mid-answer posts session.aside.cancel on the same connection and
 	// answers ctx's error. A session that cannot — SessionInfo.Aside false:
-	// cursor, a host from before the method — answers
+	// claude, antigravity, codex, a host from before the method — answers
 	// agent.ErrAsideUnsupported, and over the socket nothing is sent. It is
 	// fenced by the epoch ctx carries, like every read.
 	Aside(ctx context.Context, req agent.AsideRequest, onDelta func(string)) (agent.AsideResult, error)
@@ -321,7 +321,7 @@ type SessionInfo struct {
 	Incarnation string
 	// Workspace is the session's working directory.
 	Workspace string
-	// Provider is the session's provider's name ("cursor", "grok",
+	// Provider is the session's provider's name ("grok", "claude",
 	// "native"), and Label the name a client shows for it.
 	Provider string
 	Label    string
@@ -350,8 +350,8 @@ type SessionInfo struct {
 	// Aside says the session answers side questions (/btw, plan 040 §3.7),
 	// and Aside asks one: a native or grok session, in process
 	// (engine.Asides) or over the socket (the session capability aside, as
-	// the host sent it). False for cursor and from a host from before the
-	// method: a client then offers no /btw and makes no call.
+	// the host sent it). False for every other provider and from a host from
+	// before the method: a client then offers no /btw and makes no call.
 	Aside bool
 	// SlashCatalog says the session publishes the slash catalog section
 	// (plan 043 P2): the `/` rows it offers, on its stream and in its

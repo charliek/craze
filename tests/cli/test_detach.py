@@ -120,7 +120,7 @@ def _index_row(home: Path, entry: dict) -> dict | None:
     assert isinstance(row.get("sessionId"), str) and row["sessionId"], row
     if entry.get("providerSessionId"):
         assert row["sessionId"] == entry["providerSessionId"], (row, entry)
-    assert row.get("provider") == "cursor", row
+    assert row.get("provider") == "grok", row
     assert isinstance(row.get("cwd"), str) and Path(row["cwd"]).resolve() == home.resolve(), row
     for key in ("createdAt", "updatedAt"):
         assert isinstance(row.get(key), str), row
@@ -141,7 +141,7 @@ def test_hangup_leaves_the_host_and_dash_c_reattaches(
     process alive and its agent running; `craze -c` in a new terminal attaches
     to that same host -- not a new one -- and shows the transcript."""
     with _tui(craze_bin, fake_agent_bin, tmp_path) as first:
-        first.wait_contains("cursor", timeout=WAIT)
+        first.wait_contains("grok", timeout=WAIT)
         _prompt(first, "before the hangup")
         entry = _ready_entry(tmp_path)
         assert pid_alive(entry["pid"])
@@ -172,7 +172,7 @@ def test_quit_ends_the_session(
     client is back within 2 s, the host and its registry entry are gone within
     5 s, the fake agent with them, and the session's index row remains."""
     with _tui(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         _prompt(tui, "one turn")
         entry = _ready_entry(tmp_path)
         tui.write(quit_keys)
@@ -194,7 +194,7 @@ def test_idle_host_exits_and_keeps_its_row(
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('host_idle_exit = "2s"\n', encoding="utf-8")
     with _tui(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         _prompt(tui, "then walk away")
         entry = _ready_entry(tmp_path)
         tui.hangup(timeout=5)
@@ -216,18 +216,18 @@ def test_host_stderr_lands_in_the_host_log(
 ) -> None:
     """The host has no terminal: what craze and the agent write to stderr goes
     to ~/.cache/craze/host-logs/<hostId>.log, never to the client's screen.
-    The in-process twin (test_tui's stderr cases, CRAZE_DETACH=0) proves the
-    same two lines reach the terminal there, so their absence here is the
-    lane, not a pty that dropped them."""
+    The in-process twin (test_tui's stderr cases, CRAZE_DETACH=0) proves
+    craze's own lane reaches the terminal there; here the host's own
+    `craze serve: host` line is in the log and not on the screen, beside the
+    agent's canary."""
     canary = "CANARY-HOST-LOG"
     with _tui(
         craze_bin,
         fake_agent_bin,
         tmp_path,
         env_extra={"CRAZE_FAKE_STDERR": canary},
-        extra_args=["--plugin-dir", "definitely-not-here"],
     ) as tui:
-        tui.wait_contains("cursor", timeout=WAIT)
+        tui.wait_contains("grok", timeout=WAIT)
         _prompt(tui, "hello")
         entry = _ready_entry(tmp_path)
         tui.write(b"\x04")
@@ -235,10 +235,10 @@ def test_host_stderr_lands_in_the_host_log(
         _wait_host_gone(tmp_path, entry["pid"], 5)
     text = tui.history()
     assert canary not in text, text[-3000:]
-    assert "plugin dir skipped:" not in text, text[-3000:]
+    assert "craze serve: host " not in text, text[-3000:]
     log = _host_logs(tmp_path)
     assert canary in log, log[-3000:]
-    assert "plugin dir skipped:" in log, log[-3000:]
+    assert "craze serve: host " in log, log[-3000:]
 
 
 def test_a_failed_start_shows_and_its_stderr_is_in_the_log(

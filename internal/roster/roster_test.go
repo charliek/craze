@@ -95,7 +95,7 @@ func (g *registry) add(n int, rowFacts bool) (*fakehost.Host, rundir.Entry) {
 		<-served
 	})
 	e := rundir.Entry{Protocol: 1, HostID: id, PID: 4242, Socket: socket, CrazeSessionID: sessionID(n),
-		Provider: "cursor", Workspace: "/work/" + id, Ready: true}
+		Provider: "grok", Workspace: "/work/" + id, Ready: true}
 	g.mu.Lock()
 	g.hosts[id] = h
 	g.entries = append(g.entries, e)
@@ -369,7 +369,7 @@ func TestTheRosterListsEveryHostAndWhatItSaid(t *testing.T) {
 	g := newRegistry(t)
 	g.add(2, true)
 	g.add(1, false)
-	idx := &memIndex{rows: []sessions.Row{{SessionID: "p-2", Provider: "cursor", CWD: "/work", Title: "fix the flake", CrazeID: sessionID(2)}}}
+	idx := &memIndex{rows: []sessions.Row{{SessionID: "p-2", Provider: "grok", CWD: "/work", Title: "fix the flake", CrazeID: sessionID(2)}}}
 	rg := newRig(t, g, idx, nil)
 	rg.waitApplied(2)
 	s := rg.until("both reachable", status(roster.Reachable, hostID(1), hostID(2)))
@@ -734,14 +734,14 @@ func TestAFailingHostBacksOffToThirtySeconds(t *testing.T) {
 // id, a legacy row by its own id, of a provider craze can resume.
 func TestUnreachableIsNeverSaved(t *testing.T) {
 	g := newRegistry(t)
-	dead := rundir.Entry{Protocol: 1, HostID: hostID(7), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(7), Provider: "cursor"}
+	dead := rundir.Entry{Protocol: 1, HostID: hostID(7), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(7), Provider: "grok"}
 	g.list(dead)
 	at := func(h int) time.Time { return time.Date(2026, 9, 29, h, 0, 0, 0, time.UTC) }
 	idx := &memIndex{rows: []sessions.Row{
-		{SessionID: "p-7b", Provider: "cursor", CWD: "/w", Title: "newest of 7", CrazeID: sessionID(7), UpdatedAt: at(9)},
+		{SessionID: "p-7b", Provider: "grok", CWD: "/w", Title: "newest of 7", CrazeID: sessionID(7), UpdatedAt: at(9)},
 		{SessionID: "legacy", Provider: "grok", CWD: "/w", Title: "a legacy row", UpdatedAt: at(8)},
-		{SessionID: "p-7a", Provider: "cursor", CWD: "/w", Title: "older of 7", CrazeID: sessionID(7), UpdatedAt: at(7)},
-		{SessionID: "p-5", Provider: "cursor", CWD: "/w", Title: "five", CrazeID: sessionID(5), UpdatedAt: at(6)},
+		{SessionID: "p-7a", Provider: "grok", CWD: "/w", Title: "older of 7", CrazeID: sessionID(7), UpdatedAt: at(7)},
+		{SessionID: "p-5", Provider: "grok", CWD: "/w", Title: "five", CrazeID: sessionID(5), UpdatedAt: at(6)},
 		{SessionID: "p-x", Provider: "nosuch", CWD: "/w", Title: "unknown provider", CrazeID: "x", UpdatedAt: at(5)},
 	}}
 	rg := newRig(t, g, idx, nil)
@@ -780,9 +780,9 @@ func TestTheIndexIsReadOnlyWhenItChanges(t *testing.T) {
 	}
 	var rows []sessions.Row
 	for n := range 60 {
-		rows = append(rows, sessions.Row{SessionID: fmt.Sprintf("p-%02d", n), Provider: "cursor", CWD: "/w", Title: fmt.Sprintf("%02d", n)})
+		rows = append(rows, sessions.Row{SessionID: fmt.Sprintf("p-%02d", n), Provider: "grok", CWD: "/w", Title: fmt.Sprintf("%02d", n)})
 	}
-	g.list(rundir.Entry{Protocol: 1, HostID: hostID(1), Socket: filepath.Join(g.dir, "nobody"), Provider: "cursor", ProviderSessionID: "p-00"})
+	g.list(rundir.Entry{Protocol: 1, HostID: hostID(1), Socket: filepath.Join(g.dir, "nobody"), Provider: "grok", ProviderSessionID: "p-00"})
 	idx := &memIndex{rows: rows}
 	rg := newRig(t, g, idx, func(o *roster.TestOptions) { o.IndexPath = func() string { return path } })
 	for range 3 {
@@ -1366,7 +1366,7 @@ func bindFakeHost(t testing.TB, env rundir.Env, n int) string {
 		_ = bh.Close()
 	})
 	if err := bh.Update(func(e *rundir.Entry) {
-		e.CrazeSessionID, e.Provider, e.Ready = sessionID(n), "cursor", true
+		e.CrazeSessionID, e.Provider, e.Ready = sessionID(n), "grok", true
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1379,7 +1379,7 @@ func bindFakeHost(t testing.TB, env rundir.Env, n int) string {
 func TestRunningRowsCarryTheIndexSubAgentMark(t *testing.T) {
 	g := newRegistry(t)
 	mk := func(n int) rundir.Entry {
-		return rundir.Entry{Protocol: 1, HostID: hostID(n), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(n), Provider: "cursor"}
+		return rundir.Entry{Protocol: 1, HostID: hostID(n), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(n), Provider: "grok"}
 	}
 	marked, resumed, bare := mk(7), mk(5), mk(3)
 	g.list(marked)
@@ -1388,11 +1388,11 @@ func TestRunningRowsCarryTheIndexSubAgentMark(t *testing.T) {
 	at := func(h int) time.Time { return time.Date(2026, 9, 29, h, 0, 0, 0, time.UTC) }
 	un := &sessions.Unattended{PermissionMode: sessions.PermissionBypass}
 	idx := &memIndex{rows: []sessions.Row{
-		{SessionID: "p-7", Provider: "cursor", CWD: "/w", Title: "seven", CrazeID: sessionID(7), UpdatedAt: at(9), Unattended: un},
+		{SessionID: "p-7", Provider: "grok", CWD: "/w", Title: "seven", CrazeID: sessionID(7), UpdatedAt: at(9), Unattended: un},
 		// Marked once, but its newest row (the index lists newest first) is
 		// unmarked: not a sub-agent now.
-		{SessionID: "p-5b", Provider: "cursor", CWD: "/w", Title: "five new", CrazeID: sessionID(5), UpdatedAt: at(8)},
-		{SessionID: "p-5a", Provider: "cursor", CWD: "/w", Title: "five old", CrazeID: sessionID(5), UpdatedAt: at(6), Unattended: un},
+		{SessionID: "p-5b", Provider: "grok", CWD: "/w", Title: "five new", CrazeID: sessionID(5), UpdatedAt: at(8)},
+		{SessionID: "p-5a", Provider: "grok", CWD: "/w", Title: "five old", CrazeID: sessionID(5), UpdatedAt: at(6), Unattended: un},
 	}}
 	rg := newRig(t, g, idx, nil)
 	rg.waitApplied(3)
@@ -1415,9 +1415,9 @@ func TestRunningRowsCarryTheIndexSubAgentMark(t *testing.T) {
 // detection is in the read every caller shares, not in Saved.Read alone.
 func TestAMarkOnlyChangeIsPublished(t *testing.T) {
 	g := newRegistry(t)
-	dead := rundir.Entry{Protocol: 1, HostID: hostID(7), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(7), Provider: "cursor"}
+	dead := rundir.Entry{Protocol: 1, HostID: hostID(7), Socket: filepath.Join(g.dir, "nobody"), CrazeSessionID: sessionID(7), Provider: "grok"}
 	g.list(dead)
-	idx := &memIndex{rows: []sessions.Row{{SessionID: "p-5", Provider: "cursor", CWD: "/w", Title: "five", CrazeID: sessionID(5)}}}
+	idx := &memIndex{rows: []sessions.Row{{SessionID: "p-5", Provider: "grok", CWD: "/w", Title: "five", CrazeID: sessionID(5)}}}
 	stamp := filepath.Join(t.TempDir(), "sessions.jsonl")
 	if err := os.WriteFile(stamp, []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1430,7 +1430,7 @@ func TestAMarkOnlyChangeIsPublished(t *testing.T) {
 	}
 
 	idx.mu.Lock()
-	idx.rows = append(idx.rows, sessions.Row{SessionID: "p-7", Provider: "cursor", CWD: "/w", Title: "seven", CrazeID: sessionID(7),
+	idx.rows = append(idx.rows, sessions.Row{SessionID: "p-7", Provider: "grok", CWD: "/w", Title: "seven", CrazeID: sessionID(7),
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 	idx.mu.Unlock()
 	if err := os.WriteFile(stamp, []byte("xx\n"), 0o600); err != nil {

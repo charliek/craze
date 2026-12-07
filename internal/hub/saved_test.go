@@ -22,7 +22,7 @@ import (
 // cannedSaved is a deterministic answer: a craze id's session and a legacy
 // row's.
 var cannedSaved = protocol.SavedResult{Sessions: []protocol.SavedSession{
-	{ID: "0190ab12-cd34-7ef0-8123-456789abcdef", CrazeSessionID: "0190ab12-cd34-7ef0-8123-456789abcdef", Provider: "cursor",
+	{ID: "0190ab12-cd34-7ef0-8123-456789abcdef", CrazeSessionID: "0190ab12-cd34-7ef0-8123-456789abcdef", Provider: "grok",
 		ProviderSessionID: "prov-1", Workspace: "/home/me/projects/lumen", Title: "fix the flaky test",
 		CreatedAt: time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)},
 	{ID: "grok:prov-2", Provider: "grok", ProviderSessionID: "prov-2", Workspace: "/home/me/projects/shed",
@@ -54,7 +54,7 @@ func (a *savedAnswerer) queries() []protocol.SavedParams {
 // savedCreates is session.create's options with a's answer as
 // sessions.saved's.
 func savedCreates(a *savedAnswerer) *Creates {
-	c := creates("cursor")
+	c := creates("grok")
 	c.Saved = a.saved
 	return c
 }
@@ -177,7 +177,7 @@ func TestSavedRefusesBadParams(t *testing.T) {
 // reason unsupported, whatever its params: the dispatch's fall-through, what
 // a client takes for a hub that cannot list the saved.
 func TestAHubWithoutAnAnswerRefusesSaved(t *testing.T) {
-	for name, creates := range map[string]*Creates{"no Saved": creates("cursor"), "no Creates": nil} {
+	for name, creates := range map[string]*Creates{"no Saved": creates("grok"), "no Creates": nil} {
 		t.Run(name, func(t *testing.T) {
 			rn := runWith(t, testEnv(t), quiet(), creates)
 			c := dial(t, rn.line(t).Socket)
@@ -213,7 +213,7 @@ func TestSavedClient(t *testing.T) {
 		t.Fatalf("the hub was asked %+v, want %+v", got, q)
 	}
 
-	older := runWith(t, testEnv(t), quiet(), creates("cursor"))
+	older := runWith(t, testEnv(t), quiet(), creates("grok"))
 	_, err = Saved(ctx, older.line(t).Socket, who, q)
 	var pe *protocol.Error
 	if !errors.As(err, &pe) || pe.Data.Code != protocol.CodeUnsupported {

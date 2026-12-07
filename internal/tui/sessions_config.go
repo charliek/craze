@@ -130,8 +130,16 @@ type SessionRoster interface {
 // permission mode of the session the list was opened from
 // (backend.PermissionUnsaid: the launch's own flags).
 type SpawnSpec struct {
-	Workspace      string
-	Provider       agent.Provider
+	Workspace string
+	Provider  agent.Provider
+	// ProviderPicked says Provider is the user's choice, /provider's — not
+	// the provider of the session the list came from, nor one /model pinned
+	// for it. Only a picked provider is the new session's to persist as the
+	// next plain craze's default: an unpicked one that is the launch's
+	// resolved fallback (a retired or unknown id in the environment or the
+	// config) is left for the host to resolve as the same fallback, which
+	// writes nothing (plan 060 A2).
+	ProviderPicked bool
 	Model          string
 	PermissionMode backend.PermissionMode
 	// Effort and Fast are the new session's --effort and --fast/--no-fast

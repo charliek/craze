@@ -39,7 +39,7 @@ func newResumePicker(t *testing.T, rows []sessions.Row, cols, height int) (Model
 		Workspace: t.TempDir(),
 		Model:     "grok",
 		Yolo:      true,
-		Provider:  agent.CursorProvider(),
+		Provider:  agent.GrokProvider(),
 		Resume:    rows,
 		LoadSession: func(p agent.Provider, row sessions.Row) agent.Session {
 			*loaded = append(*loaded, row)
@@ -56,7 +56,7 @@ func newResumePicker(t *testing.T, rows []sessions.Row, cols, height int) (Model
 func threeResumeRows() []sessions.Row {
 	return []sessions.Row{
 		resumeRow("s-1", "grok", "fix: the flaky pty test", 3*time.Minute),
-		resumeRow("s-2", "cursor", "teach the composer to wrap", 2*time.Hour),
+		resumeRow("s-2", "claude", "teach the composer to wrap", 2*time.Hour),
 		resumeRow("s-3", "native", "port the docs site", 5*24*time.Hour),
 	}
 }
@@ -133,7 +133,7 @@ func TestResumePickerEnterLoadsTheRow(t *testing.T) {
 	if out.dialog != dialogNone || out.pickingResume {
 		t.Fatal("the picker stayed up after Enter")
 	}
-	if !out.providerLocked || out.providerDefault.Name() != "cursor" {
+	if !out.providerLocked || out.providerDefault.Name() != "claude" {
 		t.Fatalf("provider %q locked=%v", out.providerDefault.Name(), out.providerLocked)
 	}
 	if !out.replaying {
@@ -157,7 +157,7 @@ func TestResumePickerNilLoadFallsBackToAStub(t *testing.T) {
 		Theme:       "tokyo-night",
 		Workspace:   t.TempDir(),
 		Yolo:        true,
-		Provider:    agent.CursorProvider(),
+		Provider:    agent.GrokProvider(),
 		Resume:      threeResumeRows(),
 		LoadSession: func(agent.Provider, sessions.Row) agent.Session { return nil },
 	})
@@ -237,7 +237,7 @@ func TestResumePickerEscQuitsClean(t *testing.T) {
 func TestResumePickerCapsTheList(t *testing.T) {
 	rows := make([]sessions.Row, 0, 14)
 	for i := 0; i < 14; i++ {
-		rows = append(rows, resumeRow("s-"+string(rune('a'+i)), "cursor", "session "+string(rune('a'+i)), time.Duration(i)*time.Hour))
+		rows = append(rows, resumeRow("s-"+string(rune('a'+i)), "claude", "session "+string(rune('a'+i)), time.Duration(i)*time.Hour))
 	}
 	m, _ := newResumePicker(t, rows, 100, 30)
 	if len(m.resume) != resumeDialogMax {
@@ -289,9 +289,9 @@ func TestResumePickerDropsAHiddenProvider(t *testing.T) {
 // cells rather than theirs.
 func TestResumeRowClampsTheTitleFirst(t *testing.T) {
 	long := strings.Repeat("make the composer wrap ", 12)
-	m, _ := newResumePicker(t, []sessions.Row{resumeRow("s-1", "cursor", long, 90*time.Minute)}, 100, 30)
+	m, _ := newResumePicker(t, []sessions.Row{resumeRow("s-1", "claude", long, 90*time.Minute)}, 100, 30)
 	row := plain(m.resumeDialogBody(dialogMaxWidth-dialogBorder, 10)[1])
-	if !strings.HasSuffix(row, "cursor · 1h") {
+	if !strings.HasSuffix(row, "claude · 1h") {
 		t.Fatalf("the tail was clamped away: %q", row)
 	}
 	if !strings.Contains(row, "make the composer wrap") {
@@ -345,7 +345,7 @@ func TestFrameGoldenResumePicker(t *testing.T) {
 // TestResumePickerShortBudgetKeepsTheSelectedRow at budget 2.
 func TestFrameGoldenResumePickerShort(t *testing.T) {
 	rows := append(threeResumeRows(),
-		resumeRow("s-4", "cursor", "chase the pty flake", 6*24*time.Hour),
+		resumeRow("s-4", "claude", "chase the pty flake", 6*24*time.Hour),
 		resumeRow("s-5", "grok", "write the release notes", 8*24*time.Hour),
 		resumeRow("s-6", "native", "read the acp schema", 9*24*time.Hour),
 	)

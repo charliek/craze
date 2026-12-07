@@ -1137,8 +1137,7 @@ func (s *nativeSession) contentHome() string {
 }
 
 // contentWarn is where discovery's diagnostics go: Diag, falling back to
-// Stderr, exactly as the live session's plugin scan resolves it
-// (live.go's discoverPlugins). Every line it writes is craze's own — a file
+// Stderr (diagWriter). Every line it writes is craze's own — a file
 // whose name craze could never offer, a plugin id that is reserved — and none
 // is an agent's, so none belongs on the stderr lane a TUI defers (§3.7.1).
 //
@@ -1153,11 +1152,6 @@ func (s *nativeSession) contentHome() string {
 // — so there is no session redactor for them to reach, and the harness's
 // refusal of a workspace whose path holds a key comes after discovery has
 // already had the chance to print it.
-//
-// It is also where native says what it does not honour. --plugin-dir is
-// cursor-agent's flag by another route and native reads no directory but the
-// three of §3.2, so a session handed one must say so rather than start with a
-// menu quietly missing what the user asked for (A14).
 func (s *nativeSession) contentWarn(red *redact.Replacer) func(string) {
 	// diagWriter rather than the fallback written out again: its own comment
 	// already names this lane, and a third spelling of "Diag, else Stderr" is
@@ -1168,9 +1162,6 @@ func (s *nativeSession) contentWarn(red *redact.Replacer) func(string) {
 			return
 		}
 		fmt.Fprintln(diag, red.String(msg))
-	}
-	if len(s.opts.PluginDirs) > 0 {
-		warn("plugin dirs ignored for " + NativeProvider().Name())
 	}
 	return warn
 }
@@ -1414,8 +1405,8 @@ func (s *nativeSession) open() (*harness.Session, nativeOpened, nativeLoad, erro
 	// through the memo above — the redactor Open builds for what it freezes.
 	keys := nativeTableKeys(table, hopts.Getenv)
 	red := redact.New(keys...)
-	// One lane for the content's diagnostics and the snapshot's below: built
-	// once, since building it is also where an ignored --plugin-dir is said.
+	// One lane for the content's diagnostics and the snapshot's below, built
+	// once.
 	warn := s.contentWarn(red)
 	content := loadNativeContent(
 		resolveNativeSources(hopts.Workspace, s.contentHome()),
@@ -1860,10 +1851,11 @@ func nativeWorkspace(ws string) (string, error) {
 	return abs, nil
 }
 
-// nativeModes is what a native session advertises: cursor's three ids, which
-// are the harness's own three words as well (harness.Options.Mode), so `/plan`,
-// `/ask` and `/agent` resolve on native exactly as they do there and nothing
-// translates between the seam and the harness (plan 023 §3.6). A fresh slice
+// nativeModes is what a native session advertises: craze's three canonical
+// mode names (modeVocabulary), which are the harness's own three words as well
+// (harness.Options.Mode), so `/plan`, `/ask` and `/agent` resolve on native to
+// the very ids they name and nothing translates between the seam and the
+// harness (plan 023 §3.6). A fresh slice
 // per call, because a snapshot hands its modes out.
 func nativeModes() []ModeInfo {
 	return []ModeInfo{
@@ -1874,9 +1866,9 @@ func nativeModes() []ModeInfo {
 }
 
 // nativeMode is the harness id for the mode a session was asked to start in:
-// craze's vocabulary (--plan, --ask) resolved against the three above, so the
-// word that reaches cursor reaches the harness as the same mode. "" stays "",
-// which the harness reads as agent mode.
+// craze's vocabulary (--plan, --ask) resolved against the three above, as it
+// is against any provider's modes, so the word means the same mode here as
+// anywhere. "" stays "", which the harness reads as agent mode.
 //
 // An id none of the three answers to refuses Start rather than being ignored:
 // a caller that asked for plan mode and got agent mode would edit the
@@ -2561,7 +2553,7 @@ func refusalNote(category string, afterText bool) string {
 // refsLocked is what a draft invokes, resolved against this session's own
 // content. s.mu must be held: the rows and the entries behind them are one
 // fact read twice, and the menu the user typed from is built from the same
-// rows. Native's scan, not cursor's — a reference counts only at the start of
+// rows. Native's scan (nativeRefs) — a reference counts only at the start of
 // a line (§3.3) — and the lookup is built from the visible rows, so a hidden
 // entry is unreachable by name as well as unlisted.
 func (s *nativeSession) refsLocked(text string) []pluginRef {
@@ -3451,9 +3443,9 @@ func (s *nativeSession) enqueueDeltaLocked(cause string, base Event, st *StateDe
 //
 // The id goes through craze's own mode vocabulary against the list this
 // session advertises (ResolveMode), so `/plan`, Shift+Tab and a client's
-// set_mode all land here exactly as they do on cursor, whose three ids these
-// are. The harness is asked outside s.mu, as SetModel asks it: entering plan
-// mode touches the file system.
+// set_mode all land here exactly as they do on any provider; the three ids are
+// the vocabulary's canonical names. The harness is asked outside s.mu, as
+// SetModel asks it: entering plan mode touches the file system.
 func (s *nativeSession) SetMode(_ context.Context, cause, modeID string) (SetOutcome, error) {
 	s.mu.Lock()
 	hs, seam := s.hs, s.modeSeam
@@ -3858,8 +3850,7 @@ func (s *nativeSession) emit(ev Event) { s.emitCtx(context.Background(), ev) }
 // the turn has been handed to the harness. That event goes out while the
 // turn's cancel func is already registered, so a consumer that has stopped
 // draining would otherwise hold a prompt the user cancelled with Esc — where
-// every other event of a turn can only hold back the turn. The live session
-// publishes its own EventCommand for the same reason (live.go).
+// every other event of a turn can only hold back the turn.
 //
 // Delivery is the event log's Publish, on this goroutine, so a call that
 // returned true has its event in Events()'s buffer; Publish reads ev before it

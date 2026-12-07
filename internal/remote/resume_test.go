@@ -175,7 +175,7 @@ func lineIndex(tp *tap, l wireLine) int {
 func TestAResentCommandStillRunningIsWaitedOut(t *testing.T) {
 	store := newGateStore()
 	tp := newTap(t)
-	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "cursor"}))
+	h := newHost(t, withIndex(engine.IndexOptions{Store: store, CWD: "/w", Provider: "claude"}))
 	t.Cleanup(store.open)
 	c := dialClient(t, h.path, tp, remote.Options{})
 	first := c.Hello()

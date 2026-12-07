@@ -45,9 +45,9 @@ func TestJoinOr(t *testing.T) {
 		want  string
 	}{
 		{nil, ""},
-		{[]string{"cursor"}, "cursor"},
-		{[]string{"cursor", "grok"}, "cursor or grok"},
-		{[]string{"cursor", "grok", "native"}, "cursor, grok, or native"},
+		{[]string{"grok"}, "grok"},
+		{[]string{"grok", "claude"}, "grok or claude"},
+		{[]string{"grok", "claude", "native"}, "grok, claude, or native"},
 	}
 	for _, c := range cases {
 		if got := joinOr(c.names); got != c.want {
@@ -66,7 +66,7 @@ func TestUnknownProviderErrorNamesEveryProvider(t *testing.T) {
 	if !errors.As(err, &ee) {
 		t.Fatalf("%v", err)
 	}
-	const want = `craze: unknown provider "nosuch" (want cursor, grok, claude, antigravity, codex, or native)`
+	const want = `craze: unknown provider "nosuch" (want grok, claude, antigravity, codex, or native)`
 	if ee.msg != want {
 		t.Fatalf("msg %q, want %q", ee.msg, want)
 	}
@@ -99,7 +99,7 @@ func TestProviderFlagEmptyIsUnset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Provider.Name() != "cursor" || !got.Locked || got.Fallback {
+	if got.Provider.Name() != "grok" || !got.Locked || got.Fallback {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -108,22 +108,22 @@ func TestProviderPrecedence(t *testing.T) {
 	writeCrazeConfig(t, "provider = \"grok\"\n")
 
 	t.Run("flag beats env and config", func(t *testing.T) {
-		t.Setenv("CRAZE_PROVIDER", "grok")
-		got, _, err := providerFor(t, false, "--provider", "cursor")
+		t.Setenv("CRAZE_PROVIDER", "antigravity")
+		got, _, err := providerFor(t, false, "--provider", "claude")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Provider.Name() != "cursor" || !got.Locked {
+		if got.Provider.Name() != "claude" || !got.Locked {
 			t.Fatalf("%+v", got)
 		}
 	})
 	t.Run("env beats config", func(t *testing.T) {
-		t.Setenv("CRAZE_PROVIDER", "cursor")
+		t.Setenv("CRAZE_PROVIDER", "antigravity")
 		got, _, err := providerFor(t, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Provider.Name() != "cursor" || got.Locked {
+		if got.Provider.Name() != "antigravity" || got.Locked {
 			t.Fatalf("%+v", got)
 		}
 	})
@@ -147,10 +147,10 @@ func TestUnknownEnvAndConfigFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Fallback || got.Provider.Name() != "cursor" {
+		if !got.Fallback || got.Provider.Name() != "grok" {
 			t.Fatalf("%+v", got)
 		}
-		if !strings.Contains(stderr, `unknown provider "nosuch"`) {
+		if stderr != "craze: unknown provider \"nosuch\", using grok\n" {
 			t.Fatalf("stderr %q", stderr)
 		}
 	})
@@ -161,23 +161,23 @@ func TestUnknownEnvAndConfigFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Fallback || got.Provider.Name() != "cursor" {
+		if !got.Fallback || got.Provider.Name() != "grok" {
 			t.Fatalf("%+v", got)
 		}
-		if !strings.Contains(stderr, `unknown provider "nosuch"`) {
+		if stderr != "craze: unknown provider \"nosuch\", using grok\n" {
 			t.Fatalf("stderr %q", stderr)
 		}
 	})
 }
 
 func TestFrameIgnoresEnvAndConfigProvider(t *testing.T) {
-	writeCrazeConfig(t, "provider = \"grok\"\n")
-	t.Setenv("CRAZE_PROVIDER", "grok")
+	writeCrazeConfig(t, "provider = \"claude\"\n")
+	t.Setenv("CRAZE_PROVIDER", "claude")
 	got, _, err := providerFor(t, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Provider.Name() != "cursor" || !got.Locked || got.Fallback {
+	if got.Provider.Name() != "grok" || !got.Locked || got.Fallback {
 		t.Fatalf("hermetic %+v", got)
 	}
 	got, _, err = providerFor(t, true, "--provider", "grok")
@@ -270,7 +270,7 @@ func providerNames(list []agent.Provider) []string {
 }
 
 // TestPickerProviders pins the picker's row list: every listed provider —
-// cursor, grok, claude, antigravity and native — whatever is installed, so the picker is never empty
+// grok, claude, antigravity, codex and native — whatever is installed, so the picker is never empty
 // and a provider whose binary is missing is a row with a state
 // (pickerAvailability), not a row left out. Native is in-process, so it is
 // unaffected by PATH or --agent-bin (plan 028 §3.16).
@@ -280,8 +280,8 @@ func providerNames(list []agent.Provider) []string {
 // host happens to have installed or configured.
 func TestPickerProviders(t *testing.T) {
 	t.Setenv("CRAZE_AGENT_BIN", "")
-	cursor, grok := agent.CursorProvider(), agent.GrokProvider()
-	want := []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}
+	agy, grok := agent.AntigravityProvider(), agent.GrokProvider()
+	want := []string{"grok", "claude", "antigravity", "codex", "native"}
 	for _, tc := range []struct {
 		name   string
 		launch agent.Provider
@@ -290,15 +290,15 @@ func TestPickerProviders(t *testing.T) {
 		env    string // CRAZE_AGENT_BIN, the same spelling
 		config string // [agents].grok: "ok", "missing", "relative"
 	}{
-		{name: "nothing installed", launch: cursor},
-		{name: "grok on PATH", launch: cursor, onPath: true},
+		{name: "nothing installed", launch: agy},
+		{name: "grok on PATH", launch: agy, onPath: true},
 		{name: "agent-bin of a grok launch", launch: grok, flag: "ok"},
 		{name: "CRAZE_AGENT_BIN of a grok launch", launch: grok, env: "ok"},
 		{name: "an invalid agent-bin of a grok launch", launch: grok, onPath: true, flag: "missing"},
-		{name: "an invalid agent-bin of a cursor launch", launch: cursor, onPath: true, flag: "missing"},
-		{name: "[agents].grok", launch: cursor, config: "ok"},
-		{name: "a missing [agents].grok", launch: cursor, onPath: true, config: "missing"},
-		{name: "a relative [agents].grok", launch: cursor, onPath: true, config: "relative"},
+		{name: "an invalid agent-bin of an antigravity launch", launch: agy, onPath: true, flag: "missing"},
+		{name: "[agents].grok", launch: agy, config: "ok"},
+		{name: "a missing [agents].grok", launch: agy, onPath: true, config: "missing"},
+		{name: "a relative [agents].grok", launch: agy, onPath: true, config: "relative"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := t.TempDir()
@@ -332,7 +332,7 @@ func TestPickerProviders(t *testing.T) {
 // TestGxIsNoLongerAProvider pins the upgrade path of the removed gx provider
 // at all three precedence levels: --provider gx is an unknown provider (exit
 // 2), while CRAZE_PROVIDER=gx and config.toml's provider = "gx" warn and fall
-// back to cursor, as any unknown id does — a config written before the
+// back to grok, as any unknown id does — a config written before the
 // removal still starts a session.
 func TestGxIsNoLongerAProvider(t *testing.T) {
 	t.Setenv("CRAZE_AGENT_BIN", "")
@@ -346,7 +346,7 @@ func TestGxIsNoLongerAProvider(t *testing.T) {
 		cmd.SetArgs([]string{"prompt", "--provider", "gx", "hi"})
 		err := cmd.Execute()
 		var ee *exitError
-		if !errors.As(err, &ee) || ee.code != 2 || ee.msg != `craze: unknown provider "gx" (want cursor, grok, claude, antigravity, codex, or native)` {
+		if !errors.As(err, &ee) || ee.code != 2 || ee.msg != `craze: unknown provider "gx" (want grok, claude, antigravity, codex, or native)` {
 			t.Fatalf("%v", err)
 		}
 	})
@@ -357,7 +357,7 @@ func TestGxIsNoLongerAProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Fallback || got.Provider.Name() != "cursor" || !strings.Contains(stderr, `unknown provider "gx"`) {
+		if !got.Fallback || got.Provider.Name() != "grok" || !strings.Contains(stderr, `unknown provider "gx"`) {
 			t.Fatalf("%+v stderr %q", got, stderr)
 		}
 	})
@@ -368,7 +368,7 @@ func TestGxIsNoLongerAProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Fallback || got.Provider.Name() != "cursor" || !strings.Contains(stderr, `unknown provider "gx"`) {
+		if !got.Fallback || got.Provider.Name() != "grok" || !strings.Contains(stderr, `unknown provider "gx"`) {
 			t.Fatalf("%+v stderr %q", got, stderr)
 		}
 	})
@@ -412,7 +412,7 @@ func TestPromptPersistsGrokProviderKeepingOtherKeys(t *testing.T) {
 // (persistProvider/SaveProvider), which through H7 a hidden provider never
 // did (TestPersistProviderSkipsAHiddenProvider, above).
 func TestNativeIsListedAndPersistable(t *testing.T) {
-	if got, want := agent.ProviderNames(), []string{"cursor", "grok", "claude", "antigravity", "codex", "native"}; !reflect.DeepEqual(got, want) {
+	if got, want := agent.ProviderNames(), []string{"grok", "claude", "antigravity", "codex", "native"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ProviderNames %q, want %q", got, want)
 	}
 	native, err := agent.ProviderByName("native")
@@ -444,7 +444,7 @@ func TestNativeIsListedAndPersistable(t *testing.T) {
 // one — it runs inside craze. Every command that takes the flag says which are
 // the ACP agents craze spawns and which runs inside craze.
 func TestProviderFlagUsageSaysWhatRunsWhere(t *testing.T) {
-	const want = "provider: cursor, grok, claude, antigravity (ACP agents), codex (codex app-server), or native (runs inside craze)"
+	const want = "provider: grok, claude, antigravity (ACP agents), codex (codex app-server), or native (runs inside craze)"
 	root := NewRootCmd()
 	for _, path := range [][]string{nil, {"prompt"}, {"frame"}} {
 		cmd, _, err := root.Find(path)
@@ -460,7 +460,7 @@ func TestProviderFlagUsageSaysWhatRunsWhere(t *testing.T) {
 		}
 	}
 	// A registry of ACP agents alone names no harness.
-	if got := providerUsage([]agent.Provider{agent.CursorProvider(), agent.GrokProvider()}); got != "provider: cursor, grok (ACP agents)" {
+	if got := providerUsage([]agent.Provider{agent.GrokProvider(), agent.ClaudeProvider()}); got != "provider: grok, claude (ACP agents)" {
 		t.Fatalf("ACP agents alone: %q", got)
 	}
 }

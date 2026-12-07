@@ -2,11 +2,11 @@
   │help                              │  
   │sending and editing               │  
   │  enter             send the draf…│  
-  │  ctrl+l            send now, c… ▼│  
+  │  ctrl+l            add to the … ▼│  
   │↑↓ · pgup/pgdn · esc closes       │  
   ╰──────────────────────────────────╯  
 ──────────────────────────────── craze ─
 ❯ message  / for commands               
 ────────────────────────────────────────
-ws │ cursor │ Grok (medium) │ 0m        
+ws │ grok │ Grok (medium) │ 0m          
 ◆ agent · ▸▸ bypass permissions on      

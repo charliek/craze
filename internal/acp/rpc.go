@@ -13,6 +13,7 @@ const (
 
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
+	CodeInternalError  = -32603
 )
 
 type Message struct {
@@ -68,10 +69,10 @@ func (e *RPCError) ErrorInfo() errkind.Info {
 }
 
 // DataMessage is the error's data read as the text an agent put there, in
-// either of the two shapes the agents use: cursor's object carrying a message
+// either of the two shapes agents use: an object carrying a message
 // (`{"message": "Unknown model config option: effort"}`), and grok's bare string
 // (`"unknown model id"`). It is "" for no data or for any other shape. The two
-// -32602 refusals cursor has for a settings call differ in nothing else, so this
+// -32602 refusals an agent has for a settings call may differ in nothing else, so this
 // is what a caller tells them apart by (plan 025 X1.3, X2).
 func (e *RPCError) DataMessage() string {
 	if e == nil {

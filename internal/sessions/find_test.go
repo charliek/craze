@@ -10,9 +10,9 @@ import "testing"
 func TestFindNamesARowByItsKeyInAnyWorkspace(t *testing.T) {
 	legacyIndex(t)
 	s := Store{KnownProvider: func(id string) bool { return id != "gone" }}
-	row, ok, err := s.Find("cursor", "old")
+	row, ok, err := s.Find("claude", "old")
 	if err != nil || !ok {
-		t.Fatalf("Find(cursor, old) = %+v, %v, %v", row, ok, err)
+		t.Fatalf("Find(claude, old) = %+v, %v, %v", row, ok, err)
 	}
 	if row.CWD != "/ws" || row.Title != "legacy" || row.CrazeID != "" {
 		t.Fatalf("the legacy row read %+v", row)
@@ -20,7 +20,7 @@ func TestFindNamesARowByItsKeyInAnyWorkspace(t *testing.T) {
 	if row, ok, _ := s.Find("grok", "new"); !ok || row.CrazeID != "018f-held" {
 		t.Fatalf("Find(grok, new) = %+v, %v", row, ok)
 	}
-	for _, k := range [][2]string{{"cursor", "new"}, {"grok", "old"}, {"cursor", "missing"}, {"gone", "old"}} {
+	for _, k := range [][2]string{{"claude", "new"}, {"grok", "old"}, {"claude", "missing"}, {"gone", "old"}} {
 		if row, ok, err := s.Find(k[0], k[1]); ok || err != nil {
 			t.Fatalf("Find(%s, %s) = %+v, %v, %v; want none", k[0], k[1], row, ok, err)
 		}

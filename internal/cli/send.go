@@ -17,6 +17,7 @@ import (
 	"github.com/charliek/craze/internal/errkind"
 	"github.com/charliek/craze/internal/protocol"
 	"github.com/charliek/craze/internal/remote"
+	"github.com/charliek/craze/internal/retired"
 	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
 )
@@ -263,7 +264,10 @@ var sendDialling = func(rundir.Entry) {}
 // again, by matchSession's tiers over the craze ids — exact, a suffix, a
 // prefix, each past the first needing four characters. exact, when set, is
 // the one craze id to take (a live host's session). None is `no session
-// <id>`; several are exit 1, naming them.
+// <id>` — but a retired provider's session (plan 060 A2) named by its whole
+// craze id is explained with its note, as craze new --load explains it; its
+// rows are no candidate, so only an exact name reaches one. Several are exit
+// 1, naming them.
 func sendIndexRow(id, exact string) (sessions.Row, error) {
 	rows, err := (&sessions.Store{KnownProvider: knownProvider}).ByCrazeID()
 	if err != nil {
@@ -279,6 +283,11 @@ func sendIndexRow(id, exact string) (sessions.Row, error) {
 	matches := matchCrazeID(ids, id)
 	switch len(matches) {
 	case 0:
+		if row, ok := rows[id]; ok {
+			if note := retired.Note(row.Provider); note != "" {
+				return sessions.Row{}, kindf(errkind.Config, "%s: that session's provider %q is not one this craze can resume; %s", sendWhat, row.Provider, note)
+			}
+		}
 		return sessions.Row{}, kindf(errkind.Config, "%s: no session %s", sendWhat, id)
 	case 1:
 		return rows[matches[0]], nil

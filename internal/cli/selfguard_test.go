@@ -24,8 +24,9 @@ func sameProvider(p string) string {
 }
 
 // markers sets the caller markers for one case: "" unsets one. Optional
-// variadic values are ANTIGRAVITY_AGENT and CODEX_THREAD_ID.
-func markers(t *testing.T, session, claudeCode, cursorAgent string, extra ...string) {
+// variadic values are ANTIGRAVITY_AGENT and CODEX_THREAD_ID. CURSOR_AGENT is
+// always unset (a case that wants it sets it after).
+func markers(t *testing.T, session, claudeCode, grokAgent string, extra ...string) {
 	t.Helper()
 	agy, codex := "", ""
 	if len(extra) > 0 {
@@ -37,7 +38,8 @@ func markers(t *testing.T, session, claudeCode, cursorAgent string, extra ...str
 	for name, v := range map[string]string{
 		agent.SessionProviderEnv: session,
 		claudeCodeEnv:            claudeCode,
-		cursorAgentEnv:           cursorAgent,
+		grokAgentEnv:             grokAgent,
+		"CURSOR_AGENT":           "",
 		antigravityAgentEnv:      agy,
 		codexThreadEnv:           codex,
 	} {
@@ -48,30 +50,41 @@ func markers(t *testing.T, session, claudeCode, cursorAgent string, extra ...str
 	}
 }
 
-// TestCallerProviderMarkers: CRAZE_SESSION_PROVIDER first, whatever else is
-// set; then Claude Code's CLAUDECODE=1 or cursor-agent's CURSOR_AGENT alone;
-// both together (one launched the other, each inherits the other's) name no
-// caller, and neither does a CLAUDECODE that is not 1.
+// TestCallerProviderMarkers (plan 060 A7): CRAZE_SESSION_PROVIDER first,
+// whatever else is set; then Claude Code's CLAUDECODE=1 or grok's
+// GROK_AGENT=1 alone — exactly "1": "true", "grok" or any other value names
+// no caller — both together (one launched the other, each inherits the
+// other's) name no caller, and neither does a CLAUDECODE that is not 1.
+// CURSOR_AGENT is never read: alone it names nobody, and beside GROK_AGENT=1
+// (the unified build sets both) the caller is grok.
 func TestCallerProviderMarkers(t *testing.T) {
 	for _, tc := range []struct {
-		name                         string
-		session, claudeCode, cursorA string
-		want                         string
+		name                       string
+		session, claudeCode, grokA string
+		cursorAgent                string
+		want                       string
 	}{
-		{"nothing", "", "", "", ""},
-		{"Claude Code", "", "1", "", "claude"},
-		{"CLAUDECODE not 1", "", "0", "", ""},
-		{"cursor-agent", "", "", "1", "cursor"},
-		{"cursor-agent, any value", "", "", "cli", "cursor"},
-		{"both env markers: ambiguous", "", "1", "1", ""},
-		{"the session marker alone", "grok", "", "", "grok"},
-		{"the session marker beats CLAUDECODE", "cursor", "1", "", "cursor"},
-		{"the session marker beats CURSOR_AGENT", "native", "", "1", "native"},
-		{"the session marker settles the ambiguity", "claude", "1", "1", "claude"},
-		{"a blank session marker is none", "  ", "1", "", "claude"},
+		{"nothing", "", "", "", "", ""},
+		{"Claude Code", "", "1", "", "", "claude"},
+		{"CLAUDECODE not 1", "", "0", "", "", ""},
+		{"grok", "", "", "1", "", "grok"},
+		{"GROK_AGENT true is none", "", "", "true", "", ""},
+		{"GROK_AGENT grok is none", "", "", "grok", "", ""},
+		{"CURSOR_AGENT alone is none", "", "", "", "1", ""},
+		{"CURSOR_AGENT beside GROK_AGENT=1 is grok", "", "", "1", "1", "grok"},
+		{"CURSOR_AGENT beside CLAUDECODE is claude", "", "1", "", "1", "claude"},
+		{"both env markers: ambiguous", "", "1", "1", "", ""},
+		{"the session marker alone", "grok", "", "", "", "grok"},
+		{"the session marker beats CLAUDECODE", "antigravity", "1", "", "", "antigravity"},
+		{"the session marker beats GROK_AGENT", "native", "", "1", "", "native"},
+		{"the session marker settles the ambiguity", "claude", "1", "1", "", "claude"},
+		{"a blank session marker is none", "  ", "1", "", "", "claude"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			markers(t, tc.session, tc.claudeCode, tc.cursorA)
+			markers(t, tc.session, tc.claudeCode, tc.grokA)
+			if tc.cursorAgent != "" {
+				t.Setenv("CURSOR_AGENT", tc.cursorAgent)
+			}
 			if got := callerProvider(os.Getenv); got != tc.want {
 				t.Fatalf("callerProvider = %q, want %q", got, tc.want)
 			}
@@ -84,20 +97,20 @@ func TestCallerProviderMarkers(t *testing.T) {
 // unknown, and CRAZE_SESSION_PROVIDER still wins.
 func TestCallerProviderAntigravityMarker(t *testing.T) {
 	for _, tc := range []struct {
-		name                        string
-		session, claudeCode, cursor string
-		agy, want                   string
+		name                      string
+		session, claudeCode, grok string
+		agy, want                 string
 	}{
 		{"alone", "", "", "", "1", "antigravity"},
 		{"with CLAUDECODE", "", "1", "", "1", ""},
-		{"with CURSOR_AGENT", "", "", "1", "1", ""},
+		{"with GROK_AGENT", "", "", "1", "1", ""},
 		{"all three", "", "1", "1", "1", ""},
-		{"claude and cursor, no agy", "", "1", "1", "", ""},
+		{"claude and grok, no agy", "", "1", "1", "", ""},
 		{"the session marker wins", "grok", "", "", "1", "grok"},
 		{"the session marker settles the ambiguity", "antigravity", "1", "", "1", "antigravity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			markers(t, tc.session, tc.claudeCode, tc.cursor, tc.agy)
+			markers(t, tc.session, tc.claudeCode, tc.grok, tc.agy)
 			if got := callerProvider(os.Getenv); got != tc.want {
 				t.Fatalf("callerProvider = %q, want %q", got, tc.want)
 			}
@@ -110,19 +123,19 @@ func TestCallerProviderAntigravityMarker(t *testing.T) {
 // aside, and CRAZE_SESSION_PROVIDER still wins.
 func TestCallerProviderCodexMarker(t *testing.T) {
 	for _, tc := range []struct {
-		name                        string
-		session, claudeCode, cursor string
-		agy, codex, want            string
+		name                      string
+		session, claudeCode, grok string
+		agy, codex, want          string
 	}{
 		{"alone", "", "", "", "", "019d-thread", "codex"},
 		{"with CLAUDECODE", "", "1", "", "", "019d-thread", ""},
-		{"with CURSOR_AGENT", "", "", "1", "", "019d-thread", ""},
+		{"with GROK_AGENT", "", "", "1", "", "019d-thread", ""},
 		{"with ANTIGRAVITY_AGENT", "", "", "", "1", "019d-thread", ""},
 		{"session marker wins", "claude", "", "", "", "019d-thread", "claude"},
 		{"session marker settles ambiguity", "codex", "1", "", "", "019d-thread", "codex"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			markers(t, tc.session, tc.claudeCode, tc.cursor, tc.agy, tc.codex)
+			markers(t, tc.session, tc.claudeCode, tc.grok, tc.agy, tc.codex)
 			if got := callerProvider(os.Getenv); got != tc.want {
 				t.Fatalf("callerProvider = %q, want %q", got, tc.want)
 			}
@@ -147,7 +160,7 @@ func TestSelfDelegationVerdict(t *testing.T) {
 	if !errors.As(err, &ee) || ee.code != 2 || ee.msg != sameProvider("claude") || ee.ErrorInfo().Kind != errkind.Usage {
 		t.Fatalf("claude from Claude Code: %#v", err)
 	}
-	for _, target := range []string{"cursor", "grok", "native", "", "nosuch"} {
+	for _, target := range []string{"antigravity", "grok", "native", "", "nosuch"} {
 		if err := selfDelegation(target, false); err != nil {
 			t.Errorf("%q from Claude Code: %v", target, err)
 		}
@@ -155,12 +168,12 @@ func TestSelfDelegationVerdict(t *testing.T) {
 	if err := selfDelegation("claude", true); err != nil {
 		t.Errorf("--allow-same-provider: %v", err)
 	}
-	markers(t, "cursor", "1", "")
+	markers(t, "grok", "1", "")
 	if err := selfDelegation("claude", false); err != nil {
-		t.Errorf("claude from a cursor session Claude Code started: %v", err)
+		t.Errorf("claude from a grok session Claude Code started: %v", err)
 	}
-	if err := selfDelegation("cursor", false); err == nil || err.Error() != sameProvider("cursor") {
-		t.Errorf("cursor from a cursor session: %v", err)
+	if err := selfDelegation("grok", false); err == nil || err.Error() != sameProvider("grok") {
+		t.Errorf("grok from a grok session: %v", err)
 	}
 	markers(t, "", "", "")
 	if err := selfDelegation("claude", false); err != nil {
@@ -171,7 +184,9 @@ func TestSelfDelegationVerdict(t *testing.T) {
 // TestNewGuardOnTheHubsDefault: plain craze new with no --provider checks the
 // hub's default — and only when there is a caller to check it against — binds
 // a default that passes into the create, and leaves none, or an unknown one,
-// to the hub's own refusal. --allow-same-provider asks nothing.
+// to the hub's own refusal; a retired one is checked as its successor and
+// never bound. --allow-same-provider asks nothing. Negative control:
+// newTargetOf answering a retired id as it is, bound, fails the cursor cases.
 func TestNewGuardOnTheHubsDefault(t *testing.T) {
 	asked := 0
 	def := func(id string) func() string {
@@ -185,19 +200,30 @@ func TestNewGuardOnTheHubsDefault(t *testing.T) {
 	if _, err := newGuard(&newFlags{}, "", def("claude")); err == nil || err.Error() != sameProvider("claude") {
 		t.Fatalf("a claude default from Claude Code: %v", err)
 	}
-	if got, err := newGuard(&newFlags{}, "", def("cursor")); err != nil || got != "cursor" {
-		t.Fatalf("a cursor default: %q %v, want it bound", got, err)
+	if got, err := newGuard(&newFlags{}, "", def("grok")); err != nil || got != "grok" {
+		t.Fatalf("a grok default: %q %v, want it bound", got, err)
 	}
 	for _, id := range []string{"", "nosuch"} {
 		if got, err := newGuard(&newFlags{}, "", def(id)); err != nil || got != "" {
 			t.Fatalf("default %q: %q %v, want the hub's own answer", id, got, err)
 		}
 	}
+	// A retired default (plan 060 A2) is checked as its successor, and
+	// passing, is left to the hub, never bound: named, its session would
+	// save it as the default.
+	if got, err := newGuard(&newFlags{}, "", def("cursor")); err != nil || got != "" {
+		t.Fatalf("a cursor default from Claude Code: %q %v, want it checked as grok and left to the hub", got, err)
+	}
+	markers(t, "", "", "1")
+	if _, err := newGuard(&newFlags{}, "", def("cursor")); err == nil || err.Error() != sameProvider("grok") {
+		t.Fatalf("a cursor default from grok: %v, want the refusal of grok", err)
+	}
+	markers(t, "", "1", "")
 	asked = 0
 	if got, err := newGuard(&newFlags{allowSame: true}, "", def("claude")); err != nil || got != "" || asked != 0 {
 		t.Fatalf("--allow-same-provider: %q %v, asked %d", got, err, asked)
 	}
-	if got, err := newGuard(&newFlags{}, "claude", def("cursor")); err == nil || got != "claude" || asked != 0 {
+	if got, err := newGuard(&newFlags{}, "claude", def("grok")); err == nil || got != "claude" || asked != 0 {
 		t.Fatalf("--provider claude: %q %v, asked %d", got, err, asked)
 	}
 }
@@ -232,9 +258,9 @@ func TestNewGuardEachPath(t *testing.T) {
 	isolateRunEnv(t)
 	// Every agent binary points nowhere, so a path the guard failed to stop
 	// fails to start rather than run a real agent.
-	agents := "\n[agents]\ncursor = \"/nonexistent/agent\"\nclaude = \"/nonexistent/agent\"\n"
+	agents := "\n[agents]\ngrok = \"/nonexistent/agent\"\nclaude = \"/nonexistent/agent\"\n"
 	writeFileT(t, filepath.Join(os.Getenv("CRAZE_HOME"), "config.toml"), "provider = \"claude\"\n"+agents)
-	t.Setenv("CRAZE_PROVIDER", "cursor")
+	t.Setenv("CRAZE_PROVIDER", "grok")
 	markers(t, "", "1", "")
 	for _, asJSON := range []bool{false, true} {
 		j := func(argv ...string) []string {
@@ -246,9 +272,9 @@ func TestNewGuardEachPath(t *testing.T) {
 		stdout, stderr, code := guardRun(t, j("--provider", "claude", "-C", ws, "hi")...)
 		wantRefused(t, "--provider claude", "claude", stdout, stderr, code, asJSON)
 		stdout, stderr, code = guardRun(t, j("-C", ws, "hi")...)
-		wantRefused(t, "the configured default, CRAZE_PROVIDER cursor", "claude", stdout, stderr, code, asJSON)
+		wantRefused(t, "the configured default, CRAZE_PROVIDER grok", "claude", stdout, stderr, code, asJSON)
 		stdout, stderr, code = guardRun(t, j("--wait", "-C", ws, "hi")...)
-		wantRefused(t, "--wait on config.toml's default, CRAZE_PROVIDER cursor", "claude", stdout, stderr, code, asJSON)
+		wantRefused(t, "--wait on config.toml's default, CRAZE_PROVIDER grok", "claude", stdout, stderr, code, asJSON)
 		stdout, stderr, code = guardRun(t, j("--wait", "--provider", "claude", "-C", ws, "hi")...)
 		wantRefused(t, "--wait --provider claude", "claude", stdout, stderr, code, asJSON)
 	}
@@ -262,14 +288,14 @@ func TestNewGuardEachPath(t *testing.T) {
 		t.Fatalf("the refused run removed its prompt file: %v", err)
 	}
 
-	// From a cursor session, the cursor default refused and claude let by.
-	writeFileT(t, filepath.Join(os.Getenv("CRAZE_HOME"), "config.toml"), "provider = \"cursor\"\n"+agents)
+	// From a grok session, the grok default refused and claude let by.
+	writeFileT(t, filepath.Join(os.Getenv("CRAZE_HOME"), "config.toml"), "provider = \"grok\"\n"+agents)
 	t.Setenv("CRAZE_PROVIDER", "claude")
-	markers(t, "cursor", "1", "")
+	markers(t, "grok", "1", "")
 	stdout, stderr, code = guardRun(t, "--wait", "-C", ws, "hi")
-	wantRefused(t, "--wait on a cursor default from cursor", "cursor", stdout, stderr, code, false)
+	wantRefused(t, "--wait on a grok default from grok", "grok", stdout, stderr, code, false)
 	stdout, stderr, code = guardRun(t, "-C", ws, "hi")
-	wantRefused(t, "plain new on a cursor default from cursor", "cursor", stdout, stderr, code, false)
+	wantRefused(t, "plain new on a grok default from grok", "grok", stdout, stderr, code, false)
 
 	// --load: the saved row's provider.
 	writeSavedIndex(t, savedRow("0199c0de-aaaa-7000-8000-0000aaaa1111", "claude", "s-a", ws, "", time.Minute))
@@ -284,7 +310,7 @@ func TestNewGuardEachPath(t *testing.T) {
 // here a failure past the guard, never the refusal: the hub a test binary
 // cannot start (plain new, --load), or a -C that is no directory (--wait,
 // which checks it after the guard). --allow-same-provider passes every path,
-// and a cursor marker beside CLAUDECODE=1 may target claude.
+// and a grok session marker beside CLAUDECODE=1 may target claude.
 func TestNewGuardPasses(t *testing.T) {
 	_, ws := serveHome(t)
 	isolateRunEnv(t)
@@ -300,9 +326,9 @@ func TestNewGuardPasses(t *testing.T) {
 		{"--allow-same-provider, plain", "", []string{"--allow-same-provider", "--provider", "claude", "-C", ws, "hi"}, false},
 		{"--allow-same-provider, --wait", "", []string{"--wait", "--allow-same-provider", "--provider", "claude", "-C", missing, "hi"}, true},
 		{"--allow-same-provider, --load", "", []string{"--load", "aaaa1111", "--allow-same-provider"}, false},
-		{"a cursor session Claude Code started, plain", "cursor", []string{"--provider", "claude", "-C", ws, "hi"}, false},
-		{"a cursor session Claude Code started, --wait", "cursor", []string{"--wait", "--provider", "claude", "-C", missing, "hi"}, true},
-		{"a cursor session Claude Code started, --load", "cursor", []string{"--load", "aaaa1111"}, false},
+		{"a grok session Claude Code started, plain", "grok", []string{"--provider", "claude", "-C", ws, "hi"}, false},
+		{"a grok session Claude Code started, --wait", "grok", []string{"--wait", "--provider", "claude", "-C", missing, "hi"}, true},
+		{"a grok session Claude Code started, --load", "grok", []string{"--load", "aaaa1111"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			markers(t, tc.session, "1", "")

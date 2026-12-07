@@ -18,7 +18,7 @@ func TestDeriveGatesOnReady(t *testing.T) {
 		"error before ready": {Errored: true, Err: "boom"},
 		"working in replay":  {Working: true},
 		"foreign in replay":  {ForeignTurn: true},
-		"idle with identity": {NoTurnYet: true, SessionID: "s", Provider: "cursor", Model: "m"},
+		"idle with identity": {NoTurnYet: true, SessionID: "s", Provider: "grok", Model: "m"},
 	} {
 		if s, ok := Derive(in); ok {
 			t.Errorf("%s: published %+v before the session was ready", name, s)
@@ -112,8 +112,8 @@ func TestDeriveDetailsAndMessages(t *testing.T) {
 		{"start failed detail wins over error", Input{StartFailed: true, Errored: true},
 			Status{Kind: Failed, Message: "turn failed", Detail: DetailStartFailed}},
 
-		{"identity carried and trimmed", Input{Ready: true, SessionID: " sess-1 ", Provider: "  cursor\t", Model: " gpt-5 "},
-			Status{Kind: Idle, Detail: DetailStop, SessionID: " sess-1 ", Provider: "cursor", Model: "gpt-5"}},
+		{"identity carried and trimmed", Input{Ready: true, SessionID: " sess-1 ", Provider: "  grok\t", Model: " gpt-5 "},
+			Status{Kind: Idle, Detail: DetailStop, SessionID: " sess-1 ", Provider: "grok", Model: "gpt-5"}},
 	} {
 		s, ok := Derive(tc.in)
 		if !ok || s != tc.want {

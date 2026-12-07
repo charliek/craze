@@ -39,17 +39,14 @@ const (
 	PluginKindAgent   = "agent"
 )
 
-// PluginEntry is one command or skill a plugin ships, found on disk by the
-// provider's rules. Plugin is the plugin id (the cache directory, the key
-// before "@" in installed_plugins.json, or the manifest name), never the
-// marketplace. Kind is PluginKindCommand or PluginKindSkill. Path is the
-// markdown file, Root the plugin's install directory (what
-// ${CLAUDE_PLUGIN_ROOT} means).
+// PluginEntry is one command or skill found on disk by native's discovery.
+// Plugin is the plugin id (the key before "@" in installed_plugins.json, or
+// native's project/user pseudo id), never the marketplace. Kind is
+// PluginKindCommand or PluginKindSkill. Path is the markdown file, Root the
+// plugin's install directory (what ${CLAUDE_PLUGIN_ROOT} means).
 //
 // The last three are read off the frontmatter under the native parse option
-// only (§3.2) and are the zero value for every provider that loads its own
-// content: cursor's rows are what cursor's loader would offer, and a field
-// cursor never fills cannot change one.
+// only (§3.2).
 type PluginEntry struct {
 	Plugin, Name, Description, Body, Path, Root, Kind string
 	// WhenToUse is the frontmatter's when-to-use, the sentence that says when
@@ -67,40 +64,13 @@ type PluginEntry struct {
 	NoModel bool
 }
 
-// PluginScan is where a provider's plugin content comes from. The zero value
-// means the provider needs no scan and ignores Options.PluginDirs: grok
-// advertises every plugin skill over ACP and expands it itself, so craze
-// walking a cache on its behalf could only produce rows the agent would not
-// honour. Cursor's ACP server never loads a plugin at all, which is why
-// everything below exists.
+// PluginScan is where native's plugin content comes from (sources.go): Claude
+// Code's installed plugins. The ACP providers advertise their plugin skills
+// over the wire and expand them themselves, so none of them is scanned; the
+// ACP plugin pipeline that read --plugin-dir and cursor's cache left with the
+// cursor provider (plan 060 A5).
 type PluginScan struct {
-	Dirs          bool // honour Options.PluginDirs
-	CursorCache   bool // ~/.cursor/plugins/cache/<mkt>/<plugin>/<ver>/ with .cache-complete
 	ClaudePlugins bool // ~/.claude/plugins/installed_plugins.json ∩ enabledPlugins
-}
-
-// DiscoverPlugins is the provider-owned plugin catalog: the commands and skills
-// the provider's own loader would find on this machine, in the provider's
-// source order, deduped by the qualified key plugin:name with the first source
-// winning. workspace is the session's directory (relative dirs resolve against
-// it and the Claude project scope is compared to it), home the directory the
-// caches live under.
-//
-// It never fails. A cache directory that is half-written, a settings file that
-// is not JSON and a --plugin-dir that is not there all contribute nothing; a
-// session is better off without a plugin than refusing to start over one.
-func DiscoverPlugins(scan PluginScan, workspace, home string, dirs []string) []PluginEntry {
-	return discoverPlugins(scan, workspace, home, dirs, nil)
-}
-
-// discoverPlugins is DiscoverPlugins with somewhere to put the one diagnostic
-// the design asks for (§3.1: a --plugin-dir that is not a directory is a line,
-// not an error). The exported signature is pinned and carries no writer, so the
-// session passes its own sink through here instead.
-func discoverPlugins(scan PluginScan, workspace, home string, dirs []string, warn func(string)) []PluginEntry {
-	d := newPluginDiscovery(workspace, home, warn)
-	d.scanSources(scan, dirs)
-	return d.out
 }
 
 // newPluginDiscovery starts one scan. It is separate from the source loop below
@@ -116,15 +86,8 @@ func newPluginDiscovery(workspace, home string, warn func(string)) *pluginDiscov
 	}
 }
 
-// scanSources runs the sources a PluginScan asks for, in the order that decides
-// who wins a qualified key.
-func (d *pluginDiscovery) scanSources(scan PluginScan, dirs []string) {
-	if scan.Dirs {
-		d.scanDirs(dirs)
-	}
-	if scan.CursorCache {
-		d.scanCursorCache()
-	}
+// scanSources runs the sources a PluginScan asks for.
+func (d *pluginDiscovery) scanSources(scan PluginScan) {
 	if scan.ClaudePlugins {
 		d.scanClaudePlugins()
 	}
@@ -143,24 +106,23 @@ type pluginDiscovery struct {
 	// real plugin shipping either id would otherwise take entries under a
 	// spelling the menu and the expansion path already mean something else by.
 	skipID func(id string) bool
-	// parse is how every entry file of this run is read. The zero value is
-	// cursor's reading and is what newPluginDiscovery leaves here, so a
-	// provider scan is byte-identical; native sets its own before any source
-	// runs, because a plugin's entries go into the same list as its workspace's
-	// and its user's and have to answer the same questions — a Hidden skill
-	// kept rather than dropped, WhenToUse and NoModel filled for the
-	// model-facing catalog, one diagnostic for a file whose name craze could
-	// never offer. Three sources parsed two different ways would be one list
-	// whose rows meant different things depending on where they came from.
+	// parse is how every entry file of this run is read. newPluginDiscovery
+	// leaves the zero value, the plain reading (pluginParseOpts); native sets
+	// its own before any source runs, because a plugin's entries go into the
+	// same list as its workspace's and its user's and have to answer the same
+	// questions — a Hidden skill kept rather than dropped, WhenToUse and NoModel
+	// filled for the model-facing catalog, one diagnostic for a file whose name
+	// craze could never offer. Three sources parsed two different ways would be
+	// one list whose rows meant different things depending on where they came
+	// from.
 	parse pluginParseOpts
 	// dedupeFiles turns on the os.SameFile check in readFile, and files is what
-	// that check has seen. It is off for cursor, whose budget accounting and
-	// results are a promise craze has already made, and on for native, whose
-	// three sources can reach one inode by several routes: a home directory
-	// that is also a chain directory offers every user skill twice, under two
-	// different plugin:name keys, and a hard link — or two plugin roots
-	// exposing one file — does the same inside a single source. A path compare
-	// would miss both, and a case-insensitive volume besides.
+	// that check has seen. newPluginDiscovery leaves it off; native turns it on,
+	// because its three sources can reach one inode by several routes: a home
+	// directory that is also a chain directory offers every user skill twice,
+	// under two different plugin:name keys, and a hard link — or two plugin
+	// roots exposing one file — does the same inside a single source. A path
+	// compare would miss both, and a case-insensitive volume besides.
 	dedupeFiles bool
 	files       []os.FileInfo
 	seen        map[string]struct{}
@@ -191,9 +153,9 @@ func (d *pluginDiscovery) note(format string, args ...any) {
 }
 
 // addPlugin reads one plugin root under the id it is known by. The qualified
-// key is what dedupes, so the same plugin id reached through two marketplaces —
-// or through a --plugin-dir and a cache — contributes its entries once, and a
-// command beats a skill of the same name because rootEntries offers it first.
+// key is what dedupes, so the same plugin id reached through two marketplaces
+// contributes its entries once, and a command beats a skill of the same name
+// because rootEntries offers it first.
 func (d *pluginDiscovery) addPlugin(id, root string) {
 	if !pluginIDOK(id) || (d.skipID != nil && d.skipID(id)) {
 		return
@@ -216,57 +178,8 @@ func (d *pluginDiscovery) addEntry(e PluginEntry) {
 	d.out = append(d.out, e)
 }
 
-// scanDirs is source 1: the directories the user named, in the order given.
-// A relative path is the workspace's, as cursor-agent's own --plugin-dir is.
-func (d *pluginDiscovery) scanDirs(dirs []string) {
-	seenDir := make(map[string]struct{}, len(dirs))
-	for _, dir := range dirs {
-		if strings.TrimSpace(dir) == "" {
-			continue
-		}
-		path := dir
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(d.workspace, path)
-		}
-		path = filepath.Clean(path)
-		if _, ok := seenDir[path]; ok {
-			continue
-		}
-		seenDir[path] = struct{}{}
-		// os.Stat, not Lstat: a --plugin-dir the user pointed at a symlink is
-		// the directory they meant. Symlinks *inside* it are still skipped.
-		if info, err := os.Stat(path); err != nil || !info.IsDir() {
-			d.note("plugin dir skipped: %s", path)
-			continue
-		}
-		d.addPlugin(pluginDirID(path), path)
-	}
-}
-
-// scanCursorCache is source 2: the marketplace plugins cursor materialised
-// under ~/.cursor/plugins/cache. The .cache-complete sentinel is the proxy for
-// "the install finished", which is the closest thing on disk to enablement: a
-// directory left behind by a failed install has no sentinel and no version.
-func (d *pluginDiscovery) scanCursorCache() {
-	if d.home == "" {
-		return
-	}
-	cache := filepath.Join(d.home, ".cursor", "plugins", "cache")
-	for _, market := range childDirs(cache) {
-		for _, plugin := range childDirs(filepath.Join(cache, market)) {
-			root, ok := completeVersionDir(filepath.Join(cache, market, plugin))
-			if !ok {
-				continue
-			}
-			d.addPlugin(plugin, root)
-		}
-	}
-}
-
-// scanClaudePlugins is source 3: Claude Code's own installed plugins,
-// intersected with what the settings enable. cursor-agent reads the same two
-// files and craze follows its rule exactly (dl in the bundle), including that
-// an absent key is not enabled.
+// scanClaudePlugins is Claude Code's own installed plugins, intersected with
+// what the settings enable, an absent key being not enabled.
 func (d *pluginDiscovery) scanClaudePlugins() {
 	if d.home == "" {
 		return
@@ -291,61 +204,11 @@ func (d *pluginDiscovery) scanClaudePlugins() {
 	}
 }
 
-// pluginDirID is the id a --plugin-dir goes by: the manifest name when the
-// directory declares one, the basename otherwise. Both manifest spellings are
-// read because cursor accepts both.
-func pluginDirID(root string) string {
-	for _, rel := range []string{
-		filepath.Join(".cursor-plugin", "plugin.json"),
-		filepath.Join(".claude-plugin", "plugin.json"),
-	} {
-		data, ok := readCappedFile(filepath.Join(root, rel))
-		if !ok {
-			continue
-		}
-		var manifest struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(data, &manifest) != nil {
-			continue
-		}
-		if name := strings.TrimSpace(manifest.Name); name != "" {
-			return name
-		}
-	}
-	return filepath.Base(root)
-}
-
-// completeVersionDir picks the version of a cached plugin craze reads: the one
-// with the newest mtime among those carrying the .cache-complete sentinel. An
-// exact tie goes to the lexically first name, so the choice is deterministic
-// rather than whatever the filesystem happened to list first. A plugin with no
-// complete version — an empty directory from a failed install — has none.
-func completeVersionDir(pluginDir string) (string, bool) {
-	best := ""
-	var bestMod int64
-	for _, version := range childDirs(pluginDir) {
-		dir := filepath.Join(pluginDir, version)
-		if _, err := os.Stat(filepath.Join(dir, ".cache-complete")); err != nil {
-			continue
-		}
-		info, err := os.Stat(dir)
-		if err != nil {
-			continue
-		}
-		mod := info.ModTime().UnixNano()
-		if best == "" || mod > bestMod {
-			best, bestMod = dir, mod
-		}
-	}
-	return best, best != ""
-}
-
 // childDirs lists the directory entries of dir that are directories, in
-// lexical order. It names both the cached versions of a plugin and the skill
-// directories inside one. Symlinks are not followed (a directory entry reports
-// the link itself, so IsDir is false for one): a link inside a cache is not a
-// version craze has any reason to trust.
+// lexical order: the skill directories of a skills root. Symlinks are not
+// followed (a directory entry reports the link itself, so IsDir is false for
+// one), for pluginSubdir's reason: a link there would read a tree outside the
+// root.
 func childDirs(dir string) []string {
 	ents := readDirCapped(dir)
 	out := make([]string, 0, len(ents))
@@ -432,8 +295,8 @@ func readInstalledPlugins(path string) map[string][]claudeInstall {
 
 // readEnabledPlugins reads one settings file's enabledPlugins map. The keys are
 // the full "<id>@<marketplace>" spelling installed_plugins.json uses. A missing
-// or malformed file is no opinion at all, which under the dl rule means not
-// enabled rather than disabled.
+// or malformed file is no opinion at all, which under the enablement rule
+// (resolveClaudePlugin) means not enabled rather than disabled.
 func readEnabledPlugins(path string) map[string]bool {
 	data, ok := readCappedFile(path)
 	if !ok {
@@ -476,11 +339,11 @@ func claudePluginID(key string) string {
 	return key
 }
 
-// resolveClaudePlugin is cursor's dl rule, spelled out: the workspace settings
-// decide first — false skips outright, true takes the project- or local-scoped
-// install whose projectPath is this workspace — and only a key the workspace
-// says nothing about falls through to the user settings and the user-scoped
-// install. A key neither file mentions is not enabled.
+// resolveClaudePlugin is the enablement rule, spelled out: the workspace
+// settings decide first — false skips outright, true takes the project- or
+// local-scoped install whose projectPath is this workspace — and only a key the
+// workspace says nothing about falls through to the user settings and the
+// user-scoped install. A key neither file mentions is not enabled.
 func resolveClaudePlugin(installs []claudeInstall, key string, ws, user map[string]bool, workspace string) (string, bool) {
 	if on, ok := ws[key]; ok {
 		if !on {
@@ -538,14 +401,14 @@ func absOrSelf(path string) string {
 // rootEntries reads one plugin's conventional layout: commands/*.md at the top
 // level, then skills/*/SKILL.md one level down, each in lexical order. The
 // commands go first so that addPlugin's dedupe, the only one there is, resolves
-// a command and a skill of one name the way cursor's loader does. The files are
+// a command and a skill of one name in the command's favour. The files are
 // read under the run's own parse option, never a fresh zero value: which
 // reading a plugin gets is the scan's decision, not this function's.
 //
 // A native scan with personas on also reads the plugin's persona directory,
 // after the commands and skills (plan 026 §3.4). Those go to the run's persona
-// list and never into what this returns, so the entries — and cursor's scan,
-// whose parse option never asks for the pass — are exactly what they were.
+// list and never into what this returns, so the entries — and a scan whose
+// parse option never asks for the pass — are exactly what they were.
 func (d *pluginDiscovery) rootEntries(id, root string) []PluginEntry {
 	var out []PluginEntry
 	add := func(e PluginEntry, ok bool) {
@@ -576,11 +439,10 @@ func (d *pluginDiscovery) rootEntries(id, root string) []PluginEntry {
 }
 
 // pluginParseOpts is the whole difference between the two readings of one entry
-// file. The zero value is what every provider that loads its own content gets,
-// and it has to stay exactly what it was: cursor's rows are craze's promise
-// about what cursor's loader would offer, so a skill its frontmatter hides is
-// dropped here as cursor drops it, and a name craze cannot offer goes without a
-// word because cursor says nothing either.
+// file. The zero value is the plain reading, the one newPluginDiscovery starts
+// from: a skill its frontmatter hides is dropped, the fields only native reads
+// stay empty, and a name craze cannot offer goes without a word. Native's scan,
+// the only one there is, sets its own (newNativeScan).
 type pluginParseOpts struct {
 	// Native fills PluginEntry's three extra fields and keeps a hidden entry
 	// rather than dropping it: native's menu and its model-facing catalog are
@@ -595,8 +457,7 @@ type pluginParseOpts struct {
 	// Agents is the plugin-relative persona directory (the layout's
 	// PluginAgents) rootEntries reads after a plugin's commands and skills,
 	// with Native, when personas are on; "" is no persona pass, which is the
-	// zero value every provider that loads its own content gets (plan 026
-	// §3.4).
+	// zero value's (plan 026 §3.4).
 	Agents string
 }
 
@@ -630,10 +491,10 @@ func (o pluginParseOpts) fill(e *PluginEntry, meta frontmatter) {
 }
 
 // pluginSubdir is a directory of the conventional layout, or "" when the plugin
-// does not have it. A symlink is refused here even though a --plugin-dir that
-// is itself a symlink is followed: that link is the user pointing at a plugin,
-// while this one is content of a cache craze does not own, and following it
-// would read a tree outside the plugin into a prompt.
+// does not have it. A symlink is refused here even though a plugin root that is
+// itself a symlink is followed (installDir): that link is where the install
+// says the plugin is, while this one is content of a tree craze does not own,
+// and following it would read a tree outside the plugin into a prompt.
 func pluginSubdir(root, name string) string {
 	dir := filepath.Join(root, name)
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
@@ -731,10 +592,10 @@ func (d *pluginDiscovery) readFileInDir(dir, name string) ([]byte, bool) {
 	return data, true
 }
 
-// parsePluginCommand reads a commands/*.md the way cursor's own plugin command
-// loader does: the frontmatter name wins and the file stem is the fallback, the
-// description is the frontmatter's alone, and the content is the body after the
-// frontmatter. argument-hint is deliberately not read (§4).
+// parsePluginCommand reads a commands/*.md: the frontmatter name wins and the
+// file stem is the fallback, the description is the frontmatter's alone, and
+// the content is the body after the frontmatter. argument-hint is deliberately
+// not read (§4).
 func parsePluginCommand(path string, data []byte, opts pluginParseOpts) (PluginEntry, bool) {
 	text := strings.TrimPrefix(string(data), "\ufeff")
 	fm, body, _, err := splitFrontmatter(text)
@@ -768,17 +629,15 @@ func parsePluginCommand(path string, data []byte, opts pluginParseOpts) (PluginE
 	return e, true
 }
 
-// parsePluginSkill reads a plugin's skills/<dir>/SKILL.md. It is deliberately
-// not parseSkillMarkdown: a *plugin* skill is named by its frontmatter first
-// and its directory only as a fallback — the opposite of the project-skill rule
-// cursor uses and craze verified in plan 009 — its description falls back to
-// the first heading and then the first body line, and its content is the whole
-// file, frontmatter included, because that is what cursor attaches.
+// parsePluginSkill reads a plugin's skills/<dir>/SKILL.md. A *plugin* skill is
+// named by its frontmatter first and its directory only as a fallback. It is
+// deliberately not parseSkillMarkdown: its description falls back to the first
+// heading and then the first body line, and its content is the whole file,
+// frontmatter included, which is what an invocation attaches.
 //
-// The name is normalised the way cursor's plugin loader normalises it
-// (lowercased, whitespace runs folded to "-") and then has to pass the strict
-// identifier class, because a name the prompt scanner could never match is a
-// menu row that does nothing.
+// The name is normalised (normalizePluginName: lowercased, whitespace runs
+// folded to "-") and then has to pass the strict identifier class, because a
+// name the prompt scanner could never match is a menu row that does nothing.
 func parsePluginSkill(path string, data []byte, opts pluginParseOpts) (PluginEntry, bool) {
 	text := strings.TrimPrefix(string(data), "\ufeff")
 	fm, body, _, err := splitFrontmatter(text)
@@ -786,10 +645,9 @@ func parsePluginSkill(path string, data []byte, opts pluginParseOpts) (PluginEnt
 		return PluginEntry{}, false
 	}
 	meta := parseFrontmatterLines(fm)
-	// Cursor's loader drops a skill its frontmatter hides, so craze drops it
-	// too and the menu matches what cursor would offer. Native keeps it as a
-	// Hidden entry instead: it stays out of the menu there as well, but it
-	// takes part in naming and it is still listed to the model (§3.2).
+	// The plain reading drops a skill its frontmatter hides. Native keeps it
+	// as a Hidden entry instead: it stays out of the menu there as well, but
+	// it takes part in naming and it is still listed to the model (§3.2).
 	if !meta.Invocable && !opts.Native {
 		return PluginEntry{}, false
 	}
@@ -839,16 +697,16 @@ func skillHeadingDescription(body string) string {
 	return firstBodyLine(body)
 }
 
-// normalizePluginName is cursor's plugin-skill name normalisation as far as the
-// minified bundle showed it: lowercase, with whitespace runs folded to a single
-// "-". Every installed skill is already kebab-case, so the rule only decides
-// what happens to one nobody has installed.
+// normalizePluginName is the plugin-skill name normalisation: lowercase, with
+// whitespace runs folded to a single "-". Every installed skill is already
+// kebab-case, so the rule only decides what happens to one nobody has
+// installed.
 func normalizePluginName(name string) string {
 	return strings.Join(strings.Fields(strings.ToLower(name)), "-")
 }
 
 // pluginNameOK is the one identifier class plugin ids, entry names and the
-// prompt scanner all share: cursor's own command-name class, [A-Za-z0-9_-]+.
+// prompt scanner all share: [A-Za-z0-9_-]+.
 // It is deliberately stricter than skillNameOK, which allows "." and Unicode: a
 // name the scanner cannot match is a row whose Enter would send plain text.
 func pluginNameOK(name string) bool {
@@ -897,11 +755,11 @@ type PluginCommand struct {
 // join it here rather than at the call site so every caller gets the same
 // answer.
 //
-// provisional holds from Start until the agent's first available_commands_update
-// has been applied, and makes every row qualified. Cursor's catalog lands
+// provisional makes every row qualified, for a caller whose agent has not yet
+// sent its first available_commands_update: an agent's catalog can land
 // seconds after session/new, and a bare /simplify accepted in that window would
 // silently change meaning when the agent's own simplify arrives; the qualified
-// spelling cannot.
+// spelling cannot. Native's catalog is its own, so native passes false.
 func ResolvePluginNames(entries []PluginEntry, taken []string, provisional bool) []PluginCommand {
 	if len(entries) == 0 {
 		return nil

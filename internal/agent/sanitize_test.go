@@ -104,7 +104,7 @@ func TestSanitizeText(t *testing.T) {
 		{"del", "a\x7fb", "ab"},
 		{"invalid utf8", "a\xffb", "a�b"},
 		{"keeps valid utf8", "héllo ✓", "héllo ✓"},
-		// Cursor pads its fast label with two zero-width spaces.
+		// A live agent padded its fast label with two zero-width spaces.
 		{"live fast label", "Fast\u200b\u200b", "Fast"},
 		{"word joiner", "a\u2060b", "ab"},
 		{"bom", "\ufeffhello", "hello"},
@@ -127,10 +127,10 @@ func TestSanitizeEveryToolField(t *testing.T) {
 	esc := "\x1b]0;x\x07\x1b[31m"
 	title := esc + "Edit File"
 	tool, _ := s.mergeTool(toolDelta{
-		id:    "id-1",
-		title: &title,
+		id:       "id-1",
+		title:    &title,
+		wireName: esc + "spawn_subagent",
 		rawInput: mustJSON(map[string]any{
-			"_toolName":   "task",
 			"prompt":      esc + "run",
 			"description": esc + "desc",
 		}),
@@ -158,7 +158,7 @@ func TestSanitizeEveryToolField(t *testing.T) {
 	if tool.RawInput != "run" {
 		t.Fatalf("rawInput %q", tool.RawInput)
 	}
-	if tool.ToolName != "task" {
+	if tool.ToolName != "spawn_subagent" {
 		t.Fatalf("toolName %q", tool.ToolName)
 	}
 	if tool.Task == nil || tool.Task.Prompt != "run" || tool.Task.Description != "desc" {

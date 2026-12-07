@@ -132,3 +132,47 @@ func TestCallerAndPanel(t *testing.T) {
 		t.Fatal(res)
 	}
 }
+
+// TestEffortVocabularyNamesNone (plan 060 § B3, B-4): a target's effort and a
+// request's --effort may be none (the unified grok build's and the ChatGPT
+// plan's no-reasoning level) and minimal, below low; a level nothing names is
+// still a config error. ClampEffort walks down to minimal but never clamps to
+// none unless none was asked for (review C1 #4): with nothing at or below the
+// request above none, it takes the first advertised level that is not none,
+// whatever order the model lists its levels in.
+func TestEffortVocabularyNamesNone(t *testing.T) {
+	for _, effort := range []string{"none", "minimal"} {
+		cfg, err := loadText(t, "[targets.sol]\neffort = '"+effort+"'\n")
+		if err != nil || cfg.Targets["sol"].Effort != effort {
+			t.Fatalf("effort %q in config: %+v %v", effort, cfg.Targets["sol"], err)
+		}
+		subscribed := func(string, string) Facts { return Facts{Billing: Subscription} }
+		if _, _, err := Defaults().Resolve(Request{Target: "sol", Effort: effort}, subscribed); err != nil {
+			t.Fatalf("--effort %s: %v", effort, err)
+		}
+	}
+	if _, err := loadText(t, "[targets.sol]\neffort = 'zero'\n"); err == nil {
+		t.Fatal("an effort nothing names was accepted")
+	}
+	if _, _, err := Defaults().Resolve(Request{Target: "sol", Effort: "zero"}, nil); err == nil {
+		t.Fatal("--effort zero was accepted")
+	}
+	for _, tc := range []struct {
+		want   string
+		levels []string
+		got    string
+	}{
+		{"low", []string{"high", "none"}, "high"},
+		{"low", []string{"none", "high"}, "high"},
+		{"none", []string{"none", "high"}, "none"},
+		{"none", []string{"high", "low"}, "high"},
+		{"minimal", []string{"none", "low"}, "low"},
+		{"low", []string{"none", "minimal", "high"}, "minimal"},
+		{"high", []string{"none"}, "none"},
+		{"high", nil, "high"},
+	} {
+		if got := ClampEffort(tc.want, tc.levels); got != tc.got {
+			t.Fatalf("ClampEffort(%s, %q) = %q, want %q", tc.want, tc.levels, got, tc.got)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -250,13 +251,23 @@ func TestSnapshotModelsModesCommands(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if snap.CurrentModel != "default" || snap.CurrentMode != "agent" {
+	// Grok's session/new (plan 060): the unified catalog, started on
+	// muse-spark-1.3, in default mode out of default/plan/ask.
+	if snap.CurrentModel != "muse-spark-1.3" || snap.CurrentMode != "default" {
 		t.Fatalf("%+v", snap)
 	}
-	if len(snap.Models) < 2 || snap.Models[1].ID != "composer" {
+	var models []string
+	for _, m := range snap.Models {
+		models = append(models, m.ID)
+	}
+	if !slices.Equal(models, []string{"composer-2.5", "gpt-6.2-sol", "muse-spark-1.3", "kimi-k3"}) {
 		t.Fatalf("models %+v", snap.Models)
 	}
-	if len(snap.Modes) != 3 {
+	var modes []string
+	for _, m := range snap.Modes {
+		modes = append(modes, m.ID)
+	}
+	if !slices.Equal(modes, []string{"default", "plan", "ask"}) {
 		t.Fatalf("modes %+v", snap.Modes)
 	}
 	if !commandNamed(snap, "research") {
@@ -354,9 +365,10 @@ func TestPromptModePermissionAllowAndReject(t *testing.T) {
 // re-added). This test keeps the "hang-ack" script, which sends one chunk the
 // instant it reads the prompt, so waiting for that chunk is proof of the read,
 // not a hope about goroutine scheduling — and what it pins does not lean on
-// that fix.
+// that fix. It runs on grok (grok-hang-ack, plan 060 C2), whose prompt goes
+// out through its own writer.
 func TestCancelWaitsUntilPromptReturns(t *testing.T) {
-	s := startScript(t, "hang-ack", true)
+	s := startGrokScript(t, "grok-hang-ack", true)
 	log := collect(t, s)
 	errCh := make(chan error, 1)
 	var res Result
@@ -402,9 +414,10 @@ func TestCancelWaitsUntilPromptReturns(t *testing.T) {
 // refused entirely in-process, before ever reaching the client), but the
 // cleanup Cancel is the same race against session/prompt described above.
 // Left on the old "hang" script and an unbounded context, a lost race would
-// hang this test's goroutine, and with it the package, forever.
+// hang this test's goroutine, and with it the package, forever. On grok, as
+// that test is.
 func TestSerializedPrompt(t *testing.T) {
-	s := startScript(t, "hang-ack", true)
+	s := startGrokScript(t, "grok-hang-ack", true)
 	log := collect(t, s)
 	go func() { _, _ = s.Prompt(t.Context(), "one") }()
 	log.waitTexts(t, "ack: one")
@@ -430,9 +443,9 @@ func TestSerializedPrompt(t *testing.T) {
 // a retry of a flaky test: under the fix it passes every time. On a regression
 // it fails probabilistically, since the race has to be lost, as a 15s timeout
 // with the message below rather than a package hang; the deterministic proof is
-// TestCancelWaitsForThePromptToBeWritten.
+// TestCancelWaitsForThePromptToBeWritten. On grok (grok-hang, plan 060 C2).
 func TestCancelOffPromptInFlightOnHang(t *testing.T) {
-	s := startScript(t, "hang", true)
+	s := startGrokScript(t, "grok-hang", true)
 	type outcome struct {
 		res Result
 		err error
@@ -462,25 +475,8 @@ func TestCancelOffPromptInFlightOnHang(t *testing.T) {
 	}
 }
 
-func TestAuthFailStart(t *testing.T) {
-	s := newTestSession(t, Options{
-		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=authfail"},
-		Workspace: t.TempDir(),
-		Force:     true,
-		Stderr:    io.Discard,
-	})
-	err := s.Start(t.Context())
-	if err == nil {
-		t.Fatal("expected auth error")
-	}
-	if !strings.Contains(err.Error(), "agent login") {
-		t.Fatalf("want agent login hint, got %v", err)
-	}
-}
-
 func TestNoAuthSkipsAuthenticate(t *testing.T) {
-	s := startScript(t, "noauth", true)
+	s := startGrokScript(t, "grok-noauth", true)
 	log := collect(t, s)
 	res, err := s.Prompt(t.Context(), "hello")
 	if err != nil {
@@ -517,64 +513,6 @@ func TestToolEvent(t *testing.T) {
 	log.waitTexts(t, "after tool")
 }
 
-func TestTasksToolsSnapshot(t *testing.T) {
-	s := startScript(t, "tasks", true)
-	log := collect(t, s)
-	if _, err := s.Prompt(t.Context(), "go"); err != nil {
-		t.Fatal(err)
-	}
-	log.waitTexts(t, "done tasks")
-	log.waitType(t, EventDone)
-	snap := s.Snapshot()
-	if len(snap.Tools) != 2 {
-		t.Fatalf("tools %+v", snap.Tools)
-	}
-	task := toolByID(t, snap.Tools, "task-1")
-	sh := toolByID(t, snap.Tools, "sh-1")
-	if task.Status != "completed" || sh.Status != "completed" {
-		t.Fatalf("status task=%q sh=%q", task.Status, sh.Status)
-	}
-	if task.Title != "Subagent research" || task.Kind != "other" {
-		t.Fatalf("task %+v", task)
-	}
-	if sh.Title != "Shell" || sh.Kind != "execute" {
-		t.Fatalf("sh %+v", sh)
-	}
-	if !strings.Contains(sh.RawInput, "echo hi") {
-		t.Fatalf("rawInput %q", sh.RawInput)
-	}
-	if snap.Tools[0].ID != "task-1" || snap.Tools[1].ID != "sh-1" {
-		t.Fatalf("create order %+v", snap.Tools)
-	}
-	n := 0
-	for _, ev := range log.snapshot() {
-		if ev.Type == EventTool {
-			n++
-		}
-	}
-	if n < 2 || n > 16 {
-		t.Fatalf("EventTool count %d (want small, not one-per-byte)", n)
-	}
-}
-
-func TestSetConfigEffort(t *testing.T) {
-	s := startScript(t, "effort", true)
-	if got := configCurrent(s.Snapshot(), "effort"); got != "medium" {
-		t.Fatalf("current %q, config %+v", got, s.Snapshot().Config)
-	}
-	if _, err := s.SetConfig(t.Context(), "", "effort", "high", ""); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if configCurrent(s.Snapshot(), "effort") == "high" {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("current %q, config %+v", configCurrent(s.Snapshot(), "effort"), s.Snapshot().Config)
-}
-
 func toolByID(t *testing.T, tools []ToolEvent, id string) ToolEvent {
 	t.Helper()
 	for _, tool := range tools {
@@ -584,34 +522,6 @@ func toolByID(t *testing.T, tools []ToolEvent, id string) ToolEvent {
 	}
 	t.Fatalf("missing tool %s in %+v", id, tools)
 	return ToolEvent{}
-}
-
-func configCurrent(snap Snapshot, id string) string {
-	for _, c := range snap.Config {
-		if c.ID == id {
-			return c.Current
-		}
-	}
-	return ""
-}
-
-func TestAskAndPlanYolo(t *testing.T) {
-	t.Run("ask", func(t *testing.T) {
-		s := startScript(t, "ask", true)
-		log := collect(t, s)
-		if _, err := s.Prompt(t.Context(), "q"); err != nil {
-			t.Fatal(err)
-		}
-		log.waitTexts(t, "asked:answered:q1=opt-a;q2=opt-x")
-	})
-	t.Run("plan", func(t *testing.T) {
-		s := startScript(t, "plan", true)
-		log := collect(t, s)
-		if _, err := s.Prompt(t.Context(), "p"); err != nil {
-			t.Fatal(err)
-		}
-		log.waitTexts(t, "planned:accepted")
-	})
 }
 
 func TestCancelPendingPermission(t *testing.T) {
@@ -636,7 +546,10 @@ func TestCancelPendingPermission(t *testing.T) {
 	}
 }
 
-func TestSpawnArgvForceAndTrust(t *testing.T) {
+// TestSpawnArgvForceOnTheDefaultProvider: a session with no provider is
+// grok's (plan 060), so its spawn line is grok's, with --always-approve only
+// under force and no --trust or --force either way.
+func TestSpawnArgvForceOnTheDefaultProvider(t *testing.T) {
 	t.Run("yolo", func(t *testing.T) {
 		dump := filepath.Join(t.TempDir(), "argv")
 		s := newTestSession(t, Options{
@@ -652,9 +565,11 @@ func TestSpawnArgvForceAndTrust(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = s.Close() })
 		got := readArgv(t, dump)
-		if !strings.HasSuffix(got, "-script=echo\n--force\n--trust\nacp\n") &&
-			!matchTail(got, []string{"-script=echo", "--force", "--trust", "acp"}) {
+		if !matchTail(got, []string{"-script=echo", "--no-auto-update", "agent", "--always-approve", "stdio"}) {
 			t.Fatalf("argv %q", got)
+		}
+		if strings.Contains(got, "--trust") || strings.Contains(got, "--force") {
+			t.Fatalf("--trust or --force on the default line: %q", got)
 		}
 	})
 	t.Run("no-force", func(t *testing.T) {
@@ -672,11 +587,11 @@ func TestSpawnArgvForceAndTrust(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = s.Close() })
 		got := readArgv(t, dump)
-		if !matchTail(got, []string{"-script=echo", "--trust", "acp"}) {
+		if !matchTail(got, []string{"-script=echo", "--no-auto-update", "agent", "stdio"}) {
 			t.Fatalf("argv %q", got)
 		}
-		if strings.Contains(got, "--force") {
-			t.Fatalf("did not expect --force: %q", got)
+		if strings.Contains(got, "--always-approve") || strings.Contains(got, "--force") {
+			t.Fatalf("did not expect a force flag: %q", got)
 		}
 	})
 }
@@ -707,7 +622,7 @@ func TestSetModeOnStart(t *testing.T) {
 		Workspace: t.TempDir(),
 		Force:     true,
 		Mode:      "plan",
-		Model:     "default",
+		Model:     "gpt-6.2-sol",
 		Stderr:    io.Discard,
 	})
 	if err := s.Start(t.Context()); err != nil {
@@ -803,33 +718,6 @@ func matchTail(got string, want []string) bool {
 	return true
 }
 
-// TestCursorSpawnArgvRegression pins the current spawn line, ExtraArgs first,
-// so the provider seam cannot silently reorder it.
-func TestCursorSpawnArgvRegression(t *testing.T) {
-	dump := filepath.Join(t.TempDir(), "argv")
-	cursor := CursorProvider()
-	s := newTestSession(t, Options{
-		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=echo"},
-		Workspace: t.TempDir(),
-		Force:     true,
-		Provider:  &cursor,
-		Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_ARGV="+dump),
-		Stderr:    io.Discard,
-	})
-	if err := s.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	got := readArgv(t, dump)
-	if !matchTail(got, []string{"-script=echo", "--force", "--trust", "acp"}) {
-		t.Fatalf("argv %q", got)
-	}
-	if strings.Contains(got, "--always-approve") || strings.Contains(got, "--no-auto-update") {
-		t.Fatalf("cursor argv carries grok flags: %q", got)
-	}
-}
-
 // TestGrokSpawnArgvOrder pins the grok spawn line: ExtraArgs first, then the
 // global flag, the agent subcommand, the force flag, and stdio. --trust acp
 // must never appear on the grok line.
@@ -847,9 +735,8 @@ func TestGrokSpawnArgvOrder(t *testing.T) {
 				Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_ARGV="+dump),
 				Stderr:    io.Discard,
 			})
-			// The fake only advertises cursor auth, so grok without an API
-			// key and without a cached token fails auth by design; the
-			// argv dump it writes on startup is still what this asserts.
+			// Whether the start authenticates is beside the point: the argv
+			// dump the fake writes on startup is what this asserts.
 			_ = s.Start(t.Context())
 			t.Cleanup(func() { _ = s.Close() })
 			got := readArgv(t, dump)
@@ -869,6 +756,30 @@ func TestGrokSpawnArgvOrder(t *testing.T) {
 		})
 	}
 }
+
+// grokOptions is opts running the fake's script on the grok provider, with
+// the env keys cleared as startGrokScript clears them, for a test that builds
+// its session itself.
+func grokOptions(t *testing.T, script string, opts Options) Options {
+	t.Helper()
+	t.Setenv("XAI_API_KEY", "")
+	t.Setenv("GROK_CODE_XAI_API_KEY", "")
+	grok := GrokProvider()
+	opts.Provider = &grok
+	opts.Binary = fakeAgentPath(t)
+	opts.ExtraArgs = append(opts.ExtraArgs, "-script="+script)
+	if opts.Workspace == "" {
+		opts.Workspace = t.TempDir()
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = io.Discard
+	}
+	return opts
+}
+
+// grokStartModel is the model the fake's unified grok scripts start on
+// (cmd/craze-fake-agent/grok.go).
+const grokStartModel = "muse-spark-1.3"
 
 func startGrokScript(t *testing.T, script string, force bool) *session {
 	t.Helper()
@@ -896,7 +807,7 @@ func TestGrokLoginHint(t *testing.T) {
 	grok := GrokProvider()
 	s := newTestSession(t, Options{
 		Binary:    fakeAgentPath(t),
-		ExtraArgs: []string{"-script=authfail"},
+		ExtraArgs: []string{"-script=grok-authfail"},
 		Workspace: t.TempDir(),
 		Force:     true,
 		Provider:  &grok,
@@ -912,27 +823,39 @@ func TestGrokLoginHint(t *testing.T) {
 	}
 }
 
+// TestGrokEnvKeyVsCachedTokenStart is the auth order against an older grok
+// build that advertises both xai.api_key and cached_token (grok-legacy): the
+// env key when the grok home holds no auth.json, cached_token without a key,
+// and cached_token over the key once auth.json exists (plan 060 § B2).
 func TestGrokEnvKeyVsCachedTokenStart(t *testing.T) {
 	t.Setenv("GROK_CODE_XAI_API_KEY", "")
 	for _, tc := range []struct {
-		name   string
-		key    string
-		wantID string
+		name     string
+		key      string
+		signedIn bool
+		wantID   string
 	}{
-		{"env-key", "test-key", acp.AuthXAIAPIKey},
-		{"cached-token", "", acp.AuthCachedToken},
+		{"env-key", "test-key", false, acp.AuthXAIAPIKey},
+		{"cached-token", "", false, acp.AuthCachedToken},
+		{"auth.json beats the env key", "test-key", true, acp.AuthCachedToken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XAI_API_KEY", tc.key)
+			grokHome := t.TempDir()
+			if tc.signedIn {
+				if err := os.WriteFile(filepath.Join(grokHome, "auth.json"), []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			dump := filepath.Join(t.TempDir(), "auth")
 			grok := GrokProvider()
 			s := newTestSession(t, Options{
 				Binary:    fakeAgentPath(t),
-				ExtraArgs: []string{"-script=grok-echo"},
+				ExtraArgs: []string{"-script=grok-legacy"},
 				Workspace: t.TempDir(),
 				Force:     true,
 				Provider:  &grok,
-				Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_AUTH="+dump, "XAI_API_KEY="+tc.key),
+				Env:       append(os.Environ(), "CRAZE_FAKE_DUMP_AUTH="+dump, "XAI_API_KEY="+tc.key, "GROK_HOME="+grokHome),
 				Stderr:    io.Discard,
 			})
 			if err := s.Start(t.Context()); err != nil {

@@ -13,7 +13,6 @@ import (
 
 const (
 	ProtocolVersion = 1
-	AuthCursorLogin = "cursor_login"
 	AuthXAIAPIKey   = "xai.api_key"
 	AuthCachedToken = "cached_token"
 
@@ -28,10 +27,6 @@ const (
 	MethodSessionSetConfig  = "session/set_config_option"
 	MethodSessionUpdate     = "session/update"
 	MethodRequestPermission = "session/request_permission"
-	MethodCursorAskQuestion = "cursor/ask_question"
-	MethodCursorCreatePlan  = "cursor/create_plan"
-	MethodCursorUpdateTodos = "cursor/update_todos"
-	MethodCursorTask        = "cursor/task"
 
 	MethodGrokAskUserQuestion        = "x.ai/ask_user_question"
 	MethodGrokAskUserQuestionWrapped = "_x.ai/ask_user_question"
@@ -111,8 +106,7 @@ const (
 type DialectID string
 
 const (
-	DialectCursor DialectID = "cursor"
-	DialectGrok   DialectID = "grok"
+	DialectGrok DialectID = "grok"
 	// DialectClaude is claude-agent-acp, the ACP bridge to Claude Code (plan
 	// 052 § B): plain session/prompt, the tool name in
 	// _meta.claudeCode.toolName, and the adapter's auth-status pushes read
@@ -143,7 +137,7 @@ type ClientCapabilities struct {
 	// claude dialect, whose AskUserQuestion reaches a client as an
 	// elicitation/create form only once the client says it renders one, and
 	// by antigravity's, whose ask_question otherwise hangs pending and prints
-	// the question as text (plan 053 § B2). nil for cursor and grok, whose
+	// the question as text (plan 053 § B2). nil for grok, whose
 	// initialize bytes stay as they were.
 	Elicitation *ElicitationCapabilities `json:"elicitation,omitempty"`
 	// Subagents is the RFD sub-agent capability (plan 052 § B2, § E3): an
@@ -238,8 +232,8 @@ func (r InitializeResult) LoadSession() bool {
 
 // PromptImage is agentCapabilities.promptCapabilities.image: whether the agent
 // says it takes image blocks in session/prompt, and known, whether it said
-// anything at all (plan 033 §3.4). cursor advertises true; grok 1.0.30
-// advertises false and forward image blocks regardless, which is the provider's
+// anything at all (plan 033 §3.4). The unified grok build advertises true;
+// grok 1.0.30 advertises false and forwards image blocks regardless, which is the provider's
 // call to make (agent.Provider), not this decoder's.
 //
 // The decode is tolerant, as LoadSession's is: only the one field is read, so
@@ -282,10 +276,6 @@ type AuthMethod struct {
 	Name string `json:"name"`
 }
 
-func (r InitializeResult) OffersCursorLogin() bool {
-	return r.OffersAuthMethod(AuthCursorLogin)
-}
-
 // OffersAuthMethod reports whether initialize advertised an auth method id.
 func (r InitializeResult) OffersAuthMethod(id string) bool {
 	for _, m := range r.AuthMethods {
@@ -303,7 +293,7 @@ type AuthenticateParams struct {
 }
 
 // SessionParams is what a session/new or session/load carries beside its cwd
-// (plan 052 § B3). Every field is empty for cursor and grok, whose bytes on
+// (plan 052 § B3). Every field is empty for grok, whose bytes on
 // the wire are unchanged: mcpServers is always [], and the other two are left
 // out when empty.
 //
@@ -349,9 +339,9 @@ type NewSessionResult struct {
 }
 
 // LoadSessionParams is session/load: NewSessionParams plus the id, which is
-// the shape all three agents were probed against. The result comes back in the
-// NewSessionResult shape (models/modes/configOptions, each optional — cursor
-// answers {modes, models}, grok answers with models alone), with
+// the shape grok was probed against. The result comes back in the
+// NewSessionResult shape (models/modes/configOptions, each optional — grok
+// answers with models alone), with
 // sessionId filled in by the client because the wire does not echo it.
 type LoadSessionParams struct {
 	SessionID     string              `json:"sessionId"`
@@ -361,8 +351,8 @@ type LoadSessionParams struct {
 	Meta          map[string]any      `json:"_meta,omitempty"`
 }
 
-// loadSessionTimeout is the session/load deadline. All three probed agents
-// answer after the replay — under a second for a 172-event session — so this
+// loadSessionTimeout is the session/load deadline. The probed agents answer
+// after the replay — under a second for a 172-event session — so this
 // is only a backstop against an agent that leaves the RPC pending. 90 s is
 // t3code's default, kept because the probes give no reason to shorten it.
 const loadSessionTimeout = 90 * time.Second
@@ -464,7 +454,7 @@ type SetConfigParams struct {
 //   - anything else is not a catalog at all, and the call that answered it is
 //     an error (ErrBadCatalog) rather than a reply with nothing in it.
 //
-// ACP's SetSessionConfigOptionResponse is {configOptions}: cursor answers
+// ACP's SetSessionConfigOptionResponse is {configOptions}: grok answers
 // set_config_option with the current model's whole catalog, and set_model with
 // {}. The options stay raw here; parsing them is internal/agent's, beside the
 // parser every other catalog goes through — and so is judging whether each
@@ -526,8 +516,9 @@ type SessionNotification struct {
 	// its own, so the NewSession pendingUpdates flush cannot race Start.
 	Child string `json:"-"`
 	// ToolName is the dialect-normalized tool name: grok reads it from
-	// update._meta["x.ai/tool"].name, cursor leaves it "" and the session
-	// keeps reading rawInput._toolName.
+	// update._meta["x.ai/tool"].name, claude from _meta.claudeCode.toolName
+	// and antigravity from the update's top-level name. It is "" when the
+	// update carries none.
 	ToolName string `json:"-"`
 }
 
@@ -653,11 +644,11 @@ type AskQuestion struct {
 	// AllowText says the question also takes a free-text answer of the
 	// user's own: claude's per-question "Other" box, question_<i>_custom
 	// (plan 052 § B4). Only the claude dialect sets it; it is never read
-	// off cursor's wire.
+	// off grok's wire.
 	AllowText bool `json:"-"`
 	// Required says the question must be answered — a pick or free text —
 	// when the request is answered at all: a claude form's `required`.
-	// Never read off cursor's wire.
+	// Never read off grok's wire.
 	Required bool `json:"-"`
 }
 
@@ -665,11 +656,12 @@ type AskOption struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	// Description is what picking the option means, when the request says:
-	// claude's form options carry one. Never read off cursor's wire.
+	// claude's form options carry one. Never read off grok's wire.
 	Description string `json:"-"`
 }
 
-// AskDecision answers a cursor/ask_question request. Answers maps question id
+// AskDecision answers a question request (grok's ask_user_question, an
+// elicitation). Answers maps question id
 // to the option ids picked from that question; ids never come from craze.
 type AskDecision struct {
 	Cancelled bool
@@ -684,8 +676,10 @@ type AskDecision struct {
 	Replied func(ReplyDisposition)
 }
 
-// CreatePlanRequest is parsed leniently: cursor sends name or title, and plan
-// is usually a markdown string but may be an object.
+// CreatePlanRequest is the plan a plan request carries: grok's exit_plan_mode
+// planContent or claude's ExitPlanMode plan, both set in Plan alone (a
+// markdown string; PlanText also renders an object). Name, Title, Overview
+// and Todos are left empty by both.
 type CreatePlanRequest struct {
 	Name     string          `json:"name,omitempty"`
 	Title    string          `json:"title,omitempty"`
@@ -720,7 +714,8 @@ func (r CreatePlanRequest) PlanText() string {
 	return fmt.Sprint(v)
 }
 
-// PlanDecision answers a cursor/create_plan request.
+// PlanDecision answers a plan request: grok's exit_plan_mode or claude's
+// ExitPlanMode plan exit.
 type PlanDecision struct {
 	Cancelled bool
 	Accept    bool
@@ -889,31 +884,11 @@ type EarlyAnswer struct {
 // Arrival is the request's arrival as one value.
 func (a EarlyAnswer) Arrival() Arrival { return Arrival{Turn: a.Turn, InTurn: a.InTurn} }
 
-// TodoItem is one entry of a cursor/update_todos list, and of a plan's todos.
+// TodoItem is one entry of a plan's todos.
 type TodoItem struct {
 	ID      string `json:"id"`
 	Content string `json:"content"`
 	Status  string `json:"status"`
-}
-
-// UpdateTodosRequest arrives either as a JSON-RPC request or a notification.
-// merge=false replaces the list, merge=true upserts by id.
-type UpdateTodosRequest struct {
-	ToolCallID string     `json:"toolCallId,omitempty"`
-	Todos      []TodoItem `json:"todos"`
-	Merge      bool       `json:"merge,omitempty"`
-}
-
-// TaskRequest is the sub-agent receipt cursor sends after it has already run
-// the sub-agent itself; it arrives as a request or a notification.
-type TaskRequest struct {
-	ToolCallID   string          `json:"toolCallId,omitempty"`
-	Description  string          `json:"description,omitempty"`
-	Prompt       string          `json:"prompt,omitempty"`
-	SubagentType json.RawMessage `json:"subagentType,omitempty"`
-	Model        string          `json:"model,omitempty"`
-	AgentID      string          `json:"agentId,omitempty"`
-	DurationMs   int             `json:"durationMs,omitempty"`
 }
 
 // ErrBadParams is returned when an agent→client request carries params craze
@@ -1010,38 +985,4 @@ func decodeObject(raw json.RawMessage, v any) error {
 		return ErrBadParams
 	}
 	return json.Unmarshal(raw, v)
-}
-
-// parseUpdateTodos requires a real todos array: a null or missing list would
-// otherwise read as merge=false with nothing in it and wipe the todo list.
-func parseUpdateTodos(params json.RawMessage) (UpdateTodosRequest, error) {
-	var w struct {
-		ToolCallID string          `json:"toolCallId"`
-		Todos      json.RawMessage `json:"todos"`
-		Merge      bool            `json:"merge"`
-	}
-	if err := decodeObject(params, &w); err != nil {
-		return UpdateTodosRequest{}, err
-	}
-	todos := bytes.TrimSpace(w.Todos)
-	if len(todos) == 0 || todos[0] != '[' {
-		return UpdateTodosRequest{}, ErrBadParams
-	}
-	out := UpdateTodosRequest{ToolCallID: w.ToolCallID, Merge: w.Merge}
-	if err := json.Unmarshal(todos, &out.Todos); err != nil {
-		return UpdateTodosRequest{}, err
-	}
-	return out, nil
-}
-
-// parseTaskRequest requires the toolCallId the receipt has to be joined on.
-func parseTaskRequest(params json.RawMessage) (TaskRequest, error) {
-	var req TaskRequest
-	if err := decodeObject(params, &req); err != nil {
-		return TaskRequest{}, err
-	}
-	if req.ToolCallID == "" {
-		return TaskRequest{}, ErrBadParams
-	}
-	return req, nil
 }

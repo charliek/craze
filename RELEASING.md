@@ -66,16 +66,28 @@ The maintainer runs step 1; everything else is automated.
   `release.yml`'s `version-check` compares it with the tag too. The plugin
   states the minimum craze version it needs (0.2.0) in its agents, its skill
   and the README; raise it there when a plugin change needs a newer craze.
-  An optional feature may have its own minimum: the `web=` option's text
-  (the agents, the skill, `references/commands.md`) says "a craze newer than
-  0.2.0" in place of a version. The release step: replace that phrase in
-  those files with the version that ships the feature (`grep -rn "newer than
-  0.2.0" agents skills docs`), and the same phrase in `webNote` in
-  `internal/plugin/plugin_test.go`, which checks that every one of those
-  places says it, in the release commit. The claude target's text (the skill,
-  `references/commands.md`, the plugin page) says "a craze newer than 0.3.0"
-  the same way, checked by `claudeNote`: replace it in the release that ships
-  the claude provider. The plugin's general minimum is unchanged.
+  An optional feature may have its own minimum, spelled "a craze newer than
+  X.Y.Z" in place of a version. Each such phrase is a constant in
+  `internal/plugin/plugin_test.go`, which checks that every place stating
+  that minimum says it:
+  - `webNote`, "a craze newer than 0.2.0": the `web=` option (the agents,
+    the skill, `references/commands.md`);
+  - `claudeNote`, "a craze newer than 0.3.0": the claude target (the skill,
+    `references/commands.md`, the plugin page);
+  - `agyNote`, "a craze newer than 0.4.1": the antigravity target
+    (`craze:neon`, `craze:delegate`, the skill, `references/commands.md`);
+  - `codexNote`, "a craze newer than 0.5.0": the codex target
+    (`craze:delegate`, the skill, `references/commands.md`, the plugin page);
+  - `grokNote`, "a craze newer than 0.6.1": what changed with the
+    cursor provider's removal (`GROK_AGENT=1` as grok's marker, the cursor
+    target's refusal, `--fast` on grok), in the skill,
+    `references/commands.md` and the plugin page.
+
+  The release step, in the release commit of the release that ships the
+  feature: replace the phrase in those files with that version (`grep -rn
+  "newer than X.Y.Z" agents skills docs`; check each hit is the feature's,
+  since another feature may share the phrase), and the same phrase in its
+  constant. The plugin's general minimum is unchanged.
 
 NOT bumped:
 

@@ -1205,7 +1205,7 @@ func TestTheStateMirrorsMatchTheModelWhenQuiet(t *testing.T) {
 	})
 
 	t.Run("a send-now armed, withdrawn, and fired", func(t *testing.T) {
-		m, sess := scriptedModel(t)
+		m, sess := sendNowScriptedModel(t)
 		m = pumpSettled(t, m)
 		check(t, m, "started")
 

@@ -42,17 +42,17 @@ func ids(rows []sessions.Row) []string {
 func TestSavedSessionsCandidates(t *testing.T) {
 	all := []sessions.Row{
 		{SessionID: "p-9", Provider: "nosuch", CWD: "/w", Title: "renamed elsewhere", CrazeID: "c-7", UpdatedAt: savedAt(11)},
-		{SessionID: "p-6b", Provider: "cursor", CWD: "/w", Title: "newest of 6", CrazeID: "c-6", UpdatedAt: savedAt(10)},
-		{SessionID: "p-7b", Provider: "cursor", CWD: "/w", Title: "older title", CrazeID: "c-7", UpdatedAt: savedAt(9)},
+		{SessionID: "p-6b", Provider: "grok", CWD: "/w", Title: "newest of 6", CrazeID: "c-6", UpdatedAt: savedAt(10)},
+		{SessionID: "p-7b", Provider: "grok", CWD: "/w", Title: "older title", CrazeID: "c-7", UpdatedAt: savedAt(9)},
 		{SessionID: "legacy-1", Provider: "grok", CWD: "/w", Title: "a legacy row", UpdatedAt: savedAt(8)},
 		{SessionID: "p-6a", Provider: "nosuch", CWD: "/w", Title: "oldest of 6", CrazeID: "c-6", UpdatedAt: savedAt(7)},
 		{SessionID: "p-5", Provider: "native", CWD: "/w", Title: "five", CrazeID: "c-5", UpdatedAt: savedAt(6)},
 		{SessionID: "p-x", Provider: "nosuch", CWD: "/w", Title: "unknown provider", CrazeID: "c-x", UpdatedAt: savedAt(5)},
-		{SessionID: "legacy-2", Provider: "cursor", CWD: "/w", Title: "another legacy row", UpdatedAt: savedAt(4)},
+		{SessionID: "legacy-2", Provider: "claude", CWD: "/w", Title: "another legacy row", UpdatedAt: savedAt(4)},
 		{SessionID: "legacy-3", Provider: "nosuch", CWD: "/w", Title: "a legacy row of a provider not known", UpdatedAt: savedAt(3)},
 	}
 	rows, more := roster.SavedSessions(all, roster.RunningOfEntries(nil), roster.SavedQuery{})
-	if got, want := ids(rows), []string{"c-6", "grok:legacy-1", "c-5", "cursor:legacy-2"}; !slices.Equal(got, want) || more {
+	if got, want := ids(rows), []string{"c-6", "grok:legacy-1", "c-5", "claude:legacy-2"}; !slices.Equal(got, want) || more {
 		t.Fatalf("nothing running: %v (more %v), want %v", got, more, want)
 	}
 	if rows[0].SessionID != "p-6b" || rows[0].Title != "newest of 6" {
@@ -64,7 +64,7 @@ func TestSavedSessionsCandidates(t *testing.T) {
 		}
 	}
 	running := roster.RunningOfEntries([]rundir.Entry{
-		{HostID: "000000000001", CrazeSessionID: "c-6", Provider: "cursor", ProviderSessionID: "p-6c"},
+		{HostID: "000000000001", CrazeSessionID: "c-6", Provider: "grok", ProviderSessionID: "p-6c"},
 		// A host serving the legacy row's provider session under a craze id of
 		// its own: the legacy row is running by its provider and its id.
 		{HostID: "000000000002", CrazeSessionID: "c-new", Provider: "grok", ProviderSessionID: "legacy-1"},
@@ -73,7 +73,7 @@ func TestSavedSessionsCandidates(t *testing.T) {
 		{HostID: "000000000003", CrazeSessionID: "c-other", Provider: "grok", ProviderSessionID: "legacy-2"},
 	})
 	rows, _ = roster.SavedSessions(all, running, roster.SavedQuery{})
-	if got, want := ids(rows), []string{"c-5", "cursor:legacy-2"}; !slices.Equal(got, want) {
+	if got, want := ids(rows), []string{"c-5", "claude:legacy-2"}; !slices.Equal(got, want) {
 		t.Fatalf("c-6 and legacy-1 running: %v, want %v", got, want)
 	}
 }
@@ -86,15 +86,15 @@ func TestSavedSessionsCandidates(t *testing.T) {
 // host serving another provider session id, or the same id of another
 // provider, leaves it saved (the negative controls).
 func TestARowWhoseProviderSessionRunsIsNotSaved(t *testing.T) {
-	all := []sessions.Row{{SessionID: "P", Provider: "cursor", CWD: "/w", Title: "a", CrazeID: "A", UpdatedAt: savedAt(9)}}
+	all := []sessions.Row{{SessionID: "P", Provider: "grok", CWD: "/w", Title: "a", CrazeID: "A", UpdatedAt: savedAt(9)}}
 	for _, tc := range []struct {
 		name  string
 		entry rundir.Entry
 		saved bool
 	}{
-		{"its provider session under another craze id", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "cursor", ProviderSessionID: "P"}, false},
-		{"another provider session", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "cursor", ProviderSessionID: "Q"}, true},
-		{"the same id of another provider", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "grok", ProviderSessionID: "P"}, true},
+		{"its provider session under another craze id", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "grok", ProviderSessionID: "P"}, false},
+		{"another provider session", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "grok", ProviderSessionID: "Q"}, true},
+		{"the same id of another provider", rundir.Entry{HostID: "000000000001", CrazeSessionID: "B", Provider: "claude", ProviderSessionID: "P"}, true},
 	} {
 		rows, _ := roster.SavedSessions(all, roster.RunningOfEntries([]rundir.Entry{tc.entry}), roster.SavedQuery{})
 		if got := len(rows) == 1; got != tc.saved {
@@ -103,7 +103,7 @@ func TestARowWhoseProviderSessionRunsIsNotSaved(t *testing.T) {
 	}
 	// A snapshot listing it saved beside such a running row is caught.
 	snap := roster.Snapshot{Saved: all, Running: []roster.Row{{Host: roster.Host{ID: "000000000001"}, Status: roster.Reachable,
-		Session: &roster.Session{ID: "B", Provider: "cursor", ProviderSessionID: "P"}}}}
+		Session: &roster.Session{ID: "B", Provider: "grok", ProviderSessionID: "P"}}}}
 	if !snap.SavesRunning() {
 		t.Error("SavesRunning misses a saved row whose provider session runs under another craze id")
 	}
@@ -114,11 +114,11 @@ func TestARowWhoseProviderSessionRunsIsNotSaved(t *testing.T) {
 // the same entry unmarked takes it out (the negative control).
 func TestAStoppingHostsSessionIsSaved(t *testing.T) {
 	all := []sessions.Row{
-		{SessionID: "p-1", Provider: "cursor", CWD: "/w", Title: "one", CrazeID: "c-1", UpdatedAt: savedAt(9)},
+		{SessionID: "p-1", Provider: "grok", CWD: "/w", Title: "one", CrazeID: "c-1", UpdatedAt: savedAt(9)},
 		{SessionID: "legacy", Provider: "grok", CWD: "/w", Title: "legacy", UpdatedAt: savedAt(8)},
 	}
 	entries := []rundir.Entry{
-		{HostID: "000000000001", CrazeSessionID: "c-1", Provider: "cursor", ProviderSessionID: "p-1"},
+		{HostID: "000000000001", CrazeSessionID: "c-1", Provider: "grok", ProviderSessionID: "p-1"},
 		{HostID: "000000000002", CrazeSessionID: "c-2", Provider: "grok", ProviderSessionID: "legacy"},
 	}
 	if rows, _ := roster.SavedSessions(all, roster.RunningOfEntries(entries), roster.SavedQuery{}); len(rows) != 0 {
@@ -140,11 +140,11 @@ func TestAStoppingHostsSessionIsSaved(t *testing.T) {
 func TestSavedSessionsFiltersOrderAndLimit(t *testing.T) {
 	sub := &sessions.Unattended{PermissionMode: sessions.PermissionBypass}
 	all := []sessions.Row{
-		{SessionID: "p-b", Provider: "cursor", CWD: "/a", CrazeID: "c-b", UpdatedAt: savedAt(9)},
-		{SessionID: "p-a", Provider: "cursor", CWD: "/a", CrazeID: "c-a", UpdatedAt: savedAt(9)},
-		{SessionID: "p-s", Provider: "cursor", CWD: "/a", CrazeID: "c-s", UpdatedAt: savedAt(8), Unattended: sub},
-		{SessionID: "p-c", Provider: "cursor", CWD: "/a/", CrazeID: "c-c", UpdatedAt: savedAt(7)},
-		{SessionID: "p-d", Provider: "cursor", CWD: "/b", CrazeID: "c-d", UpdatedAt: savedAt(6)},
+		{SessionID: "p-b", Provider: "grok", CWD: "/a", CrazeID: "c-b", UpdatedAt: savedAt(9)},
+		{SessionID: "p-a", Provider: "grok", CWD: "/a", CrazeID: "c-a", UpdatedAt: savedAt(9)},
+		{SessionID: "p-s", Provider: "grok", CWD: "/a", CrazeID: "c-s", UpdatedAt: savedAt(8), Unattended: sub},
+		{SessionID: "p-c", Provider: "grok", CWD: "/a/", CrazeID: "c-c", UpdatedAt: savedAt(7)},
+		{SessionID: "p-d", Provider: "grok", CWD: "/b", CrazeID: "c-d", UpdatedAt: savedAt(6)},
 	}
 	none := roster.RunningOfEntries(nil)
 	for _, tc := range []struct {
@@ -177,15 +177,15 @@ func TestSavedSessionsFiltersBeforeTheCut(t *testing.T) {
 	sub := &sessions.Unattended{PermissionMode: sessions.PermissionBypass}
 	var all []sessions.Row
 	for i := range 6 {
-		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-new-%d", i), Provider: "cursor", CWD: "/other",
+		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-new-%d", i), Provider: "grok", CWD: "/other",
 			CrazeID: fmt.Sprintf("c-new-%d", i), UpdatedAt: savedAt(20 - i)})
 	}
 	for i := range 3 {
-		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-sub-%d", i), Provider: "cursor", CWD: "/mine",
+		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-sub-%d", i), Provider: "grok", CWD: "/mine",
 			CrazeID: fmt.Sprintf("c-sub-%d", i), UpdatedAt: savedAt(13 - i), Unattended: sub})
 	}
 	for i := range 3 {
-		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-mine-%d", i), Provider: "cursor", CWD: "/mine",
+		all = append(all, sessions.Row{SessionID: fmt.Sprintf("p-mine-%d", i), Provider: "grok", CWD: "/mine",
 			CrazeID: fmt.Sprintf("c-mine-%d", i), UpdatedAt: savedAt(9 - i)})
 	}
 	rows, more := roster.SavedSessions(all, roster.RunningOfEntries(nil), roster.SavedQuery{Workspace: "/mine", Limit: 2})
@@ -210,27 +210,27 @@ func TestSavedSessionsSkipsAMalformedRow(t *testing.T) {
 	long := func(n int) string { return strings.Repeat("x", n) }
 	ws := func(n int) string { return "/" + long(n-1) }
 	at := []sessions.Row{
-		{SessionID: "p-1", Provider: "cursor", CWD: ws(protocol.SavedWorkspaceMax), CrazeID: long(128), UpdatedAt: savedAt(9)},
-		{SessionID: long(protocol.SavedProviderSessionIDMax), Provider: "cursor", CWD: "/w", CrazeID: "c-2", UpdatedAt: savedAt(8)},
+		{SessionID: "p-1", Provider: "grok", CWD: ws(protocol.SavedWorkspaceMax), CrazeID: long(128), UpdatedAt: savedAt(9)},
+		{SessionID: long(protocol.SavedProviderSessionIDMax), Provider: "grok", CWD: "/w", CrazeID: "c-2", UpdatedAt: savedAt(8)},
 		{SessionID: long(protocol.SavedIDMax - len("grok:")), Provider: "grok", CWD: "/w", UpdatedAt: savedAt(7)},
 	}
 	if rows, _ := roster.SavedSessions(at, roster.RunningOfEntries(nil), roster.SavedQuery{}); len(rows) != 3 {
 		t.Fatalf("rows at their bounds: %d listed, want 3", len(rows))
 	}
 	over := []sessions.Row{
-		{SessionID: "p-1", Provider: "cursor", CWD: "/w", CrazeID: long(129), UpdatedAt: savedAt(9)},
-		{SessionID: long(protocol.SavedProviderSessionIDMax + 1), Provider: "cursor", CWD: "/w", CrazeID: "c-2", UpdatedAt: savedAt(8)},
+		{SessionID: "p-1", Provider: "grok", CWD: "/w", CrazeID: long(129), UpdatedAt: savedAt(9)},
+		{SessionID: long(protocol.SavedProviderSessionIDMax + 1), Provider: "grok", CWD: "/w", CrazeID: "c-2", UpdatedAt: savedAt(8)},
 		{SessionID: long(protocol.SavedIDMax - len("grok:") + 1), Provider: "grok", CWD: "/w", UpdatedAt: savedAt(7)},
-		{SessionID: "p-4", Provider: "cursor", CWD: ws(protocol.SavedWorkspaceMax + 1), CrazeID: "c-4", UpdatedAt: savedAt(6)},
-		{SessionID: "p-5", Provider: "cursor", CWD: "relative/dir", CrazeID: "c-5", UpdatedAt: savedAt(5)},
+		{SessionID: "p-4", Provider: "grok", CWD: ws(protocol.SavedWorkspaceMax + 1), CrazeID: "c-4", UpdatedAt: savedAt(6)},
+		{SessionID: "p-5", Provider: "grok", CWD: "relative/dir", CrazeID: "c-5", UpdatedAt: savedAt(5)},
 		// c-6's newest row is malformed: c-6 is not offered, its older good
 		// row notwithstanding.
-		{SessionID: "p-6b", Provider: "cursor", CWD: "rel", Title: "malformed newest", CrazeID: "c-6", UpdatedAt: savedAt(4)},
-		{SessionID: "p-6a", Provider: "cursor", CWD: "/w", Title: "older, good", CrazeID: "c-6", UpdatedAt: savedAt(3)},
+		{SessionID: "p-6b", Provider: "grok", CWD: "rel", Title: "malformed newest", CrazeID: "c-6", UpdatedAt: savedAt(4)},
+		{SessionID: "p-6a", Provider: "grok", CWD: "/w", Title: "older, good", CrazeID: "c-6", UpdatedAt: savedAt(3)},
 		// c-8's newest row is good: it is offered, its older malformed row
 		// notwithstanding.
-		{SessionID: "p-8b", Provider: "cursor", CWD: "/w", Title: "the good one", CrazeID: "c-8", UpdatedAt: savedAt(2)},
-		{SessionID: "p-8a", Provider: "cursor", CWD: "rel", Title: "older, malformed", CrazeID: "c-8", UpdatedAt: savedAt(1)},
+		{SessionID: "p-8b", Provider: "grok", CWD: "/w", Title: "the good one", CrazeID: "c-8", UpdatedAt: savedAt(2)},
+		{SessionID: "p-8a", Provider: "grok", CWD: "rel", Title: "older, malformed", CrazeID: "c-8", UpdatedAt: savedAt(1)},
 	}
 	rows, more := roster.SavedSessions(over, roster.RunningOfEntries(nil), roster.SavedQuery{})
 	if len(rows) != 1 || rows[0].SessionID != "p-8b" || rows[0].Title != "the good one" || more {
@@ -244,20 +244,20 @@ func TestSavedSessionsSkipsAMalformedRow(t *testing.T) {
 // TestSavedSessionsSkipsACrazeIDNoLoadTakes (C7 review r2, item 5): a row
 // whose craze id is not a token a load takes (rundir.ValidToken:
 // [A-Za-z0-9._-], 1 to 128 bytes, not "." or "..") is malformed — the
-// review's row A, whose craze id "cursor:p-b" a reopen reads as row B's
+// review's row A, whose craze id "grok:p-b" a reopen reads as row B's
 // legacy key, among them — and a craze id whose newest row it is is not
 // offered at all; a craze id at the token's bound is (the control).
 func TestSavedSessionsSkipsACrazeIDNoLoadTakes(t *testing.T) {
 	two := []sessions.Row{
-		{SessionID: "p-a", Provider: "cursor", CWD: "/w", Title: "row A", CrazeID: "cursor:p-b", UpdatedAt: savedAt(9)},
-		{SessionID: "p-b", Provider: "cursor", CWD: "/w", Title: "row B", CrazeID: "c-b", UpdatedAt: savedAt(8)},
+		{SessionID: "p-a", Provider: "grok", CWD: "/w", Title: "row A", CrazeID: "grok:p-b", UpdatedAt: savedAt(9)},
+		{SessionID: "p-b", Provider: "grok", CWD: "/w", Title: "row B", CrazeID: "c-b", UpdatedAt: savedAt(8)},
 	}
 	rows, _ := roster.SavedSessions(two, roster.RunningOfEntries(nil), roster.SavedQuery{})
 	if got := ids(rows); !slices.Equal(got, []string{"c-b"}) {
 		t.Fatalf("the review's two rows: listed %v, want row B alone", got)
 	}
-	for _, id := range []string{"a/b", "a b", "..", ".", "é", strings.Repeat("c", 129), "cursor:p-b"} {
-		r := sessions.Row{SessionID: "p", Provider: "cursor", CWD: "/w", CrazeID: id, UpdatedAt: savedAt(9)}
+	for _, id := range []string{"a/b", "a b", "..", ".", "é", strings.Repeat("c", 129), "grok:p-b"} {
+		r := sessions.Row{SessionID: "p", Provider: "grok", CWD: "/w", CrazeID: id, UpdatedAt: savedAt(9)}
 		if rows, _ := roster.SavedSessions([]sessions.Row{r}, roster.RunningOfEntries(nil), roster.SavedQuery{}); len(rows) != 0 ||
 			roster.Unresumable(r) != "that session's index row is malformed" {
 			t.Errorf("craze id %q: listed %d, Unresumable %q", id, len(rows), roster.Unresumable(r))
@@ -266,7 +266,7 @@ func TestSavedSessionsSkipsACrazeIDNoLoadTakes(t *testing.T) {
 	// A craze id's newest row malformed so: the craze id is not offered, its
 	// older row notwithstanding — and at the bound, it is.
 	for id, want := range map[string]int{strings.Repeat("c", 129): 0, strings.Repeat("c", 128): 1} {
-		newest := sessions.Row{SessionID: "p-2", Provider: "cursor", CWD: "/w", CrazeID: id, UpdatedAt: savedAt(9)}
+		newest := sessions.Row{SessionID: "p-2", Provider: "grok", CWD: "/w", CrazeID: id, UpdatedAt: savedAt(9)}
 		older := newest
 		older.SessionID, older.UpdatedAt = "p-1", savedAt(8)
 		if rows, _ := roster.SavedSessions([]sessions.Row{newest, older}, roster.RunningOfEntries(nil), roster.SavedQuery{}); len(rows) != want {
@@ -291,7 +291,7 @@ func TestSavedSessionsBoundsAreBytes(t *testing.T) {
 	for _, n := range []int{protocol.SavedIDMax - 1, protocol.SavedIDMax, protocol.SavedIDMax + 1} {
 		want := n <= protocol.SavedIDMax
 		rows := []sessions.Row{
-			{SessionID: sized("", n), Provider: "cursor", CWD: "/w", CrazeID: "c-sid", UpdatedAt: savedAt(8)},
+			{SessionID: sized("", n), Provider: "grok", CWD: "/w", CrazeID: "c-sid", UpdatedAt: savedAt(8)},
 			{SessionID: sized("", n-len("grok:")), Provider: "grok", CWD: "/w", UpdatedAt: savedAt(7)},
 		}
 		for i, r := range rows {
@@ -305,7 +305,7 @@ func TestSavedSessionsBoundsAreBytes(t *testing.T) {
 		}
 	}
 	for _, n := range []int{protocol.SavedWorkspaceMax - 1, protocol.SavedWorkspaceMax, protocol.SavedWorkspaceMax + 1} {
-		r := sessions.Row{SessionID: "p", Provider: "cursor", CWD: sized("/", n), CrazeID: "c-ws", UpdatedAt: savedAt(9)}
+		r := sessions.Row{SessionID: "p", Provider: "grok", CWD: sized("/", n), CrazeID: "c-ws", UpdatedAt: savedAt(9)}
 		got, _ := roster.SavedSessions([]sessions.Row{r}, roster.RunningOfEntries(nil), roster.SavedQuery{})
 		if want := n <= protocol.SavedWorkspaceMax; (len(got) == 1) != want || len(r.CWD) != n {
 			t.Errorf("a workspace of %d bytes: listed %v, want %v", len(r.CWD), len(got) == 1, want)
@@ -325,12 +325,12 @@ func TestSavedSessionsSkipsATimeTheWireCannotWrite(t *testing.T) {
 		t.Fatal("the late time can be written: the test proves nothing")
 	}
 	all := []sessions.Row{
-		{SessionID: "p-late", Provider: "cursor", CWD: "/w", Title: "late", CrazeID: "c-1", UpdatedAt: late},
-		{SessionID: "p-born", Provider: "cursor", CWD: "/w", Title: "born late", CrazeID: "c-2", CreatedAt: late, UpdatedAt: savedAt(9)},
-		{SessionID: "p-1", Provider: "cursor", CWD: "/w", Title: "one", CrazeID: "c-1", UpdatedAt: savedAt(8)},
-		{SessionID: "p-3", Provider: "cursor", CWD: "/w", Title: "three", CrazeID: "c-3", UpdatedAt: savedAt(7)},
-		{SessionID: "p-4", Provider: "cursor", CWD: "/w", Title: "four", CrazeID: "c-4", UpdatedAt: savedAt(6)},
-		{SessionID: "p-5", Provider: "cursor", CWD: "/w", Title: "five", CrazeID: "c-5", UpdatedAt: savedAt(5)},
+		{SessionID: "p-late", Provider: "grok", CWD: "/w", Title: "late", CrazeID: "c-1", UpdatedAt: late},
+		{SessionID: "p-born", Provider: "grok", CWD: "/w", Title: "born late", CrazeID: "c-2", CreatedAt: late, UpdatedAt: savedAt(9)},
+		{SessionID: "p-1", Provider: "grok", CWD: "/w", Title: "one", CrazeID: "c-1", UpdatedAt: savedAt(8)},
+		{SessionID: "p-3", Provider: "grok", CWD: "/w", Title: "three", CrazeID: "c-3", UpdatedAt: savedAt(7)},
+		{SessionID: "p-4", Provider: "grok", CWD: "/w", Title: "four", CrazeID: "c-4", UpdatedAt: savedAt(6)},
+		{SessionID: "p-5", Provider: "grok", CWD: "/w", Title: "five", CrazeID: "c-5", UpdatedAt: savedAt(5)},
 	}
 	rows, more := roster.SavedSessions(all, roster.RunningOfEntries(nil), roster.SavedQuery{Limit: 2})
 	if got, want := ids(rows), []string{"c-3", "c-4"}; !slices.Equal(got, want) || !more {
@@ -339,5 +339,26 @@ func TestSavedSessionsSkipsATimeTheWireCannotWrite(t *testing.T) {
 	rows, more = roster.SavedSessions(all, roster.RunningOfEntries(nil), roster.SavedQuery{Limit: 3})
 	if got, want := ids(rows), []string{"c-3", "c-4", "c-5"}; !slices.Equal(got, want) || more {
 		t.Fatalf("limit 3: %v (more %v), want %v and no more", got, more, want)
+	}
+}
+
+// TestARetiredProvidersRowIsExplained (plan 060 A2, A4): a saved row of the
+// retired cursor provider is kept out of the saved list like any provider
+// this build cannot load, and Unresumable — the words session.reopen's
+// refusal carries — names it with the retirement's note; another unknown
+// provider's row keeps the plain words.
+func TestARetiredProvidersRowIsExplained(t *testing.T) {
+	cursor := sessions.Row{SessionID: "p-c", Provider: "cursor", CWD: "/w", Title: "old", CrazeID: "c-c", UpdatedAt: savedAt(9)}
+	other := sessions.Row{SessionID: "p-n", Provider: "nosuch", CWD: "/w", Title: "odd", CrazeID: "c-n", UpdatedAt: savedAt(8)}
+	if rows, _ := roster.SavedSessions([]sessions.Row{cursor, other}, roster.RunningOfEntries(nil), roster.SavedQuery{}); len(rows) != 0 {
+		t.Fatalf("listed %v, want neither row", ids(rows))
+	}
+	const want = `that session's provider "cursor" is not one this craze can resume; ` +
+		`Cursor's models now run on grok: --provider grok --model composer-2.5`
+	if got := roster.Unresumable(cursor); got != want {
+		t.Fatalf("Unresumable(cursor) = %q, want %q", got, want)
+	}
+	if got := roster.Unresumable(other); got != `that session's provider "nosuch" is not one this craze can resume` {
+		t.Fatalf("Unresumable(nosuch) = %q", got)
 	}
 }

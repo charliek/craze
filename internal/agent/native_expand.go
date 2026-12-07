@@ -6,11 +6,10 @@ import (
 )
 
 // Native's half of the expansion path. The scan, the substitution and the
-// joining all differ from cursor's, and each difference is a decision rather
-// than an accident, so they are written here rather than bent into expand.go:
-// cursor's bytes are a promise craze has already made (its goldens, its
-// unedited tests), and native's content is the owner's own Claude files, which
-// Claude Code and grok-build read by rules of their own.
+// joining are native's own, and each is a decision rather than an accident:
+// native's content is the owner's own Claude files, which Claude Code and
+// grok-build read by rules of their own. expand.go keeps what they are built
+// on: the name class, the argument rule, the frame.
 
 // maxNativeBlockBytes is what one prompt's expansions may add, over and above
 // expand.go's eight blocks and 64 KiB per body. It exists because the native
@@ -33,7 +32,7 @@ const nativeBlockSep = "\n\n"
 // project command called build. Several references compose by being written on
 // separate lines.
 //
-// Everything else is cursor's, deliberately: the name class and the argument
+// Everything else is shared, deliberately: the name class and the argument
 // rule are scanPluginName's and scanPluginArgs', and what becomes of a name
 // once it is found is collectPluginRefs' — so a name means the same thing
 // wherever it is typed, and the first reference to an entry still wins, one
@@ -70,12 +69,12 @@ func eachNativeName(text string, fn func(name string, end int) bool) {
 
 // expandNativeBody is native's substitution, for a command and a skill alike:
 // Claude Code's own placeholders, which grok-build also honours, over whatever
-// the author wrote. Unlike cursor, native substitutes into a skill too — the
+// the author wrote. Native substitutes into a skill as well as a command — the
 // file is the owner's own, and a skill that names ${CLAUDE_SKILL_DIR} means it.
 //
 // The indexing is deliberately craze's and not grok's: $1 is the first
-// argument, as Claude Code's command files and cursor's expansion both read
-// it, and $ARGUMENTS[N] is not built at all (§3.3).
+// argument, as Claude Code's command files read it, and $ARGUMENTS[N] is not
+// built at all (§3.3).
 //
 // With no placeholder in the body and arguments given anyway, they are
 // appended under a heading rather than bare: the body is a whole instruction

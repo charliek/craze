@@ -30,7 +30,7 @@ func TestEveryLineShapeIsWrittenAsPinned(t *testing.T) {
 	at := time.Date(2026, 9, 19, 12, 0, 1, 500_000_000, cest)
 	body := `{"type":"text","text":"x\u003cy <raw> é"}`
 
-	w.Note(SessionNote{ProviderSessionID: "sess-1", LoadedFrom: "sess-0", AgentBinary: "/usr/local/bin/cursor-agent"})
+	w.Note(SessionNote{ProviderSessionID: "sess-1", LoadedFrom: "sess-0", AgentBinary: "/usr/local/bin/grok"})
 	w.Note(PromptNote{Attempt: "a1", Kind: PromptKindPrompt, Text: `fix <this> & "that"`})
 	w.Append(Record{Seq: 1, At: at, EventType: "text", Body: body})
 	w.Append(Record{Seq: 2, At: at, EventType: "plan", Omitted: &Omitted{Reason: OmittedOversized, Bytes: 9_000_000}})
@@ -41,9 +41,9 @@ func TestEveryLineShapeIsWrittenAsPinned(t *testing.T) {
 	closeWriter(t, w)
 
 	want := []string{
-		fmt.Sprintf(`{"ts":"2026-09-19T10:00:00Z","type":"header","format":1,"eventCodec":1,"incarnation":"%s","crazeVersion":"v0.0.0-test","os":"%s","arch":"%s","provider":"cursor","agentBinary":"cursor-agent","cwd":"/work/app","force":true,"interactive":true,"mode":"agent","pid":%d}`,
+		fmt.Sprintf(`{"ts":"2026-09-19T10:00:00Z","type":"header","format":1,"eventCodec":1,"incarnation":"%s","crazeVersion":"v0.0.0-test","os":"%s","arch":"%s","provider":"grok","agentBinary":"grok","cwd":"/work/app","force":true,"interactive":true,"mode":"agent","pid":%d}`,
 			testIncarnation, runtime.GOOS, runtime.GOARCH, os.Getpid()),
-		`{"ts":"2026-09-19T10:00:00.001Z","type":"session","providerSessionId":"sess-1","loadedFrom":"sess-0","agentBinary":"/usr/local/bin/cursor-agent"}`,
+		`{"ts":"2026-09-19T10:00:00.001Z","type":"session","providerSessionId":"sess-1","loadedFrom":"sess-0","agentBinary":"/usr/local/bin/grok"}`,
 		`{"ts":"2026-09-19T10:00:00.002Z","type":"prompt","attempt":"a1","text":"fix <this> & \"that\"","kind":"prompt"}`,
 		`{"ts":"2026-09-19T10:00:00.003Z","type":"event","seq":1,"at":"2026-09-19T10:00:01.5Z","eventType":"text","event":` + body + `}`,
 		`{"ts":"2026-09-19T10:00:00.004Z","type":"event","seq":2,"at":"2026-09-19T10:00:01.5Z","eventType":"plan","omitted":{"reason":"oversized","bytes":9000000}}`,

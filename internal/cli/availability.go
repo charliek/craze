@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"github.com/charliek/craze/internal/engine"
 	"github.com/charliek/craze/internal/harness/modeltable"
 	"github.com/charliek/craze/internal/paths"
-	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/tui"
 )
 
@@ -27,15 +25,13 @@ import (
 //
 // A state marks; it refuses only a choice made in a TUI picker. An explicit
 // --provider and the hub's session.create start as they always have, so a
-// misjudged state never locks anyone out (plan 036 decision 3) — a start this
-// process makes with no picker says the not-GUI verdict first (startWarning);
+// misjudged state never locks anyone out (plan 036 decision 3);
 // $CRAZE_PROVIDER only chooses the picker's default, which the picker gates
 // like any row (X24).
 //
-// Nothing is cached: each call re-reads config.toml, looks the binaries up,
-// loads native's model table and asks the login session again, all of it file
-// I/O and one syscall on darwin, so a binary installed or a key stored since
-// the last listing shows in the next one.
+// Nothing is cached: each call re-reads config.toml, looks the binaries up
+// and loads native's model table again, all of it file I/O, so a binary
+// installed or a key stored since the last listing shows in the next one.
 
 // availState is a provider's availability: ready, needs_setup or unavailable
 // — the wire's words (sessions.createOptions' providerState).
@@ -49,8 +45,7 @@ const (
 	// key /connect stores.
 	availNeedsSetup availState = "needs_setup"
 	// availUnavailable: it cannot start, and nothing in craze can make it:
-	// a binary that is not there, a login session cursor may not work in, a
-	// native model table that does not load.
+	// a binary that is not there, a native model table that does not load.
 	availUnavailable availState = "unavailable"
 )
 
@@ -71,10 +66,6 @@ type providerAvail struct {
 	State  availState
 	Reason string
 	Fix    string
-	// notGUI says the state is the not-GUI rule's — cursor outside the macOS
-	// login session — the one verdict a start hangs on rather than fails
-	// (startWarning). It is never on the wire.
-	notGUI bool
 }
 
 // The places an agent binary comes from (binResolution.Source), each named in
@@ -102,13 +93,6 @@ type availInputs struct {
 	resolve func(p agent.Provider) binResolution
 	// native is native's state, reason and fix (nativeAvailability).
 	native func() (state availState, reason, fix string)
-	// gui is the login session of the process the answer is for
-	// (rundir.GUISession): this craze's, or the hub's, whose hosts inherit
-	// it.
-	gui func() (flags uint32, gui, known bool)
-	// hubPID is the hub's pid when the answer is the hub's, else 0: the
-	// not-GUI fix then names the hub to stop.
-	hubPID int
 	// configPath is config.toml's path, for the fixes that name [agents].
 	configPath string
 	// getenv is the environment a companion binary resolves in
@@ -120,12 +104,8 @@ type availInputs struct {
 
 // availability is one entry per row, in rows' order (agent.Providers()'s),
 // by §3.1's rules: an ACP provider is ready when its binary resolves, and
-// unavailable when it does not — and cursor is unavailable besides when the
-// process is known to run outside the macOS login session ("not GUI"),
-// checked only once its binary resolves, so a missing binary is the reason
-// whenever it applies. A login session that is not known never marks anything.
-// Native's state is in.native's. Every reason and fix is one line of at most
-// engine.RowTextCells cells.
+// unavailable when it does not. Native's state is in.native's. Every reason
+// and fix is one line of at most engine.RowTextCells cells.
 func availability(in availInputs, rows []agent.Provider) []providerAvail {
 	out := make([]providerAvail, 0, len(rows))
 	for _, p := range rows {
@@ -167,56 +147,8 @@ func providerAvailability(in availInputs, p agent.Provider) providerAvail {
 			return a
 		}
 	}
-	if p.Name() == agent.CursorProvider().Name() {
-		if _, gui, known := in.gui(); known && !gui {
-			a.State, a.Reason, a.Fix = availUnavailable, notGUIReason, notGUIFix
-			a.notGUI = true
-			if in.hubPID > 0 {
-				a.Fix = fmt.Sprintf(notGUIHubFix, in.hubPID)
-			}
-		}
-	}
 	return a
 }
-
-// startWarning is what a start of p this process is about to make with no
-// picker says before it starts (LM-2(a), plan 037 §3.5): the not-GUI
-// verdict's reason and fix under in, each one line, and "" for every other
-// verdict. That verdict is the one a start sits on — cursor blocked on the
-// login keychain, at starting… with nothing to say why — where a missing
-// binary or an unreadable native table fails on its own, in its own words.
-// Nothing is refused: the start goes on (plan 036 decision 3).
-func startWarning(in availInputs, p agent.Provider) (reason, fix string) {
-	a := providerAvailability(in, p)
-	if !a.notGUI {
-		return "", ""
-	}
-	return engine.RowLine(a.Reason), engine.RowLine(a.Fix)
-}
-
-// startCheckFor is tui.Config.StartCheck (LM-2(a)): startWarning for a start
-// of p made by this process, whose binary it resolves as that session would
-// (processAvailInputs) — p is the launch's own provider in every start the
-// TUI checks (an explicit --provider, a load's row), so --agent-bin,
-// explicitBin, is its — in this process's login session, which a host it
-// spawns inherits.
-func startCheckFor(explicitBin string) func(agent.Provider) (string, string) {
-	return func(p agent.Provider) (string, string) {
-		return startWarning(processAvailInputs(p, explicitBin), p)
-	}
-}
-
-// The not-GUI rule's reason, the TUI's and CLI's fix, and the hub's, a
-// format of the hub's pid (plan 036 §3.1). The reason says "may": being
-// outside the login session does not prove cursor cannot reach the keychain
-// (plan 035's hint says "if" for the same reason). The hub's fix names the
-// hub to stop: "craze ps" in the login session's terminal then starts one
-// there, which a plain craze does not.
-const (
-	notGUIReason = "this craze runs outside the macOS login session (over ssh), where cursor may not reach the login keychain"
-	notGUIFix    = "run craze from a terminal on the Mac"
-	notGUIHubFix = `kill %d (no session ends), then run "craze ps" in a terminal on the Mac`
-)
 
 // missingBinary is the reason and fix for p's binary not resolving under r:
 // an override names its knob — the flag, the variable, or p's [agents] key —
@@ -344,15 +276,14 @@ func availConfigPath() string {
 // resolved exactly as this process's sessions would resolve them
 // (agentBinary), launch being the provider the command line resolved and
 // explicitBin its --agent-bin ("" for none) — so CRAZE_AGENT_BIN, like the
-// flag, is the launch provider's alone — native from this process's craze
-// directory and environment, and this process's login session.
+// flag, is the launch provider's alone — and native from this process's
+// craze directory and environment.
 func processAvailInputs(launch agent.Provider, explicitBin string) availInputs {
 	return availInputs{
 		resolve: func(p agent.Provider) binResolution {
 			return processResolution(p, launch, explicitBin)
 		},
 		native:     processNative,
-		gui:        rundir.GUISession,
 		configPath: availConfigPath(),
 	}
 }
@@ -388,18 +319,15 @@ func resolutionOf(p agent.Provider, b agentBin) binResolution {
 	return r
 }
 
-// hubAvailInputs is §3.1's hub column, hubPID being the hub's own pid: a
-// binary resolved as a host the hub creates resolves it — [agents], then
-// PATH, never CRAZE_AGENT_BIN, which the hub strips from its hosts
-// (internal/hub/env.go) — native from the hub's craze directory and
-// environment, which its hosts inherit, and the hub's login session, which
-// they inherit too. sessions.createOptions answers from it (plan 036 §3.4).
-func hubAvailInputs(hubPID int) availInputs {
+// hubAvailInputs is §3.1's hub column: a binary resolved as a host the hub
+// creates resolves it — [agents], then PATH, never CRAZE_AGENT_BIN, which the
+// hub strips from its hosts (internal/hub/env.go) — and native from the hub's
+// craze directory and environment, which its hosts inherit.
+// sessions.createOptions answers from it (plan 036 §3.4).
+func hubAvailInputs() availInputs {
 	return availInputs{
 		resolve:    hubResolution,
 		native:     processNative,
-		gui:        rundir.GUISession,
-		hubPID:     hubPID,
 		configPath: availConfigPath(),
 	}
 }

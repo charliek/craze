@@ -151,8 +151,8 @@ func (m Model) statusRow1() (string, []segSpan) {
 //     window's use, `34% ctx · 12.3k / 1.21M tok · max · 7d 45%` — five_hour
 //     reads `5h` and every seven_day window `7d`; a claude session is never
 //     priced, so it always says tokens, never `$`;
-//   - no usage section — a cursor or grok session, and a native or claude one
-//     before its first report — is no part at all.
+//   - no usage section — a grok or antigravity session, and a native, claude
+//     or codex one before its first report — is no part at all.
 func usagePart(u *agent.UsageState) string {
 	if u == nil {
 		return ""
@@ -486,7 +486,7 @@ func (m Model) inFlightCounts() string {
 	counts := make(map[string]int, len(statusKindOrder))
 	for i := range m.snap.Tools {
 		t := &m.snap.Tools[i]
-		if !toolInFlight(t.Status) || t.IsTask() || t.IsTodoTool() {
+		if !toolInFlight(t.Status) || t.IsTask() {
 			continue
 		}
 		if name := statusKindName(t.Kind); name != "" {

@@ -522,13 +522,13 @@ func TestKeptPlanningIsClaudesAndYieldsToACancel(t *testing.T) {
 
 // TestQuestionCancelIsClaudes (review C3b 6): a question's cancel answer is
 // taken only by a registry whose provider can withdraw a question — claude's;
-// cursor's and grok's refuse it as a bad answer and keep the card open.
+// grok's refuses it as a bad answer and keeps the card open.
 func TestQuestionCancelIsClaudes(t *testing.T) {
 	req := AskRequest{Kind: AskQuestion, Body: AskBody{Question: &QuestionEvent{Questions: []Question{{ID: "q", Options: []Option{{ID: "a"}}}}}}}
 	for _, tc := range []struct {
 		p  Provider
 		ok bool
-	}{{ClaudeProvider(), true}, {CursorProvider(), false}, {GrokProvider(), false}} {
+	}{{ClaudeProvider(), true}, {GrokProvider(), false}} {
 		p := tc.p
 		s := newAskSession(t, Options{Provider: &p})
 		ask, err := s.asks.Open(t.Context(), TurnToken{}, req)

@@ -69,6 +69,37 @@ func newScriptedSession() *scriptedSession {
 	return &scriptedSession{Stub: NewStub(), cancels: make(chan struct{})}
 }
 
+// newSendNowSession is newScriptedSession on a provider that cannot
+// interject, so Ctrl+L over a working turn is send now — the path the send-now
+// tests pin. The Stub's default provider, grok's, can interject, so these
+// tests name antigravity's, which cannot.
+func newSendNowSession() *scriptedSession {
+	s := newScriptedSession()
+	s.SetProvider(agent.AntigravityProvider())
+	return s
+}
+
+// sendNowScriptedModel is scriptedModel over newSendNowSession.
+func sendNowScriptedModel(t *testing.T) (Model, *scriptedSession) {
+	t.Helper()
+	isolateSkillsHome(t)
+	s := newSendNowSession()
+	return startSession(t, s, t.TempDir(), 80, 24), s
+}
+
+// sendNowOn moves a started model's Stub to a provider that cannot interject
+// (newSendNowSession's), for a test over a shared fixture whose subject is a
+// send-now.
+func sendNowOn(t *testing.T, m Model, s *Stub) Model {
+	t.Helper()
+	s.SetProvider(agent.AntigravityProvider())
+	m.recompute()
+	if m.caps().Interject {
+		t.Fatal("fixture: the session still interjects")
+	}
+	return m
+}
+
 // Cancels closes once the session has been handed a Cancel. It is the barrier
 // for the one window a cancel's own command used to pin from the test's
 // goroutine: the model no longer cancels anything itself, so "the cancel has

@@ -27,14 +27,14 @@ import (
 // none crosses to a hub's.
 
 // unattendedHome is a test HOME whose hosts are spawned as children of the
-// test binary, with the fake agent as cursor in its config; every host left
+// test binary, with the fake agent as grok in its config; every host left
 // in its registry is stopped when the test ends.
 func unattendedHome(t *testing.T) (rundir.Env, string, *childCmds) {
 	t.Helper()
 	_, ws := serveHome(t)
 	// A craze directory of its own (writeCrazeConfig's), so the environment
 	// is read again after it.
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\nhost_idle_exit_unattended = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\nhost_idle_exit_unattended = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	env := rundir.ProcessEnv()
 	kids := spawnAsChild(t, nil)
 	// No test here is about a bound of the handshake's: each is serveStep,
@@ -121,7 +121,7 @@ func TestNewWaitSpawnsItsHostWithoutTheHub(t *testing.T) {
 		t.Setenv(k, v)
 	}
 
-	stdout, stderr, code := executeErr([]string{"new", "--wait", "--provider", "cursor", "-C", ws, "do", "the", "task"})
+	stdout, stderr, code := executeErr([]string{"new", "--wait", "--provider", "grok", "-C", ws, "do", "the", "task"})
 	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "echo: do the task\n---\ncompleted · ") {
 		t.Fatalf("craze new --wait: exit %d, %q %q", code, stdout, stderr)
 	}
@@ -129,7 +129,7 @@ func TestNewWaitSpawnsItsHostWithoutTheHub(t *testing.T) {
 		t.Fatalf("%d hosts spawned, want 1", n)
 	}
 	host := kids.cmd(t, 0)
-	checkArgv(t, childArgv(t, host), []string{"serve", "--no-host-status", "--unattended", "--provider=cursor", "--workspace=" + ws},
+	checkArgv(t, childArgv(t, host), []string{"serve", "--no-host-status", "--unattended", "--provider=grok", "--workspace=" + ws},
 		[]string{"--agent-bin", "--request-id", "--request-hash", "--hub-pid", "--load"})
 	for _, kv := range host.Env {
 		k, _, _ := strings.Cut(kv, "=")
@@ -151,7 +151,7 @@ func TestNewWaitSpawnsItsHostWithoutTheHub(t *testing.T) {
 		t.Fatalf("%d hubs were spawned, want the one the test started", n)
 	}
 
-	stdout, stderr, code = executeIn([]string{"new", "--provider", "cursor", "-C", ws, "--json"}, strings.NewReader("not a prompt"))
+	stdout, stderr, code = executeIn([]string{"new", "--provider", "grok", "-C", ws, "--json"}, strings.NewReader("not a prompt"))
 	var res protocol.CreateResult
 	if code != 0 || json.Unmarshal([]byte(stdout), &res) != nil || res.Prompt != protocol.CreatePromptNone {
 		t.Fatalf("plain craze new from a pipe: exit %d, %q %q", code, stdout, stderr)
@@ -163,7 +163,7 @@ func TestNewWaitSpawnsItsHostWithoutTheHub(t *testing.T) {
 
 // askHold is an agent that is the fake agent with its questions held: a
 // shell pipeline that passes each line the fake writes to craze, but holds a
-// cursor/ask_question line — while the FIFO $CRAZE_TEST_ASK_GATE exists —
+// grok x.ai/ask_user_question line — while the FIFO $CRAZE_TEST_ASK_GATE exists —
 // until one byte has been read from it. So a test lets a question reach the
 // host exactly when it means to: after the command that started the turn has
 // detached (§7 W2 13). The fake is $CRAZE_TEST_FAKE_AGENT; both variables
@@ -171,7 +171,7 @@ func TestNewWaitSpawnsItsHostWithoutTheHub(t *testing.T) {
 const askHold = `#!/bin/sh
 "$CRAZE_TEST_FAKE_AGENT" "$@" | while IFS= read -r line; do
 	case "$line" in
-	*cursor/ask_question*) if [ -p "$CRAZE_TEST_ASK_GATE" ]; then head -c 1 "$CRAZE_TEST_ASK_GATE" >/dev/null; fi ;;
+	*x.ai/ask_user_question*) if [ -p "$CRAZE_TEST_ASK_GATE" ]; then head -c 1 "$CRAZE_TEST_ASK_GATE" >/dev/null; fi ;;
 	esac
 	printf '%s\n' "$line"
 done
@@ -195,19 +195,19 @@ func TestAnUnattendedHostAnswersItsQuestionsWithNoClient(t *testing.T) {
 	gate := filepath.Join(agentDir, "ask-gate")
 	t.Setenv("CRAZE_TEST_FAKE_AGENT", fakeAgentPath(t))
 	t.Setenv("CRAZE_TEST_ASK_GATE", gate)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ncursor = %q\n", hold))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\n\n[agents]\ngrok = %q\n", hold))
 	env := rundir.ProcessEnv()
 	spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
 	t.Cleanup(func() { stopEveryHost(t, env) })
 	t.Setenv("CRAZE_FAKE_SCRIPT", "ask")
 
-	stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "cursor", "-C", ws, "ask me"})
+	stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "grok", "-C", ws, "ask me"})
 	m := decodeResult(t, stdout)
 	wantAuto := []any{map[string]any{"kind": "question", "summary": "Pick one", "choice": "A; X"}}
 	auto, _ := json.Marshal(m["autoAnswered"])
 	want, _ := json.Marshal(wantAuto)
-	if code != 0 || m["status"] != "completed" || m["message"] != "asked:answered:q1=opt-a;q2=opt-x" || string(auto) != string(want) {
+	if code != 0 || m["status"] != "completed" || m["message"] != "asked:accepted:Pick one=A;Pick any=X" || string(auto) != string(want) {
 		t.Fatalf("craze new --wait over two questions: exit %d, %v, %q", code, m, stderr)
 	}
 	short, id := m["short"].(string), m["session"].(string)
@@ -278,14 +278,14 @@ func waitLastTurn2(t *testing.T, e rundir.Entry) *protocol.LastTurn {
 func TestSendReloadsAnEndedSessionWithItsRecordedSettings(t *testing.T) {
 	env, ws, kids := unattendedHome(t)
 	t.Setenv("CRAZE_FAKE_SCRIPT", "echo")
-	stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "cursor", "--model", "m-1", "--effort", "low",
+	stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "grok", "--model", "gpt-6.2-sol", "--effort", "low",
 		"--plan", "--no-force", "-C", ws, "the task"})
 	m := decodeResult(t, stdout)
 	if code != 0 || m["status"] != "completed" || m["message"] != "echo: the task" {
 		t.Fatalf("craze new --wait: exit %d, %v, %q", code, m, stderr)
 	}
 	id, short := m["session"].(string), m["short"].(string)
-	rec := sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "m-1", Effort: "low"}
+	rec := sessions.Unattended{Mode: "plan", PermissionMode: sessions.PermissionPrompt, Model: "gpt-6.2-sol", Effort: "low"}
 	if row := waitIndexRowByID(t, id); row.Unattended == nil || *row.Unattended != rec {
 		t.Fatalf("the new session's row: %+v", row)
 	}
@@ -311,7 +311,7 @@ func TestSendReloadsAnEndedSessionWithItsRecordedSettings(t *testing.T) {
 		t.Fatalf("craze send to the stopped session: exit %d, %v, %q", code, m, stderr)
 	}
 	checkArgv(t, childArgv(t, kids.cmd(t, 1)),
-		[]string{"--load=" + id, "--unattended", "--plan", "--no-force", "--model=m-1", "--effort=low", "--no-host-status"},
+		[]string{"--load=" + id, "--unattended", "--plan", "--no-force", "--model=gpt-6.2-sol", "--effort=low", "--no-host-status"},
 		[]string{"--provider", "--workspace", "--agent-bin", "--ask", "--fast", "--no-fast"})
 	agentArgv, err := os.ReadFile(argvDump)
 	if err != nil || slices.Contains(strings.Split(string(agentArgv), "\n"), "--force") {
@@ -328,7 +328,7 @@ func TestSendReloadsAnEndedSessionWithItsRecordedSettings(t *testing.T) {
 	}
 
 	person := "0199c0de-5555-7000-8000-00000000e005"
-	seedIndexRow(t, sessions.Row{SessionID: "person-1", Provider: "cursor", CWD: absDir(ws), CrazeID: person, Title: "mine"})
+	seedIndexRow(t, sessions.Row{SessionID: "person-1", Provider: "grok", CWD: absDir(ws), CrazeID: person, Title: "mine"})
 	stdout, stderr, code = executeErr([]string{"send", "0000e005", "--wait", "--json", "hello"})
 	if m = decodeResult(t, stdout); code != 0 || m["status"] != "completed" || m["session"] != person {
 		t.Fatalf("craze send to a person's session: exit %d, %v, %q", code, m, stderr)
@@ -348,7 +348,7 @@ func TestSendReloadsAnEndedSessionWithItsRecordedSettings(t *testing.T) {
 // to it. Both prompts run in the one host, each send its own turn.
 func TestTwoSendsReloadingOneSessionShareItsHost(t *testing.T) {
 	_, ws := serveHome(t)
-	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\nhost_idle_exit_unattended = \"30s\"\n\n[agents]\ncursor = %q\n", fakeAgentPath(t)))
+	writeCrazeConfig(t, fmt.Sprintf("host_idle_exit = \"30s\"\nhost_idle_exit_unattended = \"30s\"\n\n[agents]\ngrok = %q\n", fakeAgentPath(t)))
 	env := rundir.ProcessEnv()
 	gate := filepath.Join(t.TempDir(), "claimed")
 	if err := syscall.Mkfifo(gate, 0o600); err != nil {
@@ -369,7 +369,7 @@ func TestTwoSendsReloadingOneSessionShareItsHost(t *testing.T) {
 	t.Cleanup(func() { hostspawn.Polled = prev })
 	t.Setenv("CRAZE_FAKE_SCRIPT", "load")
 	id := "0199c0de-6666-7000-8000-00000000f006"
-	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "cursor", CWD: absDir(ws), CrazeID: id,
+	seedIndexRow(t, sessions.Row{SessionID: "fake-session-1", Provider: "grok", CWD: absDir(ws), CrazeID: id,
 		Unattended: &sessions.Unattended{PermissionMode: sessions.PermissionBypass}})
 
 	// The first host is at its claim once it opens the gate to read.
@@ -447,7 +447,7 @@ func TestNewWaitSignalBeforeItsPromptStopsTheSession(t *testing.T) {
 	}
 	t.Cleanup(func() { promptSpawned = prev })
 
-	run := goCraze("new", "--wait", "--json", "--provider", "cursor", "--model", "nope", "--effort", "low", "-C", ws, "never sent")
+	run := goCraze("new", "--wait", "--json", "--provider", "grok", "--model", "nope", "--effort", "low", "-C", ws, "never sent")
 	var ref hostRef
 	select {
 	case ref = <-spawned:

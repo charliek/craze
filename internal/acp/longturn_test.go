@@ -2,86 +2,10 @@ package acp
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
 )
-
-// TestCursorFakeSecondPromptCancelsTheFirst drives the fake through a raw
-// Conn, bypassing Client.Prompt's one-in-flight guard, because that is the
-// only way to reach the wire behaviour craze's queue exists to avoid: on
-// cursor a second session/prompt makes the first return cancelled
-// (cursor-second-prompt.jsonl 14.01). Nothing in craze may ever produce it.
-func TestCursorFakeSecondPromptCancelsTheFirst(t *testing.T) {
-	c := spawnScript(t, "long-turn")
-	handshake(t, c)
-	sid := c.SessionID()
-	conn := c.Conn()
-
-	type res struct {
-		out PromptResult
-		err error
-	}
-	first := make(chan res, 1)
-	go func() {
-		var out PromptResult
-		err := conn.Call(context.Background(), MethodSessionPrompt, PromptParams{
-			SessionID: sid,
-			Prompt:    []ContentBlock{{Type: "text", Text: "one"}},
-		}, &out)
-		first <- res{out, err}
-	}()
-	// Let the first turn get going, then overtake it.
-	time.Sleep(200 * time.Millisecond)
-	second := make(chan res, 1)
-	go func() {
-		var out PromptResult
-		err := conn.Call(context.Background(), MethodSessionPrompt, PromptParams{
-			SessionID: sid,
-			Prompt:    []ContentBlock{{Type: "text", Text: "two"}},
-		}, &out)
-		second <- res{out, err}
-	}()
-
-	select {
-	case r := <-first:
-		if r.err != nil {
-			t.Fatalf("first prompt: %v", r.err)
-		}
-		if r.out.StopReason != StopCancelled {
-			t.Fatalf("first stop %q, want cancelled", r.out.StopReason)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the first prompt was never answered")
-	}
-	select {
-	case r := <-second:
-		if r.err != nil {
-			t.Fatalf("second prompt: %v", r.err)
-		}
-		if r.out.StopReason != StopEndTurn {
-			t.Fatalf("second stop %q, want end_turn", r.out.StopReason)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the second prompt never finished")
-	}
-}
-
-// TestCursorFakeRefusesInterject: only grok has the method.
-func TestCursorFakeRefusesInterject(t *testing.T) {
-	c := spawnScript(t, "long-turn")
-	handshake(t, c)
-	var ack interjectAck
-	err := c.Conn().Call(t.Context(), MethodGrokInterject, InterjectParams{
-		SessionID: c.SessionID(),
-		Text:      "hi",
-	}, &ack)
-	var rpc *RPCError
-	if !errors.As(err, &rpc) || rpc.Code != CodeMethodNotFound {
-		t.Fatalf("err %v", err)
-	}
-}
 
 // TestGrokLongTurnInterjectMerges is the whole mid-turn path end to end: the
 // broadcast lands, the turn is not cancelled, and the reply carries the

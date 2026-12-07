@@ -472,7 +472,7 @@ func emitSiteEvents() []emitSiteEvent {
 			ID: "ask-1", Title: "Question",
 			Questions: []Question{
 				// The native harness's question tool gives each option a
-				// description; cursor's leave it empty, so both are here
+				// description; grok's leave it empty, so both are here
 				// (plan 023 §3.4).
 				{ID: "q1", Prompt: "Pick one", Options: []Option{
 					{ID: "opt-a", Label: "A", Description: "what A means"},

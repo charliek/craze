@@ -112,48 +112,21 @@ func TestLocationPathsCap(t *testing.T) {
 	}
 }
 
-// TestTaskClassification pins the order IsTask checks things in. The live bug
-// this exists for: cursor rewrites its todo tool's title to
-// "Update TODOs: <the user's todo text>", so a turn told to "spawn a subagent"
-// made the title fallback classify the todo writer as a sub-agent and put a
-// bogus row under the status rows.
+// TestTaskClassification pins how IsTask tells a sub-agent call on grok: by
+// its wire name alone, never by a title that merely mentions one.
 func TestTaskClassification(t *testing.T) {
-	cursor := CursorProvider()
 	grok := GrokProvider()
 	for _, tc := range []struct {
-		name           string
-		prov           *Provider
-		delta          toolDelta
-		task, todoTool bool
+		name  string
+		prov  *Provider
+		delta toolDelta
+		task  bool
 	}{
-		{"cursor sub-agent", &cursor, namedDelta("t", "task", "Task: Count main.go lines"), true, false},
-		{"todo writer", &cursor, namedDelta("t", "updateTodos", "Update TODOs"), false, true},
-		{
-			"todo writer quoting the user's todo text",
-			&cursor,
-			namedDelta("t", "updateTodos", "Update TODOs: Spawn a subagent to count lines in main.go"),
-			false, true,
-		},
-		{
-			"todo writer with only the title to go on",
-			&cursor,
-			titleDelta("t", "Update TODOs: Spawn a subagent to count lines"),
-			false, true,
-		},
-		{
-			"a declared tool is not reclassified by user text in its title",
-			&cursor,
-			namedDelta("t", "read", "Read the subagent task notes"),
-			false, false,
-		},
-		{"003 fallback: title only", &cursor, titleDelta("t", "Subagent research"), true, false},
-		{"003 fallback: Task: prefix", &cursor, titleDelta("t", "Task: something"), true, false},
-		{"plain shell", &cursor, namedDelta("t", "shell", "`go vet ./...`"), false, false},
-		{"empty", &cursor, toolDelta{id: "t"}, false, false},
-		{"grok spawn_subagent", &grok, wireDelta("t", "spawn_subagent", "spawn_subagent"), true, false},
-		{"grok wait tool titled like a subagent", &grok, wireDelta("t", "get_command_or_subagent_output", "[subagent:explore] List directory files (sub-1)"), false, false},
-		{"grok title fallback is off", &grok, titleDelta("t", "Task: something"), false, false},
-		{"cursor Update TODOs: spawn a subagent", &cursor, titleDelta("t", "Update TODOs: spawn a subagent"), false, true},
+		{"grok spawn_subagent", &grok, wireDelta("t", "spawn_subagent", "spawn_subagent"), true},
+		{"grok wait tool titled like a subagent", &grok, wireDelta("t", "get_command_or_subagent_output", "[subagent:explore] List directory files (sub-1)"), false},
+		{"grok title fallback is off", &grok, titleDelta("t", "Task: something"), false},
+		{"a declared tool is not reclassified by user text in its title", &grok, wireDelta("t", "read", "Read the subagent task notes"), false},
+		{"empty", &grok, toolDelta{id: "t"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSession(Options{Provider: tc.prov})
@@ -161,20 +134,7 @@ func TestTaskClassification(t *testing.T) {
 			if got := tool.IsTask(); got != tc.task {
 				t.Fatalf("IsTask() = %v, want %v (tool %+v)", got, tc.task, tool)
 			}
-			if got := tool.IsTodoTool(); got != tc.todoTool {
-				t.Fatalf("IsTodoTool() = %v, want %v", got, tc.todoTool)
-			}
 		})
-	}
-}
-
-func namedDelta(id, toolName, title string) toolDelta {
-	t := title
-	return toolDelta{
-		id:          id,
-		title:       &t,
-		rawInput:    mustJSON(map[string]any{"_toolName": toolName}),
-		hasRawInput: true,
 	}
 }
 

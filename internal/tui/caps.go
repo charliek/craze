@@ -16,7 +16,7 @@ func (m Model) caps() agent.Capabilities {
 
 // The provider's Effort and FastToggle bits gate three things, and no control
 // the catalog advertises is among them (plan 025 design 4, CodeRabbit 11). A
-// bit is fixed per provider, and on cursor what a model takes changes with the
+// bit is fixed per provider, and on grok what a model takes changes with the
 // model, so the catalog is the one authority on which controls there are: the
 // model dialog draws a tab for every option the current catalog advertises and
 // reads neither bit (catalogTabs). What the bits still gate:
@@ -87,7 +87,10 @@ func (m Model) showPlan() bool {
 func (m Model) providerValue() agent.Provider {
 	p, err := agent.ProviderByName(m.snap.Provider.Name)
 	if err != nil {
-		return agent.CursorProvider()
+		// A name this craze does not know (a retired provider's, from a
+		// host still running) has no skills of craze's to scan: the zero
+		// Provider, capability-less (plan 060 A3).
+		return agent.Provider{}
 	}
 	return p
 }

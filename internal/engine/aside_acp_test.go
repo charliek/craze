@@ -12,7 +12,7 @@ import (
 // TestEngineAsidesOverTheFakeGrok (plan 040 §7.6): through the engine, a real
 // grok-dialect live session over cmd/craze-fake-agent says it answers side
 // questions (the session capability aside, control.Info's source), serves one
-// through x.ai/btw, and a cursor session says it does not.
+// through x.ai/btw, and an antigravity session says it does not.
 func TestEngineAsidesOverTheFakeGrok(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XAI_API_KEY", "")
@@ -49,7 +49,7 @@ func TestEngineAsidesOverTheFakeGrok(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 
-	if start("echo", agent.CursorProvider()).Asides() {
-		t.Fatal("a cursor session says it answers side questions")
+	if start("antigravity-basic", agent.AntigravityProvider()).Asides() {
+		t.Fatal("an antigravity session says it answers side questions")
 	}
 }

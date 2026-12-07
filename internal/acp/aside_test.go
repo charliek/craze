@@ -81,17 +81,6 @@ func TestAsideEmptyAnswer(t *testing.T) {
 	}
 }
 
-func TestAsideUnsupportedOnCursorWritesNothing(t *testing.T) {
-	p := newRawPipe(t)
-	p.setSession("s1")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	if _, err := p.client.Aside(ctx, "q"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("err %v", err)
-	}
-	p.noReply(t)
-}
-
 func TestAsideNeedsASession(t *testing.T) {
 	p := newRawPipeDialect(t, DialectGrok)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

@@ -12,7 +12,7 @@ import (
 )
 
 // Stub is an in-process Session used by TUI chrome tests. It echoes each
-// prompt as assistant text and does not spawn cursor-agent.
+// prompt as assistant text and spawns no agent.
 type Stub struct {
 	mu sync.Mutex
 	// log is the live session's event log, the same code: emit publishes
@@ -240,8 +240,9 @@ func newStub(noPrimary bool) *Stub {
 				{ID: "grok", Name: "Grok"},
 				{ID: "fast", Name: "Fast"},
 			},
-			// The descriptions mirror what cursor advertises, so the note a
-			// mode change writes is exercised the way a live session writes it.
+			// Modes with descriptions, as an ACP agent may advertise them, so the
+			// note a mode change writes is exercised the way a live session
+			// writes it.
 			Modes: []agent.ModeInfo{
 				{ID: "agent", Name: "Agent", Description: "Full agent capabilities with tool access"},
 				{ID: "plan", Name: "Plan", Description: "Read-only mode for planning and designing before implementation"},
@@ -264,9 +265,9 @@ func newStub(noPrimary bool) *Stub {
 					},
 				},
 				{
-					// Cursor's fast toggle as the live captures advertise it:
-					// string values, off by default, so the status row says
-					// nothing about it until it is switched on.
+					// A fast toggle in the model_config category, with the
+					// string values false and true: off by default, so the
+					// status row says nothing about it until it is switched on.
 					ID:       "fast",
 					Name:     "Fast",
 					Category: "model_config",
@@ -1263,7 +1264,8 @@ func (s *Stub) SetMode(_ context.Context, cause, id string) (agent.SetOutcome, e
 // category "model" is an ordinary option, as on the live session: a second
 // selector, whose write moves nothing but itself (astra r5 item 1, r7 item 2).
 // A test builds such options with ModelConfigOption below; the Stub's own
-// default config has none, as cursor's captures have one and grok's do not.
+// default config has none, though the live claude, antigravity and unified
+// grok catalogs each have one.
 //
 // forModel is the live session's binding too (agent.Session): a change chosen
 // for another model than the one the Stub is on is agent.ErrStaleModel, and
@@ -1312,8 +1314,9 @@ func (s *Stub) SetConfig(_ context.Context, cause, id, value, forModel string) (
 		st.Model = &value
 	} else if s.modelCatalogs != nil {
 		// The value is the current model's to keep, so a switch away and back
-		// finds it, as cursor keeps each model's settings. A model option's
-		// write is today's rule, table or not: a test switches with SetModel.
+		// finds it, as an agent with a per-model catalog keeps each model's
+		// settings. A model option's write is today's rule, table or not: a
+		// test switches with SetModel.
 		s.modelCatalogs[s.snap.CurrentModel] = cloneStubConfig(s.snap.Config)
 	}
 	return agent.SetOutcome{Value: value, Ticket: s.enqueueDeltaLocked(cause, st)}, nil
@@ -1345,12 +1348,13 @@ func withoutStubOption(cfg []agent.ConfigOption, id string) []agent.ConfigOption
 	return kept
 }
 
-// SetModelCatalogs gives this Stub cursor's per-model catalog (plan 025):
-// table[m] is every option model m advertises, and from here the Stub's catalog
-// is always the current model's — table[CurrentModel] now, and on SetModel the
-// destination's, installed with the model in one delta. With no table SetModel
-// moves the model alone and the static catalog stays, which is what every
-// `model-dialog-*` golden is drawn from.
+// SetModelCatalogs gives this Stub a per-model catalog (plan 025), as the
+// unified grok build has one: table[m] is every option model m advertises, and
+// from here the Stub's catalog is always the current model's —
+// table[CurrentModel] now, and on SetModel the destination's, installed with
+// the model in one delta. With no table SetModel moves the model alone and the
+// static catalog stays, which is what every `model-dialog-*` golden is drawn
+// from.
 //
 // It is set-up, so it publishes nothing, like every other Set* helper here.
 func (s *Stub) SetModelCatalogs(table map[string][]agent.ConfigOption) {
@@ -1364,14 +1368,16 @@ func (s *Stub) SetModelCatalogs(table map[string][]agent.ConfigOption) {
 }
 
 // stubFourSelectCatalog is a catalog with four selects for the model dialog —
-// effort, fast, context and thinking — in cursor's claude-opus-5 shapes: its
-// ids, names, categories and values as captured 2026-09-21, on cursor's
-// defaults (the capture's currentValues are the account's persisted choices,
-// so context starts on the smaller window and effort on high). The order
-// is not cursor's (it answers thinking, context, effort, fast): effort and fast
-// come first, where the static catalog has them, so a four-tab frame is
-// today's two tabs with two more after them. `thinking` shares effort's
-// category and `context` shares fast's; only the ids and names tell them apart.
+// effort, fast, context and thinking — in the shapes of a per-model
+// claude-opus-5 catalog captured live 2026-09-21 from an agent craze no longer
+// ships (not the claude provider's own, which has neither context nor
+// thinking): its ids, names, categories and values, on the capture's defaults
+// (its currentValues are the account's persisted choices, so context starts on
+// the smaller window and effort on high). The order is not the capture's (it
+// answers thinking, context, effort, fast): effort and fast come first, where
+// the static catalog has them, so a four-tab frame is today's two tabs with two
+// more after them. `thinking` shares effort's category and `context` shares
+// fast's; only the ids and names tell them apart.
 func stubFourSelectCatalog() []agent.ConfigOption {
 	offOn := func(on string) []agent.SelectValue {
 		return []agent.SelectValue{{Value: "false", Name: "Off"}, {Value: "true", Name: on}}
@@ -1396,9 +1402,10 @@ func stubFourSelectCatalog() []agent.ConfigOption {
 	}
 }
 
-// ModelConfigOption gives this Stub the config-backed model cursor has: an
-// option of category "model" whose values are the models it already
-// advertises, currently on CurrentModel. The first such option is the model's
+// ModelConfigOption gives this Stub the config-backed model the live claude,
+// antigravity and unified grok catalogs have: an option of category "model"
+// whose values are the models it already advertises, currently on
+// CurrentModel. The first such option is the model's
 // — SetModel switches through it, and SetConfig of it is a model change — and
 // a second one a test adds is a selector of its own. It is set-up, so it
 // publishes nothing — like every other Set* helper here, it is how a test

@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/charliek/craze/internal/agent"
 	"github.com/charliek/craze/internal/version"
 	"github.com/goccy/go-yaml"
 )
@@ -29,7 +31,9 @@ const minCraze = "0.6.0"
 
 // wantAgents are the agents plan 041 §3.6 lists. There is no claude preset
 // (plan 052 R2-9): only Claude Code loads these, and it must not target claude.
-var wantAgents = []string{"astra", "cursor", "delegate", "grok", "muse", "neon", "sol", "wonder"}
+// The cursor preset went with the cursor provider (plan 060 C1, O1: no
+// replacement): Cursor's models run on grok, through craze:delegate.
+var wantAgents = []string{"astra", "delegate", "grok", "muse", "neon", "sol", "wonder"}
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
@@ -80,7 +84,7 @@ func frontmatter(text string) (map[string]string, string, error) {
 // noSelfRule is how every preset's body opens (plan 052 § J4): the no-self
 // rule, ahead of its forwarding mandate, so a preset added later inherits it.
 const noSelfRule = "## Don't call yourself\n\nNever use craze to reach the provider you already run on: " +
-	"Claude Code runs on `claude`, Cursor on `cursor`, Grok on `grok`, Antigravity (agy) on `antigravity`, Codex on `codex` and a craze native session on `native`. " +
+	"Claude Code runs on `claude`, Cursor and Grok on `grok`, Antigravity (agy) on `antigravity`, Codex on `codex` and a craze native session on `native`. " +
 	"For your own provider use your own sub-agent tool (Claude Code's is the Agent tool), not craze."
 
 // forwardMandate is the start of every preset's forwarding mandate.
@@ -183,6 +187,13 @@ const codexUnknown = "unknown provider \"codex\""
 // feature.
 const webNote = "a craze newer than 0.2.0"
 
+// grokNote is the phrase every place that states a minimum for what craze
+// does once the cursor provider is gone spells (plan 060): GROK_AGENT=1 as
+// grok's marker, the cursor target's refusal and --fast on grok. The
+// marketplace plugin tracks main, not the craze on PATH; the release that
+// ships plan 060 replaces it, as webNote's.
+const grokNote = "a craze newer than 0.6.1"
+
 // nativeAgents accept web=; delegate does too, with its own grammar.
 var nativeAgents = []string{"astra", "muse", "sol", "wonder"}
 
@@ -253,7 +264,7 @@ func checkWebAgent(name, text string) []string {
 }
 
 // checkNoWebAgent returns what is wrong with an agent that must not accept
-// web= (grok, cursor, neon): no web flag, and an error for a web= line.
+// web= (grok, neon): no web flag, and an error for a web= line.
 func checkNoWebAgent(name, text string) []string {
 	var bad []string
 	if strings.Contains(text, "--web-search") || strings.Contains(text, "--no-web-search") {
@@ -357,7 +368,7 @@ func TestWebAgents(t *testing.T) {
 			t.Errorf("agents/%s.md: %s", name, bad)
 		}
 	}
-	for _, name := range []string{"grok", "cursor", "neon"} {
+	for _, name := range []string{"grok", "neon"} {
 		for _, bad := range checkNoWebAgent(name, readFile(t, root, "agents/"+name+".md")) {
 			t.Errorf("agents/%s.md: %s", name, bad)
 		}
@@ -432,7 +443,7 @@ func TestClaudeTarget(t *testing.T) {
 	root := repoRoot(t)
 	delegate := readFile(t, root, "agents/delegate.md")
 	for _, want := range []string{
-		"the provider: `native`, `cursor`, `grok`, `claude`, `antigravity` or `codex`",
+		"the provider: `native`, `grok`, `claude`, `antigravity` or `codex`",
 		"`delegate: invalid target line: mode=ask is not available on antigravity`",
 		"a session on antigravity (agy) runs the Antigravity agent with its own tools",
 		"`delegate: invalid target line: mode=ask is not available on claude`",
@@ -559,6 +570,338 @@ func TestCodexTarget(t *testing.T) {
 	}
 }
 
+// presetRef is a craze:<name> reference in prose.
+var presetRef = regexp.MustCompile(`craze:([a-z][a-z0-9-]*)`)
+
+// notPresets are craze:<name> spellings that name no preset on purpose:
+// craze:claude is named only to say there is none, and craze:craze is the
+// skill's own name in Claude Code (/craze:craze).
+var notPresets = map[string]bool{"claude": true, "craze": true}
+
+// checkPresetRefs returns what is wrong with a file's craze:<name>
+// references: each must name one of agents, so a preset that is removed
+// cannot linger in another's prose (neon's mode=ask refusal once pointed at
+// craze:cursor).
+func checkPresetRefs(text string, agents []string) []string {
+	var bad []string
+	for _, m := range presetRef.FindAllStringSubmatch(text, -1) {
+		if !notPresets[m[1]] && !slices.Contains(agents, m[1]) {
+			bad = append(bad, "names craze:"+m[1]+", which is not an agent")
+		}
+	}
+	return bad
+}
+
+// pluginTexts are the files that describe the plugin's agents and targets,
+// by path: every agent, the skill and its reference, the manifests and the
+// plugin page.
+func pluginTexts(t *testing.T, root string) map[string]string {
+	t.Helper()
+	texts := map[string]string{}
+	for _, name := range wantAgents {
+		rel := "agents/" + name + ".md"
+		texts[rel] = readFile(t, root, rel)
+	}
+	for _, rel := range []string{"skills/craze/SKILL.md", "skills/craze/references/commands.md",
+		".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "docs/getting-started/claude-code.md"} {
+		texts[rel] = readFile(t, root, rel)
+	}
+	return texts
+}
+
+// TestCursorRetired (plan 060 C1, A2, A7, B1, B3): the cursor provider is
+// gone, so no plugin file offers it as a target, runs cursor-agent or names a
+// preset for it, and every craze:<name> names an agent that exists;
+// craze:delegate answers a cursor target with the pointer to grok; the
+// effort lists carry none and minimal; Cursor as a caller is grok's
+// everywhere (the skill's description and host table, the plugin page's, and
+// every agent's no-self rule, which TestAgents pins as noSelfRule); and the
+// skill and the plugin page say grok is told by GROK_AGENT=1 (grok used to
+// set no marker craze trusted) while Cursor's editor, whose CURSOR_AGENT
+// craze does not read, keeps the rule as text. Every claim that holds only
+// for the craze that ships plan 060 states grokNote beside it. The README's
+// and the docs index's plugin lines no longer list Cursor beside Grok.
+func TestCursorRetired(t *testing.T) {
+	root := repoRoot(t)
+	for rel, text := range pluginTexts(t, root) {
+		for _, banned := range []string{"craze:cursor", "--provider cursor", "cursor-agent", "Cursor on `cursor`",
+			"`native`, `cursor`", "native, cursor", "sets no marker"} {
+			if strings.Contains(text, banned) {
+				t.Errorf("%s still contains %s", rel, banned)
+			}
+		}
+		for _, bad := range checkPresetRefs(text, wantAgents) {
+			t.Errorf("%s: %s", rel, bad)
+		}
+	}
+	fm, _, err := frontmatter(readFile(t, root, "agents/delegate.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fm["description"], "effort=<none|minimal|low|medium|high|xhigh|max|ultra>") {
+		t.Error("agents/delegate.md: description's effort list does not start none|minimal")
+	}
+	skillFM, _, err := frontmatter(readFile(t, root, "skills/craze/SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(skillFM["description"], "Cursor and Grok are grok") {
+		t.Error("skills/craze/SKILL.md: description does not say Cursor and Grok are grok")
+	}
+	for rel, wants := range map[string][]string{
+		"agents/delegate.md": {"`<e>` is `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`",
+			"`delegate: invalid target line: cursor is retired; Cursor's models run on grok: target: grok composer-2.5`"},
+		"skills/craze/SKILL.md": {"effort=<none|minimal|low|medium|high|xhigh|max|ultra>", "| Cursor | `grok`",
+			"a standalone grok by `GROK_AGENT=1` (" + grokNote, "A craze 0.6.1 or older does not read `GROK_AGENT`",
+			"craze does not read `CURSOR_AGENT`", "target: grok composer-2.5",
+			"There is no `cursor` target in " + grokNote, "`--fast` on grok needs " + grokNote,
+			"Cursor's models now run on grok: --provider grok --model composer-2.5"},
+		"skills/craze/references/commands.md": {"`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` and `ultra`",
+			"`cursor` is retired in " + grokNote, "`unknown provider \"cursor\"` (" + grokNote + ")",
+			"`--fast` on grok needs " + grokNote,
+			"craze: unknown provider \"cursor\" (want grok, claude, antigravity, codex, or native); Cursor's models now run on grok: --provider grok --model composer-2.5"},
+		"docs/getting-started/claude-code.md": {"(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`)",
+			"| Cursor | `grok`", "a standalone `grok` by `GROK_AGENT=1` (" + grokNote,
+			"from Grok on a craze 0.6.1 or older", "craze does not read `CURSOR_AGENT`",
+			"target: grok composer-2.5", "the seven agents"},
+	} {
+		text := readFile(t, root, rel)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not contain %s", rel, want)
+			}
+		}
+	}
+	var manifest struct {
+		Keywords []string `json:"keywords"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, root, ".claude-plugin/plugin.json")), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(manifest.Keywords, "cursor") {
+		t.Errorf("plugin.json keywords %v still list cursor", manifest.Keywords)
+	}
+	// The overview pages' plugin lines list the targets too; "Grok, Cursor"
+	// is how they listed cursor as one.
+	for _, rel := range []string{"README.md", "docs/index.md"} {
+		if strings.Contains(oneLine(readFile(t, root, rel)), "Grok, Cursor") {
+			t.Errorf("%s still lists Cursor as a target beside Grok", rel)
+		}
+	}
+}
+
+// oneLine is text with every run of white space made one space, so a phrase
+// matches across a markdown line wrap.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// cursorWord is cursor as a word, in any case: `cursor`, Cursor's,
+// "cursor" — not CURSOR_AGENT, whose underscore joins the word.
+var cursorWord = regexp.MustCompile(`(?i)\bcursor\b`)
+
+// cursorAllowed are the only phrases in which the plugin's own files may still
+// say cursor (plan 060): Cursor as a caller, which runs on grok; Cursor's
+// models, sign-in, CLI and editor beside the unified grok build; and the
+// retirement notes. A cursor anywhere else — a target list, a provider-table
+// row, a manifest's description — is the retired provider come back.
+// TestNoStrayCursor holds every entry to a cursor and to a file that still
+// uses it, so the list stays the minimum.
+var cursorAllowed = []string{
+	// Cursor as a caller: the no-self rule, the host table, callers by name.
+	"Cursor and Grok on `grok`",
+	"Cursor and Grok are grok",
+	"| Cursor | `grok`",
+	"Cursor's own sub-agents",
+	"Claude Code, Cursor, Grok",
+	"(Cursor, Grok,",
+	// The unified grok build: Cursor's models, its sign-in, CLI and editor.
+	"Cursor's models",
+	"signed in through Cursor",
+	"Cursor's CLI",
+	"Cursor's unified build",
+	"Cursor's editor",
+	// The retirement notes.
+	"`cursor` is not a provider any more",
+	"for `cursor`, reply with exactly",
+	"invalid target line: cursor is retired",
+	"There is no `cursor` target",
+	"still accepts `cursor`",
+	"`cursor` is retired in",
+	"unknown provider \"cursor\"",
+	"the cursor target is gone",
+}
+
+// strayCursors returns each cursor in text outside cursorAllowed, with the
+// words around it.
+func strayCursors(text string) []string {
+	rest := oneLine(text)
+	for _, phrase := range cursorAllowed {
+		rest = strings.ReplaceAll(rest, phrase, "\x00")
+	}
+	var bad []string
+	for _, loc := range cursorWord.FindAllStringIndex(rest, -1) {
+		from, to := max(0, loc[0]-40), min(len(rest), loc[1]+40)
+		bad = append(bad, strconv.Quote(strings.ReplaceAll(rest[from:to], "\x00", "…")))
+	}
+	return bad
+}
+
+// TestNoStrayCursor (plan 060): the plugin's own files — every agent, the
+// skill and its references, both manifests — say cursor only in the phrases
+// cursorAllowed lists.
+func TestNoStrayCursor(t *testing.T) {
+	root := repoRoot(t)
+	var rels []string
+	for _, pattern := range []string{"agents/*.md", "skills/craze/*.md", "skills/craze/references/*.md", ".claude-plugin/*.json"} {
+		files, err := filepath.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			rel, _ := filepath.Rel(root, f)
+			rels = append(rels, rel)
+		}
+	}
+	all := ""
+	for _, rel := range rels {
+		text := readFile(t, root, rel)
+		all += oneLine(text) + "\n"
+		for _, bad := range strayCursors(text) {
+			t.Errorf("%s says cursor outside the allowed phrases: %s", rel, bad)
+		}
+	}
+	for _, phrase := range cursorAllowed {
+		if !cursorWord.MatchString(phrase) {
+			t.Errorf("allowed phrase %q holds no cursor", phrase)
+		}
+		if !strings.Contains(all, phrase) {
+			t.Errorf("allowed phrase %q is in no plugin file: drop it", phrase)
+		}
+	}
+}
+
+// presetFlagsLine is a preset's own flags, stated once.
+var presetFlagsLine = regexp.MustCompile("(?m)^Flags for this agent: `([^`]*)`$")
+
+// providerFlag is a --provider with a concrete value (not a <placeholder>).
+var providerFlag = regexp.MustCompile(`--provider ([a-z][a-z0-9-]*)`)
+
+// checkPresetFlags returns what is wrong with a preset's own flags (every
+// agent but delegate): one `Flags for this agent:` line, whose --provider is
+// one of providers and whose --model is given and named in the description,
+// and every craze new line carrying exactly those flags.
+func checkPresetFlags(text string, providers []string) []string {
+	fm, body, err := frontmatter(text)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	lines := presetFlagsLine.FindAllStringSubmatch(body, -1)
+	if len(lines) != 1 {
+		return []string{fmt.Sprintf("has %d `Flags for this agent:` lines, want 1", len(lines))}
+	}
+	flags := lines[0][1]
+	words := strings.Fields(flags)
+	value := func(name string) string {
+		i := slices.Index(words, name)
+		if i < 0 || i+1 >= len(words) || strings.HasPrefix(words[i+1], "-") {
+			return ""
+		}
+		return words[i+1]
+	}
+	var bad []string
+	if p := value("--provider"); !slices.Contains(providers, p) {
+		bad = append(bad, fmt.Sprintf("--provider %q is not one craze registers %v", p, providers))
+	}
+	if model := value("--model"); model == "" {
+		bad = append(bad, "the flags give no --model")
+	} else if !strings.Contains(fm["description"], model) {
+		bad = append(bad, "description does not name the model "+model)
+	}
+	runs := 0
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "craze new ") {
+			runs++
+			if !strings.Contains(line, " "+flags+" ") {
+				bad = append(bad, "a craze new line does not carry "+flags+": "+line)
+			}
+		}
+	}
+	if runs == 0 {
+		bad = append(bad, "has no craze new line")
+	}
+	return bad
+}
+
+// TestPresetFlags: each preset runs a provider craze registers, on a model it
+// names, the same flags on every craze new line; and every --provider any
+// plugin file spells out is a registered provider.
+func TestPresetFlags(t *testing.T) {
+	root := repoRoot(t)
+	providers := agent.ProviderNames()
+	for _, name := range wantAgents {
+		if name == "delegate" {
+			continue
+		}
+		for _, bad := range checkPresetFlags(readFile(t, root, "agents/"+name+".md"), providers) {
+			t.Errorf("agents/%s.md: %s", name, bad)
+		}
+	}
+	for rel, text := range pluginTexts(t, root) {
+		for _, m := range providerFlag.FindAllStringSubmatch(text, -1) {
+			if !slices.Contains(providers, m[1]) {
+				t.Errorf("%s: --provider %s is not one craze registers %v", rel, m[1], providers)
+			}
+		}
+	}
+}
+
+// TestManifestPathsExist: a manifest that lists the plugin's components by
+// path — plugin.json, or a marketplace entry, whose paths are against the
+// plugin's source ./ — lists only paths that exist, so a removed preset (the
+// cursor preset, plan 060) cannot stay listed.
+func TestManifestPathsExist(t *testing.T) {
+	root := repoRoot(t)
+	var plugin map[string]any
+	if err := json.Unmarshal([]byte(readFile(t, root, ".claude-plugin/plugin.json")), &plugin); err != nil {
+		t.Fatal(err)
+	}
+	var market struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, root, ".claude-plugin/marketplace.json")), &market); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]map[string]any{"plugin.json": plugin}
+	for i, p := range market.Plugins {
+		entries[fmt.Sprintf("marketplace.json plugins[%d]", i)] = p
+	}
+	for where, entry := range entries {
+		for _, key := range []string{"agents", "skills", "commands"} {
+			var paths []string
+			switch v := entry[key].(type) {
+			case nil:
+			case string:
+				paths = []string{v}
+			case []any:
+				for _, p := range v {
+					s, ok := p.(string)
+					if !ok {
+						t.Errorf("%s: %s lists %v, not a path", where, key, p)
+						continue
+					}
+					paths = append(paths, s)
+				}
+			default:
+				t.Errorf("%s: %s is %v, not a path or a list of paths", where, key, v)
+			}
+			for _, p := range paths {
+				if _, err := os.Stat(filepath.Join(root, p)); err != nil {
+					t.Errorf("%s: %s lists %s, which does not exist", where, key, p)
+				}
+			}
+		}
+	}
+}
+
 // TestCheckersRefuse proves the checkers above can fail: each broken input
 // is reported, so a passing TestAgents is not vacuous.
 func TestCheckersRefuse(t *testing.T) {
@@ -615,5 +958,35 @@ func TestCheckersRefuse(t *testing.T) {
 	}
 	if len(checkNoWebAgent("grok", "grok: web= applies to the native provider")) != 0 {
 		t.Error("checkNoWebAgent refused a good agent")
+	}
+	refs := "use craze:grok or craze:delegate; there is no craze:claude, and /craze:craze is the skill; craze: not a ref"
+	if bad := checkPresetRefs(refs, wantAgents); len(bad) != 0 {
+		t.Errorf("checkPresetRefs refused good references: %v", bad)
+	}
+	if len(checkPresetRefs("use craze:grok, craze:cursor or craze:sol", wantAgents)) != 1 {
+		t.Error("checkPresetRefs accepted a reference to an agent that does not exist")
+	}
+	if bad := strayCursors("Claude Code runs on `claude`, Cursor\nand Grok on `grok`; CURSOR_AGENT"); len(bad) != 0 {
+		t.Errorf("strayCursors refused allowed phrases, one across a line wrap: %v", bad)
+	}
+	if len(strayCursors("the provider: `native`, `grok`, `cursor` or `claude`; Grok, Cursor's models")) != 1 {
+		t.Error("strayCursors accepted cursor in a target list")
+	}
+	preset := "---\nname: x\ndescription: \"on m-1\"\n---\nFlags for this agent: `--provider grok --model m-1`\n\n" +
+		"craze new --wait --provider grok --model m-1 --prompt-file p\n"
+	providers := []string{"grok", "native"}
+	if bad := checkPresetFlags(preset, providers); len(bad) != 0 {
+		t.Errorf("checkPresetFlags refused a good preset: %v", bad)
+	}
+	for name, text := range map[string]string{
+		"unregistered provider": strings.ReplaceAll(preset, "--provider grok", "--provider xai"),
+		"no model":              strings.ReplaceAll(preset, " --model m-1", ""),
+		"empty model":           strings.Replace(preset, "--model m-1`", "--model `", 1),
+		"model not described":   strings.Replace(preset, "on m-1", "on a model", 1),
+		"a run without flags":   strings.Replace(preset, "--provider grok --model m-1 --prompt-file", "--prompt-file", 1),
+	} {
+		if len(checkPresetFlags(text, providers)) == 0 {
+			t.Errorf("%s: checkPresetFlags accepted it", name)
+		}
 	}
 }

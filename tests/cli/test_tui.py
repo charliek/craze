@@ -114,7 +114,7 @@ class PTYCraze:
         fake_agent_bin: Path | None,
         workspace: Path,
         script: str = "echo",
-        provider: str = "cursor",
+        provider: str = "grok",
         no_mouse: bool = False,
         step: str | None = None,
         extra_args: list[str] | None = None,
@@ -447,7 +447,7 @@ def _wait_output(tui: PTYCraze, needle: str, timeout: float = 5, mark: int = 0) 
 
 def test_tui_echo_and_quit(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path, both_modes: str) -> None:
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"hello\r")
         tui.wait_contains("echo: hello")
         tui.write(b"\x04")
@@ -523,7 +523,7 @@ def test_tui_shift_enter_is_a_newline(
 
 def test_tui_help_esc_then_quit(craze_bin: Path, fake_agent_bin: Path, tmp_path: Path, both_modes: str) -> None:
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         mark = tui.mark()
         tui.write(b"/help\r")
         tui.wait_contains_since("sending and editing", mark)
@@ -559,26 +559,25 @@ def test_tui_clean_exit_prints_no_agent_stderr(
 ) -> None:
     """F1/#23: a clean /exit never shows the agent's own stderr.
 
-    The pair is what makes the negative sound: `plugin dir skipped:` (craze's
-    own lane, from the missing --plugin-dir) is present, proving post-exit
-    bytes survive this harness at all, so the canary's absence is the agent
-    lane being discarded on a clean run, not a pty that dropped bytes.
+    The pair is what makes the negative sound: `craze: journal off:` (craze's
+    own lane, from a CRAZE_JOURNAL that is not a bool) is present, proving
+    post-exit bytes survive this harness at all, so the canary's absence is the
+    agent lane being discarded on a clean run, not a pty that dropped bytes.
     """
     canary = "CANARY-CLEAN-EXIT"
     with PTYCraze(
         craze_bin,
         fake_agent_bin,
         tmp_path,
-        env_extra={"CRAZE_FAKE_STDERR": canary},
-        extra_args=["--plugin-dir", "definitely-not-here"],
+        env_extra={"CRAZE_FAKE_STDERR": canary, "CRAZE_JOURNAL": "not-a-bool"},
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"hello\r")
         tui.wait_contains("echo: hello")
         quit_craze(tui)
     _wait_fake_gone(fake_agent_bin)
     text = tui.screen()
-    assert "plugin dir skipped:" in text, text[-3000:]
+    assert 'craze: journal off: CRAZE_JOURNAL="not-a-bool" is not a bool' in text, text[-3000:]
     assert canary not in tui.raw_output(), "agent stderr reached the terminal"
     assert canary not in tui.history(), "agent stderr appeared on screen"
 
@@ -593,9 +592,7 @@ def test_tui_authfail_prints_agent_stderr(
     authfail's error lands before the user can press anything (§2.7 fact 6),
     with nothing racing errMsg the way Ctrl+D's requestQuit does elsewhere, so
     unlike TestTUIKeepsTheAgentStderrOffTheTerminal in Go this one can assert
-    the exit code too. No `plugin dir skipped:` line is expected:
-    discoverPlugins runs only after authenticate, which authfail never
-    reaches — the positive control here is the exit code, not a second line.
+    the exit code too. The positive control here is the exit code.
     """
     canary = "CANARY-AUTHFAIL"
     with PTYCraze(
@@ -612,7 +609,6 @@ def test_tui_authfail_prints_agent_stderr(
     _wait_fake_gone(fake_agent_bin)
     text = tui.screen()
     assert canary in text, text[-3000:]
-    assert "plugin dir skipped:" not in text, text[-3000:]
 
 
 def test_tui_agent_death_prints_stderr_and_exits_clean(
@@ -637,7 +633,7 @@ def test_tui_agent_death_prints_stderr_and_exits_clean(
         step="30s",
         env_extra={"CRAZE_FAKE_STDERR": canary, "CRAZE_FAKE_LINGER": "1"},
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working")
         pids = _cmdline_pids(str(fake_agent_bin))
@@ -711,7 +707,7 @@ def test_tui_queue_then_drain(craze_bin: Path, fake_agent_bin: Path, tmp_path: P
     with PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, script="long-turn", step="2s,1ms"
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working")
         tui.write(b"Reply with PINEAPPLE\r")
@@ -748,7 +744,7 @@ def test_tui_queue_switches_the_terminal_to_all_motion(
     with PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, script="long-turn", step="30s"
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working")
         mark = tui.mark()
@@ -785,7 +781,7 @@ def test_tui_no_mouse_never_changes_the_motion_mode(
         step="30s",
         no_mouse=True,
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         tui.write(b"go the long way\r")
         tui.wait_contains("Working")
         mark = tui.mark()
@@ -871,9 +867,9 @@ def test_tui_themes_the_terminal_colours_and_resets_them(
     workspace = tmp_path / "on"
     workspace.mkdir()
     with PTYCraze(craze_bin, fake_agent_bin, workspace) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         raw = tui.raw_output()
-        first_content = raw.index("cursor")
+        first_content = raw.index("grok")
         for command in _OSC_SET_TOKYO:
             assert command in raw[:first_content], repr(raw[:400])
 
@@ -905,7 +901,7 @@ def test_tui_themes_the_terminal_colours_and_resets_them(
             extra_args=extra_args,
             env_extra=env_extra,
         ) as tui:
-            tui.wait_contains("cursor")
+            tui.wait_contains("grok")
             os.killpg(tui.proc.pid, signal.SIGTERM)
             tui.wait_exit()
             time.sleep(0.2)
@@ -920,16 +916,16 @@ def test_tui_continue_replays_and_leaves_the_config_alone(
 ) -> None:
     """--continue restores the transcript and never rewrites the default provider.
 
-    The config file says grok and the row says cursor: the row wins (the index
+    The config file says claude and the row says grok: the row wins (the index
     decides which agent can load a session), the provider in config.toml is
     not filtered against and not overwritten, and the transcript comes back
     with the `restored` note that closes a replay.
     """
     config = tmp_path / ".craze" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
-    before = 'provider = "grok"\ntheme = "tokyo-night"\n'
+    before = 'provider = "claude"\ntheme = "tokyo-night"\n'
     config.write_text(before, encoding="utf-8")
-    _seed_index(tmp_path, tmp_path, "sess-load-1", "cursor", "yesterday's thread")
+    _seed_index(tmp_path, tmp_path, "sess-load-1", "grok", "yesterday's thread")
 
     with PTYCraze(
         craze_bin,
@@ -1020,7 +1016,7 @@ def test_tui_serves_its_session_and_cleans_up(
     runtime = Path(os.environ["CRAZE_RUNTIME_DIR"]).resolve()
     cache = tmp_path / ".cache" / "craze"
     with PTYCraze(craze_bin, fake_agent_bin, tmp_path) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         (entry_path,) = _wait_glob(cache / "hosts", "*.json")
         entry = _wait_entry(entry_path, lambda e: e["ready"])
         host_id = entry["hostId"]
@@ -1028,7 +1024,7 @@ def test_tui_serves_its_session_and_cleans_up(
         assert entry["pid"] == tui.proc.pid
         assert entry["workspace"] == str(tmp_path)
         assert entry["crazeSessionId"] and entry["providerSessionId"]
-        assert entry["provider"] == "cursor"
+        assert entry["provider"] == "grok"
         assert sorted(p.name for p in (cache / "hosts").iterdir()) == [
             f"{host_id}.json",
             f"{host_id}.lock",
@@ -1086,7 +1082,7 @@ def test_tui_control_socket_opt_out_still_claims_the_session(
     with PTYCraze(
         craze_bin, fake_agent_bin, tmp_path, env_extra={"CRAZE_CONTROL_SOCKET": "0"}
     ) as tui:
-        tui.wait_contains("cursor")
+        tui.wait_contains("grok")
         (lock,) = _wait_glob(cache / "locks", "*.lock")
         assert _lock_is_held(lock)
         assert lock.read_text(encoding="utf-8").startswith(f"{tui.proc.pid} ")
@@ -1110,7 +1106,7 @@ def test_tui_continue_twice_attaches_the_second(
     The row is a legacy one (no crazeId): the first craze gives it one under
     the index lock before claiming it, and the second reads that same id.
     """
-    index = _seed_index(tmp_path, tmp_path, "sess-load-1", "cursor", "yesterday's thread")
+    index = _seed_index(tmp_path, tmp_path, "sess-load-1", "grok", "yesterday's thread")
     argv_dump = tmp_path / "second-agent-argv"
     with PTYCraze(
         craze_bin,
@@ -1159,7 +1155,7 @@ def test_tui_continue_of_a_session_serving_no_socket_refuses(
     (CRAZE_CONTROL_SOCKET=0) has nothing to attach through, so a second `craze
     -c` of its session keeps PR 2's refusal -- exit 1 naming its pid -- and
     says why; it spawns no agent."""
-    _seed_index(tmp_path, tmp_path, "sess-load-1", "cursor", "yesterday's thread")
+    _seed_index(tmp_path, tmp_path, "sess-load-1", "grok", "yesterday's thread")
     argv_dump = tmp_path / "second-agent-argv"
     with PTYCraze(
         craze_bin,
@@ -1199,7 +1195,7 @@ def test_tui_native_one_turn_persists_provider_and_indexes(
     """Plan 028 §3.16/D-65: native is a listed provider, so a turn persists it.
 
     Through H7, native was hidden (plan 018 §3.4) and startedMsg's SaveProvider
-    skipped it; now it is listed like cursor or grok, so an explicit
+    skipped it; now it is listed like grok, so an explicit
     `--provider native` run saves it as the default the same way theirs would,
     leaving every other config key alone. It was already resumable (plan 028
     §3.5), so its first prompt writes its row to sessions.jsonl -- under the
@@ -1326,24 +1322,24 @@ def test_tui_native_tool_loop_draws_its_rows(craze_bin: Path, tmp_path: Path) ->
     assert (workspace / "notes.txt").read_text(encoding="utf-8") == "beta\n"
 
 
-def test_tui_continue_prefers_the_cursor_row_over_a_native_default(
+def test_tui_continue_prefers_the_grok_row_over_a_native_default(
     craze_bin: Path, fake_agent_bin: Path, tmp_path: Path
 ) -> None:
     """§3.4's exception: --continue starts the index row's own provider, not
     the resolved default, so a hidden default never refuses --agent-bin (or
-    stops the load) for a session that is really cursor's.
+    stops the load) for a session that is really grok's.
 
     CRAZE_PROVIDER=native stands in for "whatever the environment or config
     resolved" (§3.4's "a native default from env or config"); under
     --continue/--resume runTUI never checks the resolved provider against the
     spawn flags -- resolveLoad checks the row's own provider instead (plan 028
-    §3.5), and cursor's is not in-process -- and it hands the seeded cursor row
+    §3.5), and grok's is not in-process -- and it hands the seeded grok row
     to LoadSession instead of the resolved provider, so the fake agent still
     runs and still gets
-    session/load for that id -- proof cursor, not native, is what actually
+    session/load for that id -- proof grok, not native, is what actually
     started.
     """
-    _seed_index(tmp_path, tmp_path, "sess-load-1", "cursor", "yesterday's thread")
+    _seed_index(tmp_path, tmp_path, "sess-load-1", "grok", "yesterday's thread")
 
     with PTYCraze(
         craze_bin,
@@ -1369,17 +1365,14 @@ def test_tui_picker_refuses_native_under_agent_bin(
 
     `craze --provider native --agent-bin X` exits 2 (refuseInProcess), and
     once D-65 listed native the picker offered the same combination one key
-    away: `craze --agent-bin X` with cursor the resolved default checked only
-    cursor, then started native from its row and silently dropped the binary.
+    away: `craze --agent-bin X` with an ACP default checked only that
+    provider, then started native from its row and silently dropped the binary.
     runTUI now hands the picker the same refusal (tui.Config.RefuseLoad), so
     Enter on native is the dialog's error row -- no agent spawned, no default
     persisted -- and Esc still starts the default, the fake agent --agent-bin
     names.
 
-    The default is grok ($CRAZE_PROVIDER), never cursor (plan 036 C3's audit):
-    a production craze outside the macOS login session marks cursor
-    unavailable, and the picker would refuse Esc to it. grok has no
-    login-session rule, and the refusal under test comes first either way.
+    The default is grok ($CRAZE_PROVIDER), the first row.
     """
     config_path = tmp_path / ".craze" / "config.toml"
     argv_dump = tmp_path / "agent-argv"
@@ -1392,12 +1385,8 @@ def test_tui_picker_refuses_native_under_agent_bin(
         env_extra={"CRAZE_FAKE_DUMP_ARGV": str(argv_dump), "CRAZE_PROVIDER": "grok"},
     ) as tui:
         tui.wait_contains("esc uses default")
-        # The rows are cursor, grok, claude, antigravity, codex and native -- every listed provider, whatever
-        # is installed (plan 032 P7) -- with grok preselected, so Up reaches cursor and then wraps onto
-        # native either way.
-        mark = tui.mark()
-        tui.write(b"\x1b[A")
-        tui.wait_contains_since("> cursor", mark)
+        # The rows are grok, claude, antigravity, codex and native -- every listed provider, whatever
+        # is installed (plan 032 P7) -- with grok preselected, so Up wraps onto native.
         mark = tui.mark()
         tui.write(b"\x1b[A")
         tui.wait_contains_since("> native", mark)

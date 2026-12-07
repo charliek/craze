@@ -17,11 +17,11 @@ import (
 // own, the optional interfaces engine.New looks for included, promoted
 // through the embedded pointer (as RefreshingStub's are).
 //
-// A plain Stub is not one: it stays a cursor-like session, so a host over it
-// says nothing of aside and refuses both methods — every golden and wire
-// fixture from before them, byte for byte. A test opts in by handing the
-// engine AsidingStub{Stub: s} (or RefreshingAsidingStub, for a session that
-// does both, as a native one does).
+// A plain Stub is not one: it stays a session without aside, as a claude,
+// codex or antigravity one is, so a host over it says nothing of aside and
+// refuses both methods — every golden and wire fixture from before them, byte
+// for byte. A test opts in by handing the engine AsidingStub{Stub: s} (or
+// RefreshingAsidingStub, for a session that does both, as a native one does).
 //
 // The answer is deterministic, StubAsidePieces of the request, streamed one
 // piece per onDelta; HoldNextAside parks the next answer after its first
