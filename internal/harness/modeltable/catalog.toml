@@ -281,16 +281,25 @@ env_key_by_name_only = true
 # GPT-6.2 Astra are listed only from 0.166.0 (their minimal_client_version;
 # 0.165.0 gets the same 8 models as 0.160.0, 0.166.0 and up the 10), and both
 # were seen live through craze at that pin (a tool loop, an image read from
+# disk, a sub-agent). 0.177.1 since 2026-12-12: GPT-6.3 Astra's entry gives
+# minimal_client_version 0.177.0, but the server lists it only from 0.177.1
+# (0.177.0 gets the same 8 models as 0.166.0, 0.177.1 and up the 9), and it
+# was seen live through craze at that pin (a tool loop, an image read from
 # disk, a sub-agent).
 #
 # start is in order of preference: the first slug the account lists and the
 # sign-in funds wins; with none, provider_order goes on to the next provider.
 [chatgpt_defaults]
-models_client_version = "0.166.0"
+models_client_version = "0.177.1"
 start = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.6-sol"]
 
 [chatgpt_defaults.models."gpt-6-astra"]
 default_effort = "low"
+
+# GPT-6.3 Astra starts at high (the owner's choice, 2026-12-12), not the
+# list's medium: Astra is the model for the hardest questions.
+[chatgpt_defaults.models."gpt-6.3-astra"]
+default_effort = "high"
 
 # craze's own rules for the Anthropic provider's models (plan 044 §3.5): the
 # seeds below, and the account's own model list, which craze fetches with the
@@ -924,6 +933,42 @@ cache_read = 0.2
 # image read from disk described, with cache writes reported. GPT-6 Astra and
 # GPT-6.1 Sol are deprecated in their favour; OpenAI still serves both, so
 # they run by name.
+#
+# GPT-6.3 Astra (2026-12-11) keeps GPT-6.2 Astra's window, output ceiling,
+# image input, tier and prices (OpenAI's model page and OpenRouter's listing
+# of 2026-12-12: $8 / $0.40 cached / $10 cache write / $40 output, twice the
+# input and cache rates and 1.5 times the output above 272,000). Its efforts
+# were measured one by one on the API on 2026-12-12: low to max taken; none,
+# minimal, ultra and persistent refused (HTTP 400). OpenAI's default is
+# medium; craze starts it at high (the owner's choice: Astra is the model for
+# the hardest questions). Seen live through craze on 2026-12-12 on its wire
+# id: a tool loop, an image read from disk described, and a sub-agent. GPT-6.2
+# Astra is deprecated in its favour; OpenAI still serves it, so it runs by
+# name.
+
+[models."openai/gpt-6.3-astra"]
+provider = "openai"
+wire_model = "gpt-6.3-astra"
+name = "GPT-6.3 Astra (OpenAI)"
+context_window = 1048576
+default_context = 272000
+max_output_tokens = 128000
+efforts = ["low", "medium", "high", "xhigh", "max"]
+default_effort = "high"
+vision = true
+
+[models."openai/gpt-6.3-astra".cost]
+input = 8.0
+output = 40.0
+cache_read = 0.4
+cache_write = 10.0
+long_context_above = 272000
+
+[models."openai/gpt-6.3-astra".cost.long_context]
+input = 16.0
+output = 60.0
+cache_read = 0.8
+cache_write = 20.0
 
 [models."openai/gpt-6.2-astra"]
 provider = "openai"
@@ -935,6 +980,8 @@ max_output_tokens = 128000
 efforts = ["low", "medium", "high", "xhigh", "max"]
 default_effort = "low"
 vision = true
+deprecated = true
+replaced_by = "openai/gpt-6.3-astra"
 
 [models."openai/gpt-6.2-astra".cost]
 input = 8.0
@@ -984,7 +1031,7 @@ efforts = ["low", "medium", "high", "xhigh", "max"]
 default_effort = "low"
 vision = true
 deprecated = true
-replaced_by = "openai/gpt-6.2-astra"
+replaced_by = "openai/gpt-6.3-astra"
 
 [models."openai/gpt-6-astra".cost]
 input = 10.0
@@ -1082,7 +1129,9 @@ cache_write = 2.5
 # Astra and Sol routers moved to GPT-6.2 Astra and GPT-6.2 Sol (OpenRouter's
 # alias_target): their window, efforts and vision are unchanged, Astra's price
 # fell to $8 / $40 / $0.40 cached (twice each above 272,000, output 1.5
-# times), and Sol's is 6.1 Sol's. Efforts are the
+# times), and Sol's is 6.1 Sol's. On 2026-12-12 the Astra router answers as
+# GPT-6.3 Astra (its alias_target), at the same window, efforts and prices;
+# a call through it was served by openai/gpt-6.3-astra. Efforts are the
 # router's supported_efforts in OpenRouter's model list. Each was seen live
 # through craze on 2026-10-09 (Terra on 2026-11-11): a tool loop on its ~ wire
 # id, and every vision model described an image read from disk.

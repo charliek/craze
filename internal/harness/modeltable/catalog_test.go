@@ -152,6 +152,9 @@ func TestShippedCatalog(t *testing.T) {
 		// an OpenAI key.
 		"openrouter/gemini-4-hydrogen": true, "openrouter/qwen4-max": true,
 		"openai/gpt-6.2-astra": true, "openai/gpt-6.2-sol": true,
+		// GPT-6.3 Astra (2026-12-12) takes image input by its model page and
+		// described one read from disk through craze on an OpenAI key.
+		"openai/gpt-6.3-astra": true,
 		// 2026-11-18: Gemini 4 Neon described an image read from disk
 		// through craze.
 		"openrouter/gemini-4-neon": true,
@@ -279,7 +282,7 @@ func TestShippedCatalogHistory(t *testing.T) {
 // and no generic MODEL_API_KEY — a variable that name could be set for
 // anything, and would fund (and be redacted as) Meta. And the ChatGPT plan's
 // defaults: gpt-6.1-sol then gpt-5.6-sol to start on, gpt-6-astra at low
-// effort, and none of it a model of the catalog's. And plan 038 §2: the
+// effort, gpt-6.3-astra at high, and none of it a model of the catalog's. And plan 038 §2: the
 // provider order, each provider's start, the three Fireworks models it adds
 // and the prices it fills. And OpenRouter's models (2026-10-09): each family
 // with a ~<family>-latest router is on it, so a new release needs no catalog
@@ -316,7 +319,7 @@ func TestShippedCatalogOwnerDecisions(t *testing.T) {
 	if p := c.Providers["meta"]; p.Driver != DriverOpenAIResponses || p.BaseURL != "https://api.meta.ai/v1" || !slices.Equal(p.EnvKeys, []string{"META_API_KEY"}) {
 		t.Fatalf("meta = %+v, want driver %q at https://api.meta.ai/v1 on META_API_KEY", p, DriverOpenAIResponses)
 	}
-	wantDefaults := ChatGPTDefaults{Start: []string{"gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.6-sol"}, startSet: true, ModelsClientVersion: "0.166.0", Models: map[string]ChatGPTModelDefaults{"gpt-6-astra": {DefaultEffort: "low"}}}
+	wantDefaults := ChatGPTDefaults{Start: []string{"gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.6-sol"}, startSet: true, ModelsClientVersion: "0.177.1", Models: map[string]ChatGPTModelDefaults{"gpt-6-astra": {DefaultEffort: "low"}, "gpt-6.3-astra": {DefaultEffort: "high"}}}
 	if !reflect.DeepEqual(c.ChatGPT, wantDefaults) {
 		t.Fatalf("[chatgpt_defaults] = %+v, want %+v", c.ChatGPT, wantDefaults)
 	}
@@ -574,7 +577,7 @@ func TestShippedCatalogOwnerDecisions(t *testing.T) {
 	wantTiered := []string{
 		"anthropic/claude-haiku-5-5", "muse-ember-1.0",
 		"openai/gpt-6-astra", "openai/gpt-6-luna", "openai/gpt-6.1-sol", "openai/gpt-6.1-terra",
-		"openai/gpt-6.2-astra", "openai/gpt-6.2-sol",
+		"openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "openai/gpt-6.3-astra",
 		"openrouter/gpt-astra-latest", "openrouter/gpt-luna-latest", "openrouter/gpt-sol-latest", "openrouter/gpt-terra-latest",
 	}
 	var tiered []string
@@ -623,7 +626,8 @@ func TestShippedCatalogOwnerDecisions(t *testing.T) {
 		deprecated bool // GPT-6.1 Sol and GPT-6 Astra, for GPT-6.2's (2026-11-17)
 	}{
 		"openai/gpt-6.2-sol":   {"GPT-6.2 Sol (OpenAI)", lowToMax, "medium", [4]float64{2, 10, 0.1, 2.5}, [4]float64{4, 15, 0.2, 5}, false},
-		"openai/gpt-6.2-astra": {"GPT-6.2 Astra (OpenAI)", lowToMax, "low", [4]float64{8, 40, 0.4, 10}, [4]float64{16, 60, 0.8, 20}, false},
+		"openai/gpt-6.3-astra": {"GPT-6.3 Astra (OpenAI)", lowToMax, "high", [4]float64{8, 40, 0.4, 10}, [4]float64{16, 60, 0.8, 20}, false},
+		"openai/gpt-6.2-astra": {"GPT-6.2 Astra (OpenAI)", lowToMax, "low", [4]float64{8, 40, 0.4, 10}, [4]float64{16, 60, 0.8, 20}, true},
 		"openai/gpt-6.1-sol":   {"GPT-6.1 Sol (OpenAI)", lowToMax, "medium", [4]float64{2, 10, 0.1, 2.5}, [4]float64{4, 15, 0.2, 5}, true},
 		"openai/gpt-6-astra":   {"GPT-6 Astra (OpenAI)", lowToMax, "low", [4]float64{10, 50, 1, 12.5}, [4]float64{20, 75, 2, 25}, true},
 		"openai/gpt-6.1-terra": {"GPT-6.1 Terra (OpenAI)", noneToMax, "medium", [4]float64{1, 5, 0.05, 1.25}, [4]float64{2, 7.5, 0.1, 2.5}, false},
@@ -1090,8 +1094,8 @@ func TestShippedCatalogRefresh(t *testing.T) {
 }
 
 // TestShippedCatalogGPT62 pins the 2026-11-17 refresh as the owner decided
-// it: the ChatGPT plan's pin at 0.166.0, where GPT-6.2 Sol and Astra are
-// listed, and its start on 6.2 Sol; the OpenAI key's GPT-6.2 seeds, with
+// it: the ChatGPT plan's start on 6.2 Sol (its pin, 0.166.0 then, is
+// TestShippedCatalogGPT63's now); the OpenAI key's GPT-6.2 seeds, with
 // GPT-6.1 Sol and GPT-6 Astra deprecated in their favour and the key's start
 // on 6.2 Sol; Gemini Flash Latest deprecated for Gemini 4 Hydrogen, now
 // OpenRouter's start; and Qwen4 Max on OpenRouter.
@@ -1104,8 +1108,8 @@ func TestShippedCatalogGPT62(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cat.ChatGPT.ModelsClientVersion != "0.166.0" || !slices.Equal(cat.ChatGPT.Start, []string{"gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.6-sol"}) {
-		t.Errorf("[chatgpt_defaults] = %+v, want pin 0.166.0 and start gpt-6.2-sol, gpt-6.1-sol, gpt-5.6-sol", cat.ChatGPT)
+	if !slices.Equal(cat.ChatGPT.Start, []string{"gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.6-sol"}) {
+		t.Errorf("[chatgpt_defaults] = %+v, want start gpt-6.2-sol, gpt-6.1-sol, gpt-5.6-sol", cat.ChatGPT)
 	}
 	for provider, want := range map[string]string{"openai": "openai/gpt-6.2-sol", "openrouter": "openrouter/gemini-4-hydrogen"} {
 		if got := cat.Starts[provider]; !slices.Equal(got, []string{want}) {
@@ -1116,7 +1120,7 @@ func TestShippedCatalogGPT62(t *testing.T) {
 	offered := tbl.Offered(env)
 	for old, replacement := range map[string]string{
 		"openai/gpt-6.1-sol":             "openai/gpt-6.2-sol",
-		"openai/gpt-6-astra":             "openai/gpt-6.2-astra",
+		"openai/gpt-6-astra":             "openai/gpt-6.3-astra",
 		"openrouter/gemini-flash-latest": "openrouter/gemini-4-hydrogen",
 	} {
 		m, ok := tbl.Models[old]
@@ -1149,7 +1153,6 @@ func TestShippedCatalogGPT62(t *testing.T) {
 		base, long      rates
 	}{
 		"openai/gpt-6.2-sol":           {"gpt-6.2-sol", "GPT-6.2 Sol (OpenAI)", 1048576, 128000, 272000, allEfforts, "medium", rates{2, 10, 0.1, 2.5}, rates{4, 15, 0.2, 5}},
-		"openai/gpt-6.2-astra":         {"gpt-6.2-astra", "GPT-6.2 Astra (OpenAI)", 1048576, 128000, 272000, allEfforts, "low", rates{8, 40, 0.4, 10}, rates{16, 60, 0.8, 20}},
 		"openrouter/gemini-4-hydrogen": {"google/gemini-4-hydrogen", "Gemini 4 Hydrogen (OpenRouter)", 1048576, 65536, 0, []string{"low", "medium", "high", "xhigh"}, "medium", rates{1.5, 7.5, 0.075, 0}, rates{}},
 		"openrouter/qwen4-max":         {"qwen/qwen4-max", "Qwen4 Max (OpenRouter)", 1000000, 131072, 0, []string{"low", "high", "xhigh"}, "high", rates{1.425, 4.275, 0.07125, 0}, rates{}},
 	} {
@@ -1222,5 +1225,63 @@ func TestShippedCatalogGeminiNeon(t *testing.T) {
 	}
 	if offered[pro] {
 		t.Errorf("%s is deprecated but offered", pro)
+	}
+}
+
+// TestShippedCatalogGPT63 pins the 2026-12-12 refresh as the owner decided
+// it: the ChatGPT plan's pin at 0.177.1, the least client_version the server
+// lists GPT-6.3 Astra for (its entry claims 0.177.0, which gets the old
+// list), with the plan's GPT-6.3 Astra starting at high; the OpenAI key's
+// GPT-6.3 Astra seed, at GPT-6.2 Astra's window and prices and starting at
+// high; and GPT-6.2 Astra deprecated in its favour, still runnable by name.
+func TestShippedCatalogGPT63(t *testing.T) {
+	tbl, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.ChatGPT.ModelsClientVersion != "0.177.1" {
+		t.Errorf("[chatgpt_defaults] models_client_version = %q, want 0.177.1", cat.ChatGPT.ModelsClientVersion)
+	}
+	if d := cat.ChatGPT.Models["gpt-6.3-astra"]; d.DefaultEffort != "high" {
+		t.Errorf("[chatgpt_defaults.models.\"gpt-6.3-astra\"] = %+v, want default_effort high", d)
+	}
+	if got := cat.Starts["openai"]; !slices.Equal(got, []string{"openai/gpt-6.2-sol"}) {
+		t.Errorf("openai starts on %q, want openai/gpt-6.2-sol (Sol stays on 6.2)", got)
+	}
+	m, ok := tbl.Models["openai/gpt-6.3-astra"]
+	if !ok || m.Provider != "openai" || m.WireModel != "gpt-6.3-astra" || m.Name != "GPT-6.3 Astra (OpenAI)" ||
+		m.ContextWindow != 1048576 || m.DefaultContext != 272000 || m.MaxOutputTokens != 128000 ||
+		!slices.Equal(m.Efforts, []string{"low", "medium", "high", "xhigh", "max"}) || m.DefaultEffort != "high" || !m.Vision || m.Deprecated {
+		t.Fatalf("openai/gpt-6.3-astra = %+v (present %v)", m, ok)
+	}
+	c := m.Cost
+	if c == nil || deref(c.Input) != 8 || deref(c.Output) != 40 || deref(c.CacheRead) != 0.4 || deref(c.CacheWrite) != 10 ||
+		c.LongContextAbove == nil || *c.LongContextAbove != 272000 || c.LongContext == nil ||
+		deref(c.LongContext.Input) != 16 || deref(c.LongContext.Output) != 60 || deref(c.LongContext.CacheRead) != 0.8 || deref(c.LongContext.CacheWrite) != 20 {
+		t.Errorf("openai/gpt-6.3-astra cost = %+v", c)
+	}
+	// Funded by an OpenAI key, so "not offered" is the deprecation's doing,
+	// not a missing key: 6.3 is offered, and each deprecated alias still runs
+	// by name, naming 6.3 as its replacement.
+	env := fakeEnv(map[string]string{"OPENAI_API_KEY": "sk-openai-canary-not-a-secret"})
+	offered := tbl.Offered(env)
+	if !offered["openai/gpt-6.3-astra"] {
+		t.Errorf("openai/gpt-6.3-astra is not offered on an OpenAI key")
+	}
+	for _, old := range []string{"openai/gpt-6.2-astra", "openai/gpt-6-astra"} {
+		d, ok := tbl.Models[old]
+		if !ok || !d.Deprecated || d.ReplacedBy != "openai/gpt-6.3-astra" {
+			t.Errorf("%s = %+v (present %v), want deprecated, replaced by openai/gpt-6.3-astra", old, d, ok)
+		}
+		if offered[old] {
+			t.Errorf("%s is deprecated but offered", old)
+		}
+		if r, err := tbl.Resolve(old, env); err != nil || !r.Deprecated || r.ReplacedBy != "openai/gpt-6.3-astra" {
+			t.Errorf("%s resolves %+v, %v; want it to run by name, replaced by openai/gpt-6.3-astra", old, r, err)
+		}
 	}
 }

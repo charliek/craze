@@ -45,6 +45,38 @@ end `it exits when idle`.
 
 ## Since v0.6.1
 
+### GPT-6.3 Astra is the Astra model
+
+- **The ChatGPT plan lists GPT-6.3 Astra** (`chatgpt/gpt-6.3-astra`).
+  ChatGPT names it only to a client of version 0.177.1 or newer, so craze now
+  asks for its list as 0.177.1 (it was 0.166.0). A session on it starts at
+  `high` effort (ChatGPT's own default is `medium`); its efforts are `low` to
+  `max`, as GPT-6.2 Astra's. The cached list is fetched again the first time it
+  is needed, and a `--model chatgpt/gpt-6.3-astra` the old list lacks fetches
+  it at once rather than failing as an unknown model.
+- **The plugin's `craze:astra` preset** runs `chatgpt/gpt-6.3-astra` (it ran
+  `chatgpt/gpt-6.2-astra`) and needs this release: an older craze answers it
+  `unknown model`.
+- **The `astra` routing target** of `craze resolve` and `craze review` is at
+  version `6.3` (it was `6.2`): its routes are `codex` / `gpt-6.3-astra`,
+  native `chatgpt/gpt-6.3-astra`, native `openai/gpt-6.3-astra` and
+  `openrouter/gpt-astra-latest`. `--target astra@6.2` still reaches GPT-6.2
+  Astra. `sol` stays at `6.2`.
+- **On an OpenAI API key**, `openai/gpt-6.3-astra` is new, at GPT-6.2 Astra's
+  prices ($8 / $40 per million tokens, cached $0.40) and starting at `high`.
+  `openai/gpt-6.2-astra` is
+  [deprecated](../reference/configuration.md#deprecated-models) in its favour,
+  and `openai/gpt-6-astra`, deprecated since v0.3.0, now names
+  `openai/gpt-6.3-astra` as its replacement. A deprecated model still runs by
+  name, a pin or the model memory, with a warning naming the replacement, but
+  no picker offers it.
+- **On OpenRouter**, `openrouter/gpt-astra-latest` now answers as GPT-6.3
+  Astra, at the same prices; nothing changes in craze.
+- **What to do:** nothing, unless you pinned `openai/gpt-6.2-astra`
+  (`default_model`, a `[subagents]` model or tier, a persona's `model:`) or
+  name it in a script: move it to `openai/gpt-6.3-astra` before a later
+  release retires it.
+
 ### Built-in opt-in `grok` routing target
 
 `craze resolve` and `craze review` now ship a built-in `grok` target (`maker =

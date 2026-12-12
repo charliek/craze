@@ -917,7 +917,7 @@ func TestSourceRuleOverTheShippedCatalog(t *testing.T) {
 		zai = "ZHIPU_API_KEY"
 		mt  = "META_API_KEY"
 	)
-	openaiKey := []string{"openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol"}
+	openaiKey := []string{"openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.2-sol", "openai/gpt-6.3-astra"}
 	gptRouters := []string{"openrouter/gpt-astra-latest", "openrouter/gpt-luna-latest", "openrouter/gpt-sol-latest", "openrouter/gpt-terra-latest"}
 	museRouters := []string{"openrouter/muse-spark-1.3", "openrouter/muse-wonder"}
 	glmRouters := []string{"openrouter/glm-flash-latest", "openrouter/glm-latest"}

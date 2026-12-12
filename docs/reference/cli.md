@@ -2899,7 +2899,7 @@ Redirect address:
 Signed in to ChatGPT as you@example.com.
 You're using your ChatGPT plan.
 Eligible usage in this app uses your ChatGPT plan. Manage usage in your ChatGPT settings: https://chatgpt.com/settings/usage
-ChatGPT plan models: chatgpt/gpt-6.2-sol, chatgpt/gpt-6.2-astra, chatgpt/gpt-6.1-terra, chatgpt/gpt-6.1-sol, chatgpt/gpt-6-astra, …
+ChatGPT plan models: chatgpt/gpt-6.3-astra, chatgpt/gpt-6.2-sol, chatgpt/gpt-6.2-astra, chatgpt/gpt-6.1-terra, chatgpt/gpt-6.1-sol, chatgpt/gpt-6-astra, …
 ```
 
 The two notice lines appear once, the first time an account signs in with
@@ -2964,7 +2964,7 @@ help.
 {"time":"2026-10-03T12:35:26.789Z","surface":"cli","attempt":"0a1b2c3d","event":"paste_refused","refusal":"mismatch","part":"state","elapsed_ms":30000}
 {"time":"2026-10-03T12:35:41.789Z","surface":"cli","attempt":"0a1b2c3d","event":"redirect_received","via":"paste","elapsed_ms":45000}
 {"time":"2026-10-03T12:35:42.789Z","surface":"cli","attempt":"0a1b2c3d","event":"signed_in","usage":"plan","registration":"new","elapsed_ms":46000}
-{"time":"2026-10-03T12:35:43.589Z","surface":"cli","attempt":"0a1b2c3d","event":"models_fetched","models":10,"client_version":"0.166.0","elapsed_ms":800}
+{"time":"2026-10-03T12:35:43.589Z","surface":"cli","attempt":"0a1b2c3d","event":"models_fetched","models":9,"client_version":"0.177.1","elapsed_ms":800}
 ```
 
 | Event | What happened | Its fields |
