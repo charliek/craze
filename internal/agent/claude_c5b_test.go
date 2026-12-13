@@ -76,7 +76,7 @@ func TestClaudeOverageTripsUnderBackpressure(t *testing.T) {
 			}
 			go func() { _, _ = r.s.Prompt(context.Background(), prompt) }()
 			waitStopped(t, r, stopped, 5*time.Second)
-			readRecord(t, record)
+			awaitRecord(t, record)
 			free()
 		})
 	}

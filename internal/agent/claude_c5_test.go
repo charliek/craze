@@ -88,19 +88,27 @@ func idleEventGate(t *testing.T, name string) (string, func()) {
 func overageRefusal() error { return overageRefusalAt(resolveOveragePaths()) }
 
 // readRecord is the trip record at path, failing the test if there is none.
-// The stop waits for the record's write at most overageWriteBound and lets
-// it finish on its own goroutine, so on a loaded machine the stop can be
-// seen before the record lands: it is waited for, within a few seconds.
 func readRecord(t *testing.T, path string) overageRecord {
+	t.Helper()
+	rec, err := readOverageRecord(path)
+	if err != nil || rec == nil {
+		t.Fatalf("the trip record at %s: %+v %v", path, rec, err)
+	}
+	return *rec
+}
+
+// awaitRecord is readRecord after an overage stop. The stop waits for the
+// record's write at most overageWriteBound and lets it finish on its own
+// goroutine, so on a loaded machine the stop can be seen before the record
+// lands: an absent record is waited for, within a few seconds. A record that
+// is there but unreadable fails at once.
+func awaitRecord(t *testing.T, path string) overageRecord {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		rec, err := readOverageRecord(path)
-		if err == nil && rec != nil {
-			return *rec
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the trip record at %s: %+v %v", path, rec, err)
+		if err != nil || rec != nil || time.Now().After(deadline) {
+			return readRecord(t, path)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -191,7 +199,7 @@ func TestClaudeOverageTripsWhereverItLands(t *testing.T) {
 					}
 				}
 				at := waitStopped(t, r, stopped, 5*time.Second)
-				rec := readRecord(t, record)
+				rec := awaitRecord(t, record)
 				if rec.Window == "" || !rec.Until.After(before.Add(50*time.Minute)) || rec.At.Before(before.Add(-time.Second)) {
 					t.Fatalf("record %+v; want the window and an hour on", rec)
 				}

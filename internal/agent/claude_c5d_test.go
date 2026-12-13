@@ -153,7 +153,7 @@ func TestClaudeTripUsesThePathsResolvedAtStart(t *testing.T) {
 	t.Cleanup(func() { close(stall) }) // first: anything parked lets the mutex go
 	go func() { _, _ = r.s.Prompt(context.Background(), "MID") }()
 	waitStopped(t, r, stopped, 5*time.Second)
-	readRecord(t, record)
+	awaitRecord(t, record)
 }
 
 // TestClaudeFallbackCheckFailsClosed (review C5c item 3b): a fallback whose
