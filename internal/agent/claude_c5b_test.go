@@ -181,18 +181,38 @@ func TestClaudeOverageRecordFallsBack(t *testing.T) {
 }
 
 // TestClaudeOverageLaterTripExtendsTheHold (review C5 item 4): a trip with no
-// reset time records an hour; a second one inside the stop's grace, whose
-// reset is a week away, extends the record to it.
+// reset time records an hour; a second one the agent sends once the stop has
+// begun (its session/cancel), whose reset is a week away, extends the record
+// to it.
+//
+// Ordered by events, not by the grace (a loaded run once read the second trip
+// too late for a 600 ms one): the fake sends the second trip only on the
+// stop's cancel, and the stop's kill is held until the record names the week,
+// within a ceiling; a later trip the session ignored leaves the record at its
+// hour, and the hold runs out.
 func TestClaudeOverageLaterTripExtendsTheHold(t *testing.T) {
-	record, stopped := overageRig(t, 600*time.Millisecond)
+	const ceiling = 20 * time.Second
+	record, stopped := overageRig(t, 150*time.Millisecond)
 	r, _ := startClaude(t, "claude-overage", Options{Interactive: true})
 	start := time.Now()
+	week := func() bool {
+		rec, err := readOverageRecord(record)
+		return err == nil && rec != nil && !rec.Until.Before(start.Add(6*24*time.Hour))
+	}
+	extended := make(chan bool, 1)
+	r.s.clientRef().SetBeforeSeverForTest(func() {
+		deadline := time.Now().Add(ceiling)
+		for !week() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		extended <- week()
+	})
 	if _, err := r.s.Prompt(t.Context(), "TWO-TRIPS"); !isQuota(err) {
 		t.Fatalf("the trips: %v", err)
 	}
-	waitStopped(t, r, stopped, 5*time.Second)
-	if got := readRecord(t, record); got.Until.Before(start.Add(6 * 24 * time.Hour)) {
-		t.Fatalf("record %+v; want the later trip's week", got)
+	waitStopped(t, r, stopped, ceiling+10*time.Second)
+	if !<-extended {
+		t.Fatalf("record %+v, %v ceiling after the stop's cancel; want the later trip's week", readRecord(t, record), ceiling)
 	}
 }
 

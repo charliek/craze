@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,10 +101,14 @@ func TestClaudeBackgroundShellDoesNotHoldTheHost(t *testing.T) {
 // one's; a reload is refused with quota while the trip record holds; and once
 // it has expired an ordinary reload (craze send) starts a fresh adapter and
 // the session answers again.
+//
+// The record expires when the test says, not on the clock: its reset is an
+// hour away, so it certainly holds through the refused reload however slow
+// the machine, and the test then moves its reset into the past (expireRecord)
+// — the same expired record a reset that passed leaves.
 func TestClaudeOverageStopsTheHostAndResumes(t *testing.T) {
 	env, ws, _ := claudeHostHome(t, "claude-overage")
-	// The limit resets in a few seconds: the record expires on its own.
-	t.Setenv("CRAZE_FAKE_CLAUDE_RESETS_IN", "4s")
+	t.Setenv("CRAZE_FAKE_CLAUDE_RESETS_IN", "1h")
 	spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
 	t.Cleanup(func() { stopEveryHost(t, env) })
@@ -125,14 +131,44 @@ func TestClaudeOverageStopsTheHostAndResumes(t *testing.T) {
 	if m := decodeResult(t, stdout); code == 0 || !strings.Contains(stdout+stderr, "extra usage") {
 		t.Fatalf("a reload while the record holds: exit %d, %v, %q", code, m, stderr)
 	}
-	time.Sleep(4500 * time.Millisecond)
 	waitFor(t, "a refused reload's host to go", func() bool {
 		hosts, err := rundir.Hosts(env)
 		return err == nil && len(hosts) == 0
 	})
+	expireRecord(t, record)
 	stdout, stderr, code = executeErr([]string{"send", short, "--wait", "--json", "hello"})
 	if m := decodeResult(t, stdout); code != 0 || m["status"] != "completed" || m["message"] != "echo: hello" {
 		t.Fatalf("the reload after the record expired: exit %d, %v, %q", code, m, stderr)
+	}
+}
+
+// expireRecord moves the trip record's reset (until) a minute into the past,
+// keeping the rest of it, as a reset that passed would leave it; the write is
+// atomic (a rename). No host runs, so nothing else writes it meanwhile.
+func expireRecord(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("the trip record %s: %v", b, err)
+	}
+	until, err := time.Parse(time.RFC3339Nano, fmt.Sprint(rec["until"]))
+	if err != nil || !until.After(time.Now()) {
+		t.Fatalf("the trip record's until %v (%v); want one still to come", rec["until"], err)
+	}
+	rec["until"] = time.Now().Add(-time.Minute).Format(time.RFC3339Nano)
+	if b, err = json.Marshal(rec); err != nil {
+		t.Fatal(err)
+	}
+	tmp := path + ".expire"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
 	}
 }
 
