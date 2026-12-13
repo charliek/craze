@@ -710,6 +710,12 @@ type turn struct {
 	// The deltas streamed since the step began: what the user has seen of an
 	// answer that may never finish.
 	text, reasoning strings.Builder
+	// streamed is the step's stream once it has finished (OnStreamFinish):
+	// its finish, usage and metadata, nil before. The request is billed
+	// then, before Fantasy dispatches the step's tools, so a step a cancel
+	// cuts short during a tool still carries what it spent (synthesizeStep).
+	// It goes with the deltas.
+	streamed *fantasy.Response
 
 	step       int           // the step streaming or last finished, from 1
 	stepStart  time.Time     // when its request went out (a retry's, after the backoff)
@@ -933,9 +939,10 @@ func (t *turn) call(text string, files []fantasy.FilePart, history []fantasy.Mes
 			t.emit(ThoughtDelta{Text: delta})
 			return nil
 		},
-		// Every callback returns nil: an error from OnToolCall leaks
-		// Fantasy's tool coordinator (agent.go:1744, 1758), and the others'
-		// would fail the turn over what is only a report.
+		// Every callback returns nil: each is only a report, and an error
+		// from one fails the step (from OnToolCall, the step's tools are
+		// never run).
+		OnStreamFinish:   t.streamFinished,
 		OnToolInputStart: t.toolInputStart,
 		OnToolCall:       t.toolCall,
 		OnToolResult:     t.toolResult,
@@ -1328,6 +1335,15 @@ func retryReason(err *fantasy.ProviderError) string {
 	return "HTTP " + strconv.Itoa(err.StatusCode) + ": " + msg
 }
 
+// streamFinished keeps the step's finished stream (turn.streamed) for a step
+// cut short before it finishes: a finished one reports its own.
+func (t *turn) streamFinished(usage fantasy.Usage, finish fantasy.FinishReason, meta fantasy.ProviderMetadata) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.streamed = &fantasy.Response{FinishReason: finish, Usage: usage, ProviderMetadata: meta}
+	return nil
+}
+
 // stepFinished persists a finished step (the store writes the held user
 // entries with the first) and forgets the deltas, which the step now holds;
 // see Run. Fantasy ignores a callback's error here, so a failed append is
@@ -1706,6 +1722,7 @@ func (t *turn) saveInterrupted(cancelled bool) error {
 func (t *turn) resetDeltas() {
 	t.text.Reset()
 	t.reasoning.Reset()
+	t.streamed = nil
 }
 
 // stepStop is a finished step's stop reason: "length" is max_tokens and

@@ -586,8 +586,8 @@ func TestWakeAgentOutputOnOwnResult(t *testing.T) {
 // hold them — a step's leading entry of results, the tool entry holding an
 // agent_output call's own result — and a success is not undone by the cancel
 // after it. The paths: a finished step, the partial answer a cancel cut
-// short, and a step the runner synthesizes (driven directly: Fantasy v0.43.2
-// never takes that course), where an agent_output call whose result was never
+// short, and a step the runner synthesizes (driven directly, so each call's
+// state is the test's), where an agent_output call whose result was never
 // recorded commits nothing and its result is given back.
 func TestAppendCommitsOnlyWrittenReservations(t *testing.T) {
 	t.Run("a finished step", func(t *testing.T) {

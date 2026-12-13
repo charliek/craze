@@ -646,9 +646,9 @@ func TestJobDeliveredOnceAmongOutputStopAndWake(t *testing.T) {
 // cancel cuts short after it announced its calls is synthesized with each
 // call's recorded result (synthesizeStep): a bash_output call whose result was
 // recorded — the block — commits it by that tool entry; one that ran and
-// reserved a result its step never recorded gives it back. A Fantasy that
-// returns without finishing a dispatched step is the defence's case (it never
-// does under v0.43.2), so the course is scripted with the turn's callbacks.
+// reserved a result its step never recorded gives it back. Fantasy returns
+// without finishing a dispatched step on a cancel (since v0.45.3); the course
+// is scripted with the turn's callbacks, so each call's state is the test's.
 func TestJobDeliveredByAPartialStep(t *testing.T) {
 	b := openJobs(t)
 	one, two := fakeJob(t, b.s, "t9.1.1", "make one"), fakeJob(t, b.s, "t9.1.2", "make two")

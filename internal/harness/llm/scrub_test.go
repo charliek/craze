@@ -829,3 +829,31 @@ func TestScrubNeverTouchesHeaderNames(t *testing.T) {
 		t.Errorf("headers = %v, want %v", got, want)
 	}
 }
+
+// TestAFinalErrorNeverReadsAsATransportError: every phrase
+// fantasy.IsTransportError matches in an error's text — the two protocol
+// fragments and, since Fantasy v0.45.3, a dead HTTP/2 connection's two
+// messages — is defused in the text of the harness's final errors, whose
+// retry would repeat output a caller has already shown. Each phrase is
+// checked against Fantasy first, so a phrase it stops matching fails here
+// rather than passing vacuously.
+func TestAFinalErrorNeverReadsAsATransportError(t *testing.T) {
+	for _, phrase := range []string{
+		"stream error: stream ID 3; INTERNAL_ERROR",
+		"connection error: PROTOCOL_ERROR",
+		"http2: client connection lost",
+		"http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug=\"\"",
+	} {
+		if !fantasy.IsTransportError(errors.New("upstream: " + phrase)) {
+			t.Fatalf("the premise: Fantasy no longer reads %q as a transport error", phrase)
+		}
+		for _, err := range []error{
+			&MidStreamError{Message: "upstream: " + phrase},
+			&FinalError{StatusCode: 200, Message: "upstream: " + phrase},
+		} {
+			if fantasy.IsTransportError(err) {
+				t.Errorf("%T %q reads as a transport error, which Fantasy would retry", err, err.Error())
+			}
+		}
+	}
+}

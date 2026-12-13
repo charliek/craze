@@ -651,7 +651,7 @@ func TestNoRestartAfter(t *testing.T) {
 		cancel()
 		o := await(t, out, "the turn")
 		check(t, s, a, o.res, o.err, StopCancelled, nil, 1)
-		if lines := entries(transcript(t, s)); len(lines) != 3 || !strings.HasPrefix(lines[2], "tool test/a high: [error c1: "+tool.AbortedText) {
+		if lines := entries(transcript(t, s)); len(lines) != 3 || !strings.HasPrefix(lines[2], "tool test/a high interrupted: [error c1: "+tool.AbortedText) {
 			t.Fatalf("transcript:\n%s\nwant the aborted step persisted once", strings.Join(lines, "\n"))
 		}
 	})

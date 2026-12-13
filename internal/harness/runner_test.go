@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -530,7 +531,17 @@ func TestCancelDuringATool(t *testing.T) {
 			f.models["test/a"].push(callStep(callParts("c1", "bash", input(t, map[string]any{"command": cmd}))), answerWith("done"))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			out := start(ctx, s, "wait", nil)
+			var (
+				mu    sync.Mutex
+				dones []StepDone
+			)
+			out := start(ctx, s, "wait", func(e Event) {
+				if d, ok := e.(StepDone); ok {
+					mu.Lock()
+					dones = append(dones, d)
+					mu.Unlock()
+				}
+			})
 			if cancelIt {
 				waitFor(t, func() bool { return exists(started) }, "the command to start")
 				cancel()
@@ -546,10 +557,27 @@ func TestCancelDuringATool(t *testing.T) {
 			if got.err != nil || !only(got.res, StopCancelled) || n != 1 {
 				t.Fatalf("Run = %+v, %v after %d requests; want cancelled after 1", got.res, got.err, n)
 			}
-			lines := entries(transcript(t, s))
-			if len(lines) != 3 || !strings.HasPrefix(lines[1], "assistant test/a high tool_use: [call c1 bash") ||
-				!strings.HasPrefix(lines[2], "tool test/a high: [error c1: "+tool.AbortedText) {
+			// The cancel lands while the step's tool runs, before the step
+			// finishes (Fantasy returns at once since v0.45.3): the step is
+			// persisted interrupted, its call answered as aborted.
+			tr := transcript(t, s)
+			lines := entries(tr)
+			if len(lines) != 3 || !strings.HasPrefix(lines[1], "assistant test/a high cancelled interrupted: [call c1 bash") ||
+				!strings.HasPrefix(lines[2], "tool test/a high interrupted: [error c1: "+tool.AbortedText) {
 				t.Fatalf("transcript:\n%s", strings.Join(lines, "\n"))
+			}
+			// Its request had been billed when its stream finished, before the
+			// tool ran: the usage is on the assistant entry, which the
+			// session's spend reads, and in the step's report. (A cancelled
+			// turn's Result carries no usage, as before.)
+			want := *store.UsageOf(stepUsage)
+			if u := tr.Entries[1].Usage; u == nil || *u != want {
+				t.Fatalf("the interrupted step's entry carries usage %+v, want %+v", u, want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(dones) != 1 || dones[0].Usage != want || !dones[0].Saved || dones[0].StopReason != StopCancelled {
+				t.Fatalf("the step's reports: %+v; want one, saved, cancelled, with its usage", dones)
 			}
 		})
 	}
@@ -642,7 +670,7 @@ func TestCloseAfterACancelKillsAtOnce(t *testing.T) {
 }
 
 // fakeAgent stands in for Fantasy's: a test scripts, with the turn's own
-// callbacks and tools, a course Fantasy v0.43.2 never takes.
+// callbacks and tools, a course of its choosing.
 type fakeAgent struct {
 	tools []fantasy.AgentTool
 	run   func(ctx context.Context, tools []fantasy.AgentTool, c fantasy.AgentStreamCall) (*fantasy.AgentResult, error)
@@ -657,8 +685,8 @@ func (a fakeAgent) Stream(ctx context.Context, c fantasy.AgentStreamCall) (*fant
 }
 
 // TestSynthesisDefence: a Fantasy that returns without OnStepFinish after it
-// announced tool calls — which v0.43.2 never does once tools are dispatched
-// — leaves the runner to write the step itself: the streamed text and the
+// announced tool calls — as it does on a cancel during the step's tools,
+// since v0.45.3 — leaves the runner to write the step itself: the streamed text and the
 // calls as announced, each with its recorded result or an aborted one, both
 // lines marked interrupted, and a Diag. The control is the same course with
 // no call announced: only the text is saved, as H1 saves it.
@@ -712,8 +740,8 @@ func TestSynthesisDefence(t *testing.T) {
 }
 
 // checkedAgent is Fantasy's agent with every callback of the turn wrapped
-// to record any that returns an error: none may (an error from OnToolCall
-// leaks Fantasy's tool coordinator, agent.go:1744, 1758).
+// to record any that returns an error: none may (each is only a report, and
+// an error from one fails the step; from OnToolCall, its tools never run).
 type checkedAgent struct {
 	inner fantasy.Agent
 	mu    *sync.Mutex
@@ -757,8 +785,10 @@ func (a checkedAgent) Stream(ctx context.Context, c fantasy.AgentStreamCall) (*f
 // TestCallbacksReturnNil: across valid, invalid, unknown-tool and bad-id
 // calls and abnormal finishes, every callback returns nil, and a turn leaves
 // no goroutine behind. The control is a bare Fantasy agent whose OnToolCall
-// returns an error: its tool coordinator is left blocked for good — the leak
-// the runner's callbacks must never cause.
+// returns an error: the step fails and its tool never runs — what a
+// runner's callback returning an error would do to a turn. (Under Fantasy
+// before v0.45.3 it also left the tool coordinator blocked for good; that
+// coordinator is gone, and the control checks nothing leaks now.)
 func TestCallbacksReturnNil(t *testing.T) {
 	f := newFixture(t, "http://127.0.0.1:1/v1")
 	baseline := goroutines()
@@ -790,24 +820,26 @@ func TestCallbacksReturnNil(t *testing.T) {
 	}
 	waitFor(t, func() bool { return goroutines() <= baseline }, fmt.Sprintf("the goroutines to return to %d", baseline))
 
-	t.Run("control: an erring OnToolCall leaks Fantasy's coordinator", func(t *testing.T) {
+	t.Run("control: an erring OnToolCall fails the step, its tool unrun", func(t *testing.T) {
 		m := &scripted{provider: "test", wire: "wire-a"}
 		m.push(callStep(callParts("c1", "read", read)))
 		before := goroutines()
+		var ran atomic.Bool
 		agent := fantasy.NewAgent(m, fantasy.WithTools(newBridged(s.tools.specs[1], func(context.Context, fantasy.ToolCall) fantasy.ToolResponse {
+			ran.Store(true)
 			return fantasy.ToolResponse{Content: "x"}
 		})))
 		_, err := agent.Stream(context.Background(), fantasy.AgentStreamCall{
 			Prompt:     "go",
 			OnToolCall: func(fantasy.ToolCallContent) error { return errors.New("refused") },
 		})
-		if err == nil {
-			t.Fatal("the stream did not fail")
+		if err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Fatalf("the stream ended %v; want the callback's error", err)
 		}
-		time.Sleep(100 * time.Millisecond)
-		if goroutines() <= before {
-			t.Fatal("no goroutine leaked: the control no longer shows why callbacks return nil")
+		if ran.Load() {
+			t.Fatal("the tool ran although OnToolCall refused its call")
 		}
+		waitFor(t, func() bool { return goroutines() <= before }, fmt.Sprintf("the goroutines to return to %d", before))
 	})
 }
 

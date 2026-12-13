@@ -59,10 +59,19 @@ type MidStreamError struct {
 	contextTooLarge bool
 }
 
-// transportPhrases defuses the two phrases fantasy.IsTransportError looks
-// for in an error's text; either one would make Fantasy retry the step.
-// An in-band stream error's text starts with one ("stream error: …").
-var transportPhrases = strings.NewReplacer("stream error:", "stream error -", "connection error:", "connection error -")
+// transportPhrases defuses the phrases fantasy.IsTransportError looks for in
+// an error's text; any one would make Fantasy retry the step. An in-band
+// stream error's text starts with one ("stream error: …"). Since Fantasy
+// v0.45.3 a dead HTTP/2 connection's two messages count too, matched in full
+// (http2ConnectionLostMessages): breaking their "http2:" is enough. Only the
+// text a final error shows is changed; what the harness classifies by
+// (streamFault) reads the original error.
+var transportPhrases = strings.NewReplacer(
+	"stream error:", "stream error -",
+	"connection error:", "connection error -",
+	"http2: client connection lost", "http2 - client connection lost",
+	"http2: server sent GOAWAY", "http2 - server sent GOAWAY",
+)
 
 func (e *MidStreamError) Error() string {
 	return "llm: the stream failed after output began: " + transportPhrases.Replace(e.Message)
