@@ -88,13 +88,22 @@ func idleEventGate(t *testing.T, name string) (string, func()) {
 func overageRefusal() error { return overageRefusalAt(resolveOveragePaths()) }
 
 // readRecord is the trip record at path, failing the test if there is none.
+// The stop waits for the record's write at most overageWriteBound and lets
+// it finish on its own goroutine, so on a loaded machine the stop can be
+// seen before the record lands: it is waited for, within a few seconds.
 func readRecord(t *testing.T, path string) overageRecord {
 	t.Helper()
-	rec, err := readOverageRecord(path)
-	if err != nil || rec == nil {
-		t.Fatalf("the trip record at %s: %+v %v", path, rec, err)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rec, err := readOverageRecord(path)
+		if err == nil && rec != nil {
+			return *rec
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the trip record at %s: %+v %v", path, rec, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	return *rec
 }
 
 // isQuota reports whether err is the guard's quota error.

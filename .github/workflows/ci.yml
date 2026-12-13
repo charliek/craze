@@ -111,7 +111,7 @@ jobs:
       # and this job cannot disagree about what a lint failure is.
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.15.0
+          version: v2.16.0
       # The darwin-only sources (see the comment at the top), linted on this
       # same job as `make lint`'s second pass does.
       - name: golangci-lint with GOOS=darwin
@@ -119,7 +119,7 @@ jobs:
         env:
           GOOS: darwin
         with:
-          version: v2.15.0
+          version: v2.16.0
       # go.mod / go.sum drift is not a lint rule, and it breaks
       # `go install ...@main` for everyone else rather than anything in here.
       - name: go.mod and go.sum are tidy
@@ -169,7 +169,7 @@ jobs:
       - name: install ripgrep (macOS)
         if: runner.os == 'macOS'
         run: brew install ripgrep && rg --version
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.12.7"
       # The pytest suites drive the real binaries — `craze frame`'s token
@@ -199,7 +199,7 @@ jobs:
       # can't disagree with what a contributor sees on their own machine.
       - uses: goreleaser/goreleaser-action@v7
         with:
-          version: v2.15.3
+          version: v2.20.6
           args: release --snapshot --clean
       # --snapshot never publishes, so everything below only proves the
       # config still produces the artifacts a real release depends on:

@@ -68,7 +68,7 @@ sudo apt install ./craze_<version>_<arch>.deb
 
 ### From source
 
-Source installs require Go 1.27.3 or later on `PATH`; verify with `go version`.
+Source installs require Go 1.27.5 or later on `PATH`; verify with `go version`.
 
 ```bash
 go install github.com/charliek/craze/cmd/craze@latest
@@ -101,7 +101,7 @@ make build
 
 `make build` writes `./bin/craze` and `./bin/craze-fake-agent`. The fake agent
 is for tests; a live session uses the native provider, or an agent CLI such
-as `grok` on `PATH` (or `--agent-bin` / `CRAZE_AGENT_BIN`). This path needs Go 1.27.3+ (this repo pins 1.27.3 via
+as `grok` on `PATH` (or `--agent-bin` / `CRAZE_AGENT_BIN`). This path needs Go 1.27.5+ (this repo pins 1.27.5 via
 `.mise.toml`; `mise install`).
 
 ## First run
