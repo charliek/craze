@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/charliek/craze/internal/backend"
+	"github.com/charliek/craze/internal/control"
 	"github.com/charliek/craze/internal/engine"
 	"github.com/charliek/craze/internal/journal"
 	"github.com/charliek/craze/internal/protocol"
@@ -805,30 +806,75 @@ func journalConns(t *testing.T) (opened int, open []string) {
 const generousStopWait = 15 * time.Second
 
 // TestStopHostIsBoundedBySpawnStopWait: the bound production's session list
-// and abandon rely on, checked where it decides the outcome: a host whose
-// socket takes the connection and never answers. The list's Stop and Cancel
-// (stopHost, cancelHost) each give up once spawnStopWait has passed, with the
-// deadline's error, and not before; neither waits for the host.
+// and abandon rely on, checked where it decides the outcome, at each phase:
+// a socket that takes the connection and never answers hello, and a host
+// that answers hello and then holds its answer to the command itself — the
+// stop's receipt (StopBeginning), or the turn's cancel, which a session
+// slow to cancel holds after the queue is cleared, so the cancel has only
+// what the clear left of the bound. Each of stopHost and cancelHost gives up
+// once spawnStopWait has passed, with the deadline's error, and not before.
 func TestStopHostIsBoundedBySpawnStopWait(t *testing.T) {
 	const bound = 300 * time.Millisecond
 	prev := spawnStopWait
 	spawnStopWait = bound
 	t.Cleanup(func() { spawnStopWait = prev })
-	e := rundir.Entry{Socket: silentSocket(t), CrazeSessionID: "the-silent-session"}
-	for _, c := range []struct {
-		what string
-		fn   func(rundir.Entry) error
-	}{{"stopHost", stopHost}, {"cancelHost", cancelHost}} {
+	bounded := func(t *testing.T, what string, fn func() error) {
+		t.Helper()
 		start := time.Now()
-		err := withinStep(t, c.what, func() error { return c.fn(e) })
+		err := withinStep(t, what, fn)
 		took := time.Since(start)
 		// The context's deadline, or the socket's, which the dial sets from
 		// it (macOS reports a read past it as the socket's i/o timeout).
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Fatalf("%s to a host that never answers: %v, want the deadline's error", c.what, err)
+			t.Fatalf("%s to a host that never answers: %v, want the deadline's error", what, err)
 		}
 		if took < bound {
-			t.Fatalf("%s gave up after %v, before its bound %v", c.what, took, bound)
+			t.Fatalf("%s gave up after %v, before its bound %v", what, took, bound)
 		}
+	}
+	t.Run("a socket silent from hello", func(t *testing.T) {
+		e := rundir.Entry{Socket: silentSocket(t), CrazeSessionID: "the-silent-session"}
+		bounded(t, "stopHost", func() error { return stopHost(e) })
+		bounded(t, "cancelHost", func() error { return cancelHost(e) })
+	})
+	t.Run("a host holding the stop's receipt", func(t *testing.T) {
+		held := make(chan struct{})
+		release := make(chan struct{})
+		opts := control.Options{Workspace: "/w", Stop: func(control.StopRequest) {},
+			StopBeginning: func(control.StopRequest) { close(held); <-release }}
+		r := newWaitRigOn(t, opts, 0)
+		t.Cleanup(func() { close(release) })
+		bounded(t, "stopHost", func() error { return stopHost(r.entry()) })
+		if !closedNow(held) {
+			t.Fatal("the stop never reached the host: only the dial was bounded")
+		}
+	})
+	t.Run("a host holding the turn's cancel", func(t *testing.T) {
+		r := newWaitRig(t, 0)
+		g := r.gate()
+		r.script(heldTurn(g))
+		hold := make(chan struct{})
+		t.Cleanup(func() { close(hold) })
+		reached := make(chan struct{})
+		var once sync.Once
+		r.s.mu.Lock()
+		r.s.cancelHold = hold
+		r.s.onCancel = func() { once.Do(func() { close(reached) }) }
+		r.s.mu.Unlock()
+		r.submit("go")
+		bounded(t, "cancelHost", func() error { return cancelHost(r.entry()) })
+		if !closedNow(reached) {
+			t.Fatal("the cancel never reached the session: only the dial or the clear was bounded")
+		}
+	})
+}
+
+// closedNow reports whether ch is closed, without waiting.
+func closedNow(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }

@@ -161,6 +161,10 @@ func TestClaudeOverageTripsWhereverItLands(t *testing.T) {
 	prevBound := overageWriteBound
 	overageWriteBound = 30 * time.Second
 	t.Cleanup(func() { overageWriteBound = prevBound })
+	// The stop now follows the record's write, however long the disk takes
+	// with it: its ceiling covers that, as the bound does. That the stop is
+	// prompt once the write is done is the grace's, which other tests check.
+	const stopCeiling = 40 * time.Second
 	placements := []string{"MID", "BEFORE", "TERMINAL", "BG", "IDLE", "TRAILING"}
 	for _, sig := range signals {
 		for _, where := range placements {
@@ -207,12 +211,12 @@ func TestClaudeOverageTripsWhereverItLands(t *testing.T) {
 						t.Fatalf("the next turn ended with %v; want the guard's quota", err)
 					}
 				}
-				at := waitStopped(t, r, stopped, 5*time.Second)
+				at := waitStopped(t, r, stopped, stopCeiling)
 				rec := awaitRecord(t, record)
 				if rec.Window == "" || !rec.Until.After(before.Add(50*time.Minute)) || rec.At.Before(before.Add(-time.Second)) {
 					t.Fatalf("record %+v; want the window and an hour on", rec)
 				}
-				if at.Sub(before) > 5*time.Second {
+				if at.Sub(before) > stopCeiling {
 					t.Fatalf("stopped %s after the start", at.Sub(before))
 				}
 				// Every later prompt is refused, on this session and by the record.

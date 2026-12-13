@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 )
 
@@ -221,8 +222,8 @@ func (c *Client) StopWithin(grace time.Duration) {
 	if c.child != nil {
 		tree = c.child.SnapshotTree()
 	}
-	if testAfterSnapshot != nil {
-		testAfterSnapshot()
+	if f := testAfterSnapshot.Load(); f != nil {
+		(*f)()
 	}
 	if sid := c.SessionID(); sid != "" {
 		go func() {
@@ -258,8 +259,9 @@ func (c *Client) SetBeforeSeverForTest(f func()) { c.beforeSever.Store(&f) }
 
 // testAfterSnapshot is a test seam, nil in production: it runs in StopWithin
 // right after the agent's tree is read, before the cancel and the grace, so a
-// test can make the agent exit then and no sooner.
-var testAfterSnapshot func()
+// test can make the agent exit then and no sooner. Atomic: a test that fails
+// restores it while a StopWithin it started may still be reading it.
+var testAfterSnapshot atomic.Pointer[func()]
 
 // testAfterSever is a test seam, nil in production: it runs in StopWithin
 // right after the connection is severed, before the kill.

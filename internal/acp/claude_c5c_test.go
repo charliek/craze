@@ -44,12 +44,14 @@ func waitPidGone(t *testing.T, what string, pid int) {
 }
 
 // escapeScript starts a child in the shell's group and one in a session of
-// its own, says their pids, says ready, and exits when it is sent SIGUSR1:
-// the trap is set first, so a signal at any point from ready on is an exit
-// (during the wait, at once; before it, once the current command is done).
+// its own, which says its pid itself once its setsid has succeeded (it is
+// out of the group by then), says the group child's pid and ready, and exits
+// when it is sent SIGUSR1: the trap is set first, so a signal at any point
+// from ready on is an exit (during the wait, at once; before it, once the
+// current command is done).
 const escapeScript = `trap 'exit 0' USR1
 sleep 600 & echo "g $!" >&2
-perl -e 'use POSIX qw(setsid); setsid(); exec "sleep", "600"' & echo "e $!" >&2
+perl -e 'use POSIX qw(setsid); setsid() or die "setsid: $!"; print STDERR "e $$\n"; exec "sleep", "600"' &
 echo ready >&2; while :; do wait; done`
 
 func pidsFrom(t *testing.T, out string) (group, escaped int) {
@@ -95,10 +97,10 @@ func TestStopWithinKillsWhatAnAgentThatExitedFirstLeft(t *testing.T) {
 			var stderr syncBuffer
 			c := spawnShell(t, escapeScript, &stderr)
 			stderr.waitFor(t, "ready")
+			stderr.waitFor(t, "\ne ") // the escaped child is out of the group
 			group, escaped := pidsFrom(t, stderr.String())
 			var exited atomic.Bool
-			prev := testAfterSnapshot
-			testAfterSnapshot = func() {
+			hook := func() {
 				if err := syscall.Kill(c.child.PID(), syscall.SIGUSR1); err != nil {
 					t.Errorf("signalling the agent to exit: %v", err)
 					return
@@ -110,7 +112,8 @@ func TestStopWithinKillsWhatAnAgentThatExitedFirstLeft(t *testing.T) {
 					t.Errorf("the agent did not exit within 10s of its signal")
 				}
 			}
-			t.Cleanup(func() { testAfterSnapshot = prev })
+			prev := testAfterSnapshot.Swap(&hook)
+			t.Cleanup(func() { testAfterSnapshot.Store(prev) })
 			done := make(chan struct{})
 			// A grace far past the agent's exit: the stop goes on at that
 			// exit, never at the grace's end.
