@@ -2367,9 +2367,10 @@ turn's `usage` is simply what finished before the failure.
   know what the part it missed began. A prompt withdrawn before it was sent says
   nothing, live or read afterwards; an older host's `lastTurn` does not say it was
   withdrawn, and reads `false`.
-- A native stop in the first step has no `usage` and `usageComplete: false`. A stop
-  after a finished step has that step's `usage`, and `usageComplete: false` with the
-  next step under way.
+- A native stop in the first step, while the model's answer is still streaming, has
+  no `usage` and `usageComplete: false`. A stop once that answer has finished
+  streaming (while the step's tools run, say) has the step's `usage`, as does a stop
+  after a finished step, and `usageComplete: false` with the next step under way.
 - A `craze cancel` mid-step reads the same, with `stopReason: cancelled`.
 - grok and antigravity report no usage and show no steps, so a turn of theirs that is cut
   short has no `usage` and says `usageComplete: false`; one that completes says

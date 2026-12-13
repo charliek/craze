@@ -118,8 +118,9 @@ func inBandFault(body []byte) (said, fault bool) {
 // stream that went under a request, where they have no type to test: the
 // standard library bundles its own HTTP/2 package, whose errors match none of
 // golang.org/x/net/http2's types. They are tighter than
-// fantasy.IsTransportError's "stream error:", which anything so titled says, and
-// its GOAWAY's text is none of Fantasy's phrases.
+// fantasy.IsTransportError's "stream error:", which anything so titled says.
+// Fantasy (since v0.45.3) also matches a lost connection's and a GOAWAY's
+// messages in full; transportPhrases defuses those in a final error's text.
 var transportPhrasesFailed = []string{
 	"stream error: stream ID",
 	"connection error: ",

@@ -254,9 +254,9 @@ func TestACancelJoinsABlockedAsk(t *testing.T) {
 			if got.err != nil || !only(got.res, StopCancelled) || len(m.requests()) != 1 {
 				t.Fatalf("Run = %+v, %v after %d requests; want cancelled after 1", got.res, got.err, len(m.requests()))
 			}
-			// The step is persisted with the call answered, as aborted.
+			// The step is persisted interrupted, with the call answered.
 			last := lastLines(t, s, 1)[0]
-			if !strings.HasPrefix(last, "tool test/a high: [error c1: ") {
+			if !strings.HasPrefix(last, "tool test/a high interrupted: [error c1: ") {
 				t.Fatalf("the blocked call's result is %q", last)
 			}
 		})

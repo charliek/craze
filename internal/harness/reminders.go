@@ -647,8 +647,10 @@ func (t *turn) modeChangeHeld() {
 // modeHeard records that the step just appended carried the notice and its
 // output is in the transcript: the model has been told about the mode for
 // good. A turn that fails before output, returns only reasoning or is
-// cancelled never reaches here, and the next turn composes the transition
-// again (plan 023 §3.3). mu is held.
+// cancelled before its step's answer finished streaming never reaches here,
+// and the next turn composes the transition again (plan 023 §3.3); a step cut
+// short after that, whose answer the model gave whole, does (heardWhole).
+// mu is held.
 func (t *turn) modeHeard() {
 	if t.sent == "" {
 		return

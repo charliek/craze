@@ -430,12 +430,13 @@ func (t *turn) stepResults(step fantasy.StepResult, open []fantasy.ToolCallPart)
 // announced tool calls: an assistant message built from what streamed and
 // the calls as announced, and a tool message with each call's result as
 // Fantasy recorded it, or aborted for a call that has none — both lines
-// marked interrupted. Under Fantasy v0.43.2 it never runs: once tools are
-// dispatched the step always finishes (OnStepFinish), and the step is
-// persisted there; it is the defence for a Fantasy that returns without
-// that. done is false, and nothing written, when the step announced no
-// call, or none that can be paired — then only its text is saved. mu is
-// held.
+// marked interrupted. Since Fantasy v0.45.3 a cancel while the step's tools
+// run returns without finishing the step (no OnStepFinish), so this is how
+// such a step is persisted. When its stream had finished (turn.streamed) the
+// step was answered whole: its steers and reminder lead it, and its usage is
+// on the assistant entry and reported (interruptedLeads, reportInterrupted). done
+// is false, and nothing written, when the step announced no call, or none
+// that can be paired — then only its text is saved. mu is held.
 func (t *turn) synthesizeStep(stop string) (done bool, err error) {
 	var announced []*toolCall
 	for _, c := range t.list {
@@ -484,23 +485,28 @@ func (t *turn) synthesizeStep(stop string) (done bool, err error) {
 	// agent_output call read, only when its own result is written here
 	// (§3.11). The step's request carried the background results its
 	// boundary took up, and they lead the append as they would a finished
-	// step's; the user's steers do not, and go back to them (Unanswered), as
-	// before, and neither does its reminder, which the model was not told for
-	// good (reminders.go).
+	// step's. So do its steers and its reminder when its stream had finished
+	// — the model answered them, and its calls may have acted on them — and
+	// otherwise the steers go back to the user (Unanswered) and the reminder
+	// was not told for good (interruptedLeads).
 	writes := func(c *toolCall) bool { return slices.Contains(answered, c) }
-	leading, lead := t.internalEntries()
+	leading, lead, whole := t.interruptedLeads()
 	toolEntry := &store.MessageEntry{Message: redactResults(t.redactor(), toolMsg), Model: t.model.id(), Effort: t.model.effort, Interrupted: true,
 		SubagentUsage: subagentUsage(announced, writes)}
 	// A call that ran may have changed the todo list, which the tool entry
 	// carries as a finished step's does (plan 028 §3.2).
 	todos := t.todosOn(toolEntry)
-	entries, err := t.store.AppendStepLed(leading,
-		store.MessageEntry{Message: redactCalls(t.redactor(), assistant), Model: t.model.id(), Effort: t.model.effort, StopReason: stop, Interrupted: true},
-		toolEntry)
+	assistantEntry := store.MessageEntry{Message: redactCalls(t.redactor(), assistant), Model: t.model.id(), Effort: t.model.effort, StopReason: stop, Interrupted: true}
+	if t.streamed != nil {
+		assistantEntry.Usage = store.UsageOf(t.streamed.Usage)
+	}
+	entries, err := t.store.AppendStepLed(leading, assistantEntry, toolEntry)
 	if err == nil {
 		t.wrote(entries, lead, true, answered)
 		t.todosWritten(todos)
+		t.heardWhole(whole)
 	}
+	t.reportInterrupted(stop, entries, err)
 	return true, err
 }
 
