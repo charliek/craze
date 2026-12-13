@@ -2,6 +2,113 @@
 
 Each release gets its own section headed `## vX.Y.Z — YYYY-MM-DD`, newest first.
 
+## v0.7.0 — 2026-12-12
+
+grok on Cursor's unified build is now the default provider, and the `cursor`
+provider is gone: Cursor's models (composer-2.5 and the rest) run on grok.
+GPT-6.3 Astra replaces GPT-6.2 Astra on the ChatGPT plan, the OpenAI key, the
+`astra` routing target and the `craze:astra` preset. `craze review` gains an
+opt-in `grok` target and skips a billing pool for the rest of a run once it is
+out of quota. Go 1.27.5 and `golang.org/x/net` v0.65.0 bring the standard
+library and x/net security fixes. Nothing in `~/.craze` needs migrating, but a
+config that names `cursor` should move to `grok`:
+[Upgrading, since v0.6.1](docs/getting-started/upgrading.md#since-v061) has the
+details.
+
+### Breaking changes
+
+- **The `cursor` provider is removed** (#165). The unified grok build replaced
+  the standalone `cursor-agent` that provider drove, and it could no longer
+  start a session there. `--provider cursor` exits 2 and names the
+  replacement (`--provider grok --model composer-2.5`). A hub
+  `session.create` naming cursor is `bad_request`. `--caller cursor`,
+  `craze review --provider cursor` and a routing route on cursor are usage
+  errors.
+  - `provider = "cursor"` in `config.toml`, or `CRAZE_PROVIDER=cursor`, starts
+    grok with a warning. `config.toml` is never rewritten.
+  - Saved cursor sessions are hidden from `--continue`, `--resume`, the
+    session list and `craze ps --saved`. Loading one by id is refused with
+    the reason.
+  - `--plugin-dir` is deprecated and ignored, and `CURSOR_AGENT` is no longer
+    read; `GROK_AGENT=1` marks a grok caller.
+  - The macOS login-session check is gone, and so is the plugin's
+    `craze:cursor` preset.
+- **grok is the default provider.** Everywhere craze lists providers, the
+  order is grok, claude, antigravity, codex, native.
+
+### The grok provider
+
+- **Drives the unified grok build** (#165):
+  - fast mode, through the model dialog's `fast` tab, `--fast`/`--no-fast` and
+    `/fast`;
+  - effort `none`, for grok's GPT models (also accepted by routing and
+    `craze resolve --effort`);
+  - the agent's own model order;
+  - `cached_token` first when grok has a stored sign-in (`GROK_AUTH`,
+    `GROK_AUTH_PATH` or `GROK_HOME`'s `auth.json`).
+- **Billing reads what grok reads.** `CURSOR_API_KEY` marks a grok route
+  `api_key`. An xAI key does so only when grok has no stored sign-in.
+- **The model announcement** follows a `config_option_update` that arrives
+  ahead of the setter.
+
+### The native provider
+
+- **GPT-6.3 Astra** (#167):
+  - **ChatGPT plan:** `chatgpt/gpt-6.3-astra` is listed. craze now asks for
+    the plan's list as client 0.177.1 (it was 0.166.0), the first version
+    ChatGPT shows it to. A session starts at `high`.
+  - **OpenAI key:** `openai/gpt-6.3-astra` is new, at GPT-6.2 Astra's prices
+    ($8 / $40 per million tokens, cached $0.40), and starts at `high`.
+  - **Deprecations:** `openai/gpt-6.2-astra` is deprecated in its favour, and
+    `openai/gpt-6-astra` now names it as the replacement.
+
+### `craze review` and `craze resolve`
+
+- **The `astra` target is at version `6.3`** (#167). `--target astra@6.2`
+  still reaches GPT-6.2 Astra; `sol` stays at `6.2`.
+- **A built-in, opt-in `grok` target** (#166): `grok-4.7` at `high`, 20m cap,
+  subscription billing. The default `review`, `adversarial-review` and `panel`
+  roles are unchanged. From a grok caller, roles skip it as `same_maker`, and
+  `--target grok` refuses with `self_delegation` unless
+  `--allow-same-provider` is given.
+- **Per-run quota-pool skipping** (#166). After a verified account- or
+  plan-level quota failure, `craze review` skips the remaining routes that
+  share that billing pool for the rest of the run:
+  - it logs `quota_pool_exhausted` on stderr and lists the skipped routes in
+    `--json`'s `skipped` field;
+  - the skip is in memory only, never written to disk;
+  - transient rate limits, session budgets and auth refusals never trigger it.
+
+  Codex turn errors carrying HTTP `402` now classify as `quota`.
+
+### The Claude Code plugin
+
+- `craze:astra` runs `chatgpt/gpt-6.3-astra` and needs this release (#167).
+- The `craze:cursor` preset is removed. Hand Cursor's models to
+  `craze:delegate` with `target: grok composer-2.5` (#165).
+
+### Maintenance
+
+- Go 1.27.5 (was 1.27.3; `go.mod`'s and `eval/go.mod`'s floor is now
+  `go 1.27.5`), for the standard-library fixes in 1.27.4 and 1.27.5
+  (net/http, mime/multipart, encoding/json, crypto/x509, crypto/tls) (#168).
+- `golang.org/x/net` v0.65.0 (was v0.62.0), fixing CVE-2026-97044 and
+  CVE-2026-97047. `govulncheck ./...` reports no vulnerabilities.
+- Library updates:
+  - bubbletea v2.3.0 and ultraviolet 2026-12-04;
+  - x/sys v0.51.0, x/image v0.49.0 and x/text v0.45.0;
+  - coder/websocket v1.8.16 and kaptinlin/jsonschema v0.9.14.
+
+  No TUI golden or wire fixture moved.
+- `github.com/charmbracelet/x/vt` is replaced by its renamed successor
+  `charm.land/cvt` v1.0.0, in the PTY test helper only.
+- golangci-lint 2.16.0, goreleaser 2.20.6, setup-uv v10.4.2 and uv 0.13.15 in
+  CI.
+- Python is pinned to 3.15 (`.python-version` in the root, `tests/cli` and
+  `eval`), and all three Python lockfiles are upgraded.
+- **Held:** Fantasy stays at v0.45.0. v0.48.4 still changes how a cancel
+  during a blocked ask, and a tool error, end a step.
+
 ## v0.6.1 — 2026-12-06
 
 Adds user-scope `~/.agents/skills/` discovery and loop-safe top-level skill
