@@ -583,6 +583,101 @@ func TestCancelDuringATool(t *testing.T) {
 	}
 }
 
+// TestASteerTheCancelledToolStepAnsweredIsWritten: a steer taken into a step's
+// request, whose stream then finished and whose tool a cancel cut short, was
+// answered — the model read it, and its call may have acted on it — so it is
+// written ahead of the interrupted step, as a finished step's is, and does not
+// come back unanswered. (Fantasy before v0.45.3 finished such a step;
+// TestSteerIntoAStepThatNeverPersists is the control, a stream that never
+// finished, whose steer comes back.)
+func TestASteerTheCancelledToolStepAnsweredIsWritten(t *testing.T) {
+	f := newFixture(t, "http://127.0.0.1:1/v1")
+	s := f.open(f.options())
+	f.put("a.txt", "alpha\n")
+	started := filepath.Join(f.workspace, "started")
+	g := newGate()
+	f.models["test/a"].push(
+		g.hold(callParts("c1", "read", input(t, map[string]any{"filePath": "a.txt"})), finish(fantasy.FinishReasonToolCalls)),
+		callStep(callParts("c2", "bash", input(t, map[string]any{"command": ": > " + started + "; sleep 30"}))),
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := start(ctx, s, "read it", nil)
+	await(t, g.reached, "the first step's gate")
+	if err := sendSteer(s, steerText); err != nil {
+		t.Fatalf("Steer: %v", err)
+	}
+	close(g.release)
+	waitFor(t, func() bool { return exists(started) }, "the second step's command to start")
+	cancel()
+	got := await(t, out, "the turn")
+	if got.err != nil || got.res.StopReason != StopCancelled || len(got.res.Unanswered) != 0 {
+		t.Fatalf("Run = %+v, %v; want cancelled with nothing unanswered", got.res, got.err)
+	}
+	if line := requestLine(t, f.models["test/a"], 1, 4); line != "user: "+steerText {
+		t.Fatalf("the second step's request message 4 is %q, want the steer", line)
+	}
+	lines := entries(transcript(t, s))
+	if len(lines) != 6 || lines[3] != "user test/a high: "+steerText ||
+		!strings.HasPrefix(lines[4], "assistant test/a high cancelled interrupted: [call c2 bash") ||
+		!strings.HasPrefix(lines[5], "tool test/a high interrupted: [error c2: "+tool.AbortedText) {
+		t.Fatalf("transcript:\n%s\nwant the steer written ahead of the interrupted step", strings.Join(lines, "\n"))
+	}
+}
+
+// TestALateCancelKeepsAFinishedAnswersUsage: a cancel that lands after a
+// text-only step's stream has finished, but before Fantasy finishes the step
+// (it checks the context first, since v0.45.3), keeps the answer, interrupted
+// with stop reason cancelled, and its usage — on the entry, which the
+// session's spend reads, and in one StepDone.
+func TestALateCancelKeepsAFinishedAnswersUsage(t *testing.T) {
+	f := newFixture(t, "http://127.0.0.1:1/v1")
+	s := f.open(f.options())
+	finished := make(chan struct{})
+	f.models["test/a"].push(func(ctx context.Context, yield func(fantasy.StreamPart) bool) {
+		for _, p := range cat(textParts("the whole answer"), finish(fantasy.FinishReasonStop)) {
+			if !yield(p) {
+				return
+			}
+		}
+		close(finished)
+		<-ctx.Done()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var (
+		mu    sync.Mutex
+		dones []StepDone
+	)
+	out := start(ctx, s, "answer", func(e Event) {
+		if d, ok := e.(StepDone); ok {
+			mu.Lock()
+			dones = append(dones, d)
+			mu.Unlock()
+		}
+	})
+	await(t, finished, "the stream's finish")
+	cancel()
+	got := await(t, out, "the turn")
+	if got.err != nil || got.res.StopReason != StopCancelled {
+		t.Fatalf("Run = %+v, %v; want cancelled", got.res, got.err)
+	}
+	tr := transcript(t, s)
+	lines := entries(tr)
+	if len(lines) != 2 || lines[1] != "assistant test/a high cancelled interrupted: the whole answer" {
+		t.Fatalf("transcript:\n%s", strings.Join(lines, "\n"))
+	}
+	want := *store.UsageOf(stepUsage)
+	if u := tr.Entries[1].Usage; u == nil || *u != want {
+		t.Fatalf("the answer's entry carries usage %+v, want %+v", u, want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(dones) != 1 || dones[0].Usage != want || !dones[0].Saved || dones[0].StopReason != StopCancelled {
+		t.Fatalf("the step's reports: %+v; want one, saved, cancelled, with its usage", dones)
+	}
+}
+
 // waitFor polls cond until it holds, failing the test after waitTimeout.
 func waitFor(t *testing.T, cond func() bool, what string) {
 	t.Helper()

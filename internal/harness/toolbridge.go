@@ -433,8 +433,8 @@ func (t *turn) stepResults(step fantasy.StepResult, open []fantasy.ToolCallPart)
 // marked interrupted. Since Fantasy v0.45.3 a cancel while the step's tools
 // run returns without finishing the step (no OnStepFinish), so this is how
 // such a step is persisted. When its stream had finished (turn.streamed) the
-// request was billed: the assistant entry carries its usage, the turn counts
-// it, and the step is reported (StepDone, Spent) as a finished one is. done
+// step was answered whole: its steers and reminder lead it, and its usage is
+// on the assistant entry and reported (interruptedLeads, reportInterrupted). done
 // is false, and nothing written, when the step announced no call, or none
 // that can be paired — then only its text is saved. mu is held.
 func (t *turn) synthesizeStep(stop string) (done bool, err error) {
@@ -485,11 +485,12 @@ func (t *turn) synthesizeStep(stop string) (done bool, err error) {
 	// agent_output call read, only when its own result is written here
 	// (§3.11). The step's request carried the background results its
 	// boundary took up, and they lead the append as they would a finished
-	// step's; the user's steers do not, and go back to them (Unanswered), as
-	// before, and neither does its reminder, which the model was not told for
-	// good (reminders.go).
+	// step's. So do its steers and its reminder when its stream had finished
+	// — the model answered them, and its calls may have acted on them — and
+	// otherwise the steers go back to the user (Unanswered) and the reminder
+	// was not told for good (interruptedLeads).
 	writes := func(c *toolCall) bool { return slices.Contains(answered, c) }
-	leading, lead := t.internalEntries()
+	leading, lead, whole := t.interruptedLeads()
 	toolEntry := &store.MessageEntry{Message: redactResults(t.redactor(), toolMsg), Model: t.model.id(), Effort: t.model.effort, Interrupted: true,
 		SubagentUsage: subagentUsage(announced, writes)}
 	// A call that ran may have changed the todo list, which the tool entry
@@ -503,21 +504,9 @@ func (t *turn) synthesizeStep(stop string) (done bool, err error) {
 	if err == nil {
 		t.wrote(entries, lead, true, answered)
 		t.todosWritten(todos)
+		t.heardWhole(whole)
 	}
-	if t.streamed != nil {
-		t.usage = *store.UsageOf(t.streamed.Usage)
-		t.total = addUsage(t.total, t.usage)
-		done := t.stepDone(fantasy.StepResult{Response: *t.streamed})
-		done.StopReason = stop
-		done.SubagentUsage = subagentUsage(t.list, nil)
-		if err == nil {
-			done.Saved, done.Entries = true, entries
-		} else {
-			done.SaveError = t.redactor().String(err.Error())
-		}
-		t.streamed = nil
-		t.stepReport(done)
-	}
+	t.reportInterrupted(stop, entries, err)
 	return true, err
 }
 

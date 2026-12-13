@@ -1528,9 +1528,11 @@ func (t *turn) finish(res *fantasy.AgentResult, err error) (out Result, ferr err
 	// The steers are settled before anything else, and their text is put on
 	// the Result by a defer rather than by each return below: a path that
 	// forgot it would drop text the user typed. settleSteers shuts the box, so
-	// from here no accept can land in a turn that has already reported.
+	// from here no accept can land in a turn that has already reported; which
+	// steers went unanswered is read in the defer, after the save of a cut
+	// step that may write them (interruptedLeads).
 	unanswered := t.settleSteers()
-	defer func() { out.Unanswered = unanswered }()
+	defer func() { out.Unanswered = unanswered() }()
 	cancelled := t.ctx.Err() != nil
 
 	if err == nil {
@@ -1655,7 +1657,7 @@ func (t *turn) stopBeforeRequest(err error) (Result, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	defer func() { t.ended = true }()
-	unanswered := t.settleSteers()
+	unanswered := t.settleSteers()()
 	if errors.As(err, new(*errCompactionSaveFailed)) {
 		return Result{Unanswered: unanswered}, fmt.Errorf("harness: saving the compaction: %w", t.tools.redactErr(err))
 	}
@@ -1696,27 +1698,92 @@ func (t *turn) saveInterrupted(cancelled bool) error {
 		return err
 	}
 	if t.text.Len() == 0 && t.reasoning.Len() == 0 {
+		t.reportInterrupted(stop, nil, nil)
 		return nil
 	}
 	// The background results the cut step's request carried lead the answer,
 	// as they would a finished step's, and commit when it is written (plan 026
-	// §3.11); its steers do not, and go back to the user, and neither does its
-	// reminder, which the model was not told for good (reminders.go).
-	leading, lead := t.internalEntries()
-	ids, err := t.store.AppendAnswerLed(leading, store.MessageEntry{
+	// §3.11). Its steers and its reminder lead it only when its stream had
+	// finished (interruptedLeads); otherwise the steers go back to the user,
+	// and the reminder was not told for good (reminders.go).
+	leading, lead, whole := t.interruptedLeads()
+	entry := store.MessageEntry{
 		Message:     streamed(t.reasoning.String(), t.text.String()),
 		Model:       t.model.id(),
 		Effort:      t.model.effort,
 		StopReason:  stop,
 		Interrupted: true,
-	})
+	}
+	if t.streamed != nil {
+		entry.Usage = store.UsageOf(t.streamed.Usage)
+	}
+	ids, err := t.store.AppendAnswerLed(leading, entry)
 	if err == nil {
 		t.wrote(ids, lead, false, nil)
+		t.heardWhole(whole)
 	}
+	t.reportInterrupted(stop, ids, err)
 	if errors.Is(err, store.ErrNoOutput) {
 		return nil
 	}
 	return err
+}
+
+// interruptedLeads are the leading entries of the save of a step a cancel or
+// a failure cut short. A step whose stream had finished (turn.streamed) was
+// answered whole: the model read its request — its steers, its reminders, the
+// mode it announced — and its tools may have acted on them, so they lead it
+// as they would a finished step's (leadingEntries), the mode change handed
+// over first, and whole is true for heardWhole. Fantasy returns without
+// finishing such a step on a cancel (since v0.45.3), where before it finished
+// it. A step cut off as it streamed carries none of them (internalEntries).
+// mu is held.
+func (t *turn) interruptedLeads() (leading []store.Lead, lead []*internalPart, whole bool) {
+	if t.streamed == nil {
+		leading, lead = t.internalEntries()
+		return leading, lead, false
+	}
+	t.modeChangeHeld()
+	leading, lead = t.leadingEntries()
+	return leading, lead, true
+}
+
+// heardWhole marks, once a whole step's save has written them
+// (interruptedLeads), its steers and reminders written and its mode told for
+// good, as a finished step's append does. mu is held.
+func (t *turn) heardWhole(whole bool) {
+	if !whole {
+		return
+	}
+	t.written, t.remWritten = len(t.spliced), len(t.reminders)
+	t.modeHeard()
+}
+
+// reportInterrupted reports a step cut short after its stream finished
+// (turn.streamed) as stepFinished reports a finished one: the request was
+// billed then, so its usage counts in the turn's total and it gets a StepDone
+// (and Spent) — saved with the entries ids the save wrote, or unsaved, its
+// spend noted, when nothing was written (a save that failed, thinking alone,
+// nothing at all). A step whose stream never finished has no usage to tell,
+// and is not reported. mu is held.
+func (t *turn) reportInterrupted(stop string, ids []string, err error) {
+	if t.streamed == nil {
+		return
+	}
+	r := *t.streamed
+	t.streamed = nil
+	t.usage = *store.UsageOf(r.Usage)
+	t.total = addUsage(t.total, t.usage)
+	done := t.stepDone(fantasy.StepResult{Response: r})
+	done.StopReason = stop
+	done.SubagentUsage = subagentUsage(t.list, nil)
+	switch {
+	case err == nil && len(ids) > 0:
+		done.Saved, done.Entries = true, ids
+	case err != nil && !errors.Is(err, store.ErrNoOutput):
+		done.SaveError = t.redactor().String(err.Error())
+	}
+	t.stepReport(done)
 }
 
 func (t *turn) resetDeltas() {

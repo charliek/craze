@@ -324,17 +324,19 @@ func (t *turn) steerEntry(sp splice) store.MessageEntry {
 // settleSteers ends the turn's side of Interject, under mu, as the first thing
 // finish does. It closes the box — from here Steer refuses — reports every
 // steer no step took up, so the caller sees each accepted one exactly once and
-// always before the turn's ending, and returns the text of every steer no step
-// persisted, in the order it was accepted. mu is held.
-func (t *turn) settleSteers() []string {
+// always before the turn's ending, and returns what reads the text of every
+// steer no step persisted, in the order it was accepted: read once the turn's
+// last save is done, with mu held. mu is held.
+func (t *turn) settleSteers() (unanswered func() []string) {
 	late := t.steers.close()
-	var unanswered []string
-	for _, sp := range t.unwritten() {
-		unanswered = append(unanswered, sp.text)
-	}
 	for _, text := range late {
-		unanswered = append(unanswered, text)
 		t.emit(Steered{Text: text})
 	}
-	return unanswered
+	return func() []string {
+		var out []string
+		for _, sp := range t.unwritten() {
+			out = append(out, sp.text)
+		}
+		return append(out, late...)
+	}
 }

@@ -1,6 +1,7 @@
 # Upgrading
 
-Ten sections: [since v0.6.1](#since-v061), unreleased;
+Eleven sections: [since v0.7.0](#since-v070), unreleased;
+[since v0.6.1](#since-v061), v0.7.0's;
 [since v0.6.0](#since-v060), v0.6.1's;
 [since v0.5.0](#since-v050), v0.6.0's;
 [since v0.4.1](#since-v041), v0.5.0's;
@@ -42,6 +43,28 @@ hub from before titles) now ends its refusal with the same way out: `this hub
 (craze <v>) cannot …; it exits once no session runs and no client is
 connected, or stop it now with kill <pid> (no session ends)`, where it used to
 end `it exits when idle`.
+
+## Since v0.7.0
+
+### A native step cancelled while its tools run
+
+craze's native agent is built on Fantasy v0.48.4 (it was v0.45.0), which ends a
+cancelled step at once when it is cancelled while that step's tools run, rather
+than finishing the step first. Nothing about the step is lost, and two things
+read differently:
+
+- **The step's usage is reported.** The model's request was billed when its
+  answer finished streaming, before its tools ran: that usage is now on the
+  interrupted step in the transcript (the session's spend counts it), and a
+  `craze wait` or `craze cancel` of a native turn stopped in its first step has
+  that `usage` (it had none). The same holds for a cancel that lands just after
+  a text-only answer finished streaming.
+- **A steer the cut step answered is kept.** A steer sent into that step's
+  request was read by the model, and its tools may have acted on it: it is
+  written ahead of the interrupted step, as a finished step's is, and no longer
+  comes back as unanswered to be sent again. A steer whose step was cut off
+  before its answer finished streaming still comes back.
+- **What to do:** nothing.
 
 ## Since v0.6.1
 
