@@ -709,20 +709,6 @@ func (s *server) hang(id json.RawMessage) {
 	s.reply(id, map[string]any{"stopReason": acp.StopCancelled})
 }
 
-// awaitCancel blocks until session/cancel has arrived (at once if it already
-// has), on hang's hangWait idiom, and replies to nothing.
-func (s *server) awaitCancel() {
-	s.mu.Lock()
-	if s.cancelled.Load() {
-		s.mu.Unlock()
-		return
-	}
-	ch := make(chan struct{})
-	s.hangWait = ch
-	s.mu.Unlock()
-	<-ch
-}
-
 // holdOpen is hang without the reply: for a turn that has already been
 // answered (finishPrompt already replied to the parent's session/prompt), it
 // blocks the child's goroutine on the same hangWait idiom, closed only by

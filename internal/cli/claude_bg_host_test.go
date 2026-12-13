@@ -109,7 +109,7 @@ func TestClaudeBackgroundShellDoesNotHoldTheHost(t *testing.T) {
 func TestClaudeOverageStopsTheHostAndResumes(t *testing.T) {
 	env, ws, _ := claudeHostHome(t, "claude-overage")
 	t.Setenv("CRAZE_FAKE_CLAUDE_RESETS_IN", "1h")
-	spawnAsChild(t, nil)
+	hosts := spawnAsChild(t, nil)
 	spawnBounds(t, serveStep, serveStep, serveStep)
 	t.Cleanup(func() { stopEveryHost(t, env) })
 	stdout, stderr, code := executeErr([]string{"new", "--wait", "--json", "--provider", "claude", "-C", ws, "MID"})
@@ -135,7 +135,20 @@ func TestClaudeOverageStopsTheHostAndResumes(t *testing.T) {
 		hosts, err := rundir.Hosts(env)
 		return err == nil && len(hosts) == 0
 	})
+	// Every host spawned so far has exited, not only left the registry: the
+	// tripping one's record write (and any retry of it, or the fallback's)
+	// is over, so nothing writes the record after the test does.
+	for _, pid := range hosts.pids() {
+		waitFor(t, fmt.Sprintf("host %d to exit", pid), func() bool { return !hubAlive(t, pid) })
+	}
+	if !agent.ClaudeOverageHeld() {
+		t.Fatal("no hold before the record expired")
+	}
 	expireRecord(t, record)
+	// Neither the record nor its fallback holds now.
+	if agent.ClaudeOverageHeld() {
+		t.Fatal("the hold outlived the record's expiry: a fallback still holds")
+	}
 	stdout, stderr, code = executeErr([]string{"send", short, "--wait", "--json", "hello"})
 	if m := decodeResult(t, stdout); code != 0 || m["status"] != "completed" || m["message"] != "echo: hello" {
 		t.Fatalf("the reload after the record expired: exit %d, %v, %q", code, m, stderr)
