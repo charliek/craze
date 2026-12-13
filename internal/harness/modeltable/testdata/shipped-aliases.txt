@@ -64,3 +64,4 @@ openrouter/gemini-4-hydrogen
 openrouter/qwen4-max
 openrouter/gemini-4-neon
 glm-5.4
+openai/gpt-6.3-astra

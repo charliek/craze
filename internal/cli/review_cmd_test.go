@@ -762,8 +762,8 @@ func TestReviewQuotaPoolSkippingLoop(t *testing.T) {
 		wantLaunched := []string{"sol:codex/gpt-6.2-sol", "opus:claude/opus"}
 		wantSkipped := []routing.Skip{
 			{Target: "sol", Provider: "native", Model: "chatgpt/gpt-6.2-sol", Reason: routing.QuotaPoolExhausted},
-			{Target: "astra", Provider: "codex", Model: "gpt-6.2-astra", Reason: routing.QuotaPoolExhausted},
-			{Target: "astra", Provider: "native", Model: "chatgpt/gpt-6.2-astra", Reason: routing.QuotaPoolExhausted},
+			{Target: "astra", Provider: "codex", Model: "gpt-6.3-astra", Reason: routing.QuotaPoolExhausted},
+			{Target: "astra", Provider: "native", Model: "chatgpt/gpt-6.3-astra", Reason: routing.QuotaPoolExhausted},
 		}
 		if code != 0 || !slices.Equal(launched, wantLaunched) || !slices.Equal(doc.Skipped, wantSkipped) ||
 			len(doc.Attempts) != 2 || !strings.Contains(diag, "craze review: attempt 2 claude/opus") {

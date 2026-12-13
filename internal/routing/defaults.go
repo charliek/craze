@@ -7,13 +7,13 @@ import "strings"
 func Defaults() Config {
 	targets := map[string]Target{}
 	for _, name := range []string{"sol", "astra"} {
-		cap := "20m"
+		version, cap := "6.2", "20m"
 		if name == "astra" {
-			cap = "25m"
+			version, cap = "6.3", "25m"
 		}
-		m := "gpt-6.2-" + name
+		m := "gpt-" + version + "-" + name
 		tpl := "gpt-{v}-" + name
-		targets[name] = Target{"openai", "high", cap, "6.2", []Route{
+		targets[name] = Target{"openai", "high", cap, version, []Route{
 			{"codex", m, Subscription, tpl}, {"native", "chatgpt/" + m, Subscription, "chatgpt/" + tpl},
 			{"native", "openai/" + m, APIKey, "openai/" + tpl}, {"native", "openrouter/gpt-" + name + "-latest", Metered, ""},
 		}}

@@ -290,3 +290,27 @@ seats = ["opus", "grok"]
 		t.Fatalf("legacy maker=grok panel: ok=%v err=%v res=%+v", ok, err, r)
 	}
 }
+
+// TestOpenAITargetVersions pins the OpenAI targets' shipped versions: astra
+// on GPT-6.3 Astra since 2026-12-12 (every versioned route on its 6.3 id),
+// sol still on GPT-6.2 Sol.
+func TestOpenAITargetVersions(t *testing.T) {
+	d := Defaults()
+	for name, want := range map[string]struct{ version, model string }{
+		"astra": {"6.3", "gpt-6.3-astra"},
+		"sol":   {"6.2", "gpt-6.2-sol"},
+	} {
+		tg := d.Targets[name]
+		if tg.Version != want.version || len(tg.Routes) != 4 {
+			t.Fatalf("%s = %+v, want version %s and 4 routes", name, tg, want.version)
+		}
+		for i, prefix := range []string{"", "chatgpt/", "openai/"} {
+			if got := tg.Routes[i].Model; got != prefix+want.model {
+				t.Errorf("%s route %d model = %q, want %q", name, i, got, prefix+want.model)
+			}
+		}
+		if got := tg.Routes[3].Model; got != "openrouter/gpt-"+name+"-latest" {
+			t.Errorf("%s router route = %q", name, got)
+		}
+	}
+}

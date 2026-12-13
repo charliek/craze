@@ -1101,7 +1101,7 @@ refused.
 over Codex's native `codex app-server --listen stdio://` JSON-RPC 2.0 protocol
 (not ACP): craze spawns `codex app-server --listen stdio://` and `codex` runs
 the agent with its own tools, sandbox, skills, MCP servers and models
-(`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6-luna` and others). craze holds no
+(`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6-luna` and others). craze holds no
 credential, never logs you in, and reads nothing under `~/.codex`. It is listed
 after antigravity and before native by `craze providers`, the picker and
 `--help`, and reached with `--provider codex` (or `provider = "codex"`,
@@ -1307,7 +1307,8 @@ tokens (the same as the rows in [OpenAI](#openai)) and, like the OpenAI
 models, a [context default](#native-context-default) of 272,000. The Sol and
 Astra routers answer as GPT-6.2 Sol and GPT-6.2 Astra since 2026-11-17, so
 `gpt-astra-latest` costs GPT-6.2 Astra's $8 and $40 (cached $0.40), where it
-cost GPT-6 Astra's $10 and $50. They
+cost GPT-6 Astra's $10 and $50; since 2026-12-12 the Astra router answers as
+GPT-6.3 Astra, at the same prices. They
 set no `cache_write` rate: OpenRouter lists cache-write rates for them, but its
 driver reports no cache-write tokens, so a rate would never apply.
 
@@ -1745,7 +1746,7 @@ model in the [provider order](#the-shipped-catalog), an ordered list
 lists wins), and
 per-slug `name`, `efforts` (which can only
 narrow the account's), `default_effort` and `tool_profile` (`gpt-6-astra`
-defaults to `low`). It ships in the binary like the rest of the catalog; it is
+defaults to `low`, `gpt-6.3-astra` to `high`). It ships in the binary like the rest of the catalog; it is
 not a `models.toml` setting.
 
 ChatGPT lists its newer models only for a client that says which version it
@@ -1753,8 +1754,9 @@ is, so craze asks for the list as one pinned version that it has tested; the
 list's file records it, and a list fetched with another version is fetched
 again at the next sign-in or session start. A model the list says needs a newer
 client than the one this craze pins is not offered. The pin ships in the binary
-and is not something to set: it is 0.166.0, the version GPT-6.2 Sol and
-GPT-6.2 Astra are listed from. A `--model` naming a plan model the cached
+and is not something to set: it is 0.177.1, the version GPT-6.3 Astra is
+listed from (its entry claims 0.177.0, but ChatGPT lists it only from
+0.177.1). A `--model` naming a plan model the cached
 list lacks, when that list is stale for this craze (fetched with an older
 pin, as after an upgrade, over a day old, or missing), fetches the list
 before the start answers, so the first `craze new --model
@@ -1993,16 +1995,19 @@ yours can set it, and an entry that moves the provider's `driver` or
 | Alias | Efforts | Default effort | $ per 1M input, cached input, cache write, output | Above 272,000 input tokens |
 |-------|---------|----------------|------------------------------|-----------|
 | `openai/gpt-6.2-sol` (its start) | `low` to `max` | `medium` | 2.00, 0.10, 2.50, 10.00 | 4.00, 0.20, 5.00, 15.00 |
-| `openai/gpt-6.2-astra` | `low` to `max` | `low` | 8.00, 0.40, 10.00, 40.00 | 16.00, 0.80, 20.00, 60.00 |
+| `openai/gpt-6.3-astra` | `low` to `max` | `high` | 8.00, 0.40, 10.00, 40.00 | 16.00, 0.80, 20.00, 60.00 |
 | `openai/gpt-6.1-terra` | `none` to `max` | `medium` | 1.00, 0.05, 1.25, 5.00 | 2.00, 0.10, 2.50, 7.50 |
 | `openai/gpt-6-luna` | `none` to `max` | `medium` | 0.10, 0.01, 0.125, 0.50 | 0.20, 0.02, 0.25, 0.75 |
 | `openai/gpt-6.1-sol` ([deprecated](#deprecated-models): use `openai/gpt-6.2-sol`) | `low` to `max` | `medium` | 2.00, 0.10, 2.50, 10.00 | 4.00, 0.20, 5.00, 15.00 |
-| `openai/gpt-6-astra` ([deprecated](#deprecated-models): use `openai/gpt-6.2-astra`) | `low` to `max` | `low` | 10.00, 1.00, 12.50, 50.00 | 20.00, 2.00, 25.00, 75.00 |
+| `openai/gpt-6.2-astra` ([deprecated](#deprecated-models): use `openai/gpt-6.3-astra`) | `low` to `max` | `low` | 8.00, 0.40, 10.00, 40.00 | 16.00, 0.80, 20.00, 60.00 |
+| `openai/gpt-6-astra` ([deprecated](#deprecated-models): use `openai/gpt-6.3-astra`) | `low` to `max` | `low` | 10.00, 1.00, 12.50, 50.00 | 20.00, 2.00, 25.00, 75.00 |
 
 GPT-6.2 Sol and GPT-6.2 Astra are new (2026-11-17): Sol at GPT-6.1 Sol's
 prices, Astra a fifth below GPT-6 Astra (its cached input less than half).
 GPT-6.1 Sol and GPT-6 Astra are deprecated in their favour: OpenAI still
-serves both, so they run by name, but no picker offers them.
+serves both, so they run by name, but no picker offers them. GPT-6.3 Astra is
+new (2026-12-11), at GPT-6.2 Astra's prices, and starts at `high` (OpenAI's
+default is `medium`); GPT-6.2 Astra is deprecated in its favour.
 
 Each takes images, has a context window of 1,048,576 tokens and an [output
 ceiling](#native-output-ceiling) of 128,000, OpenAI's own, which bounds
@@ -2575,7 +2580,7 @@ inside it — naming the other sources of the model's maker that are funded,
 who pays for each, and the route, for example:
 
 ```
-OpenAI models are also funded by your OpenAI key (billed per token): openai/gpt-6-luna, openai/gpt-6.1-terra, openai/gpt-6.2-astra, openai/gpt-6.2-sol. To use one, end this session with /exit, then run craze -c --model openai/gpt-6.2-sol
+OpenAI models are also funded by your OpenAI key (billed per token): openai/gpt-6-luna, openai/gpt-6.1-terra, openai/gpt-6.2-sol, openai/gpt-6.3-astra. To use one, end this session with /exit, then run craze -c --model openai/gpt-6.2-sol
 ```
 
 It is text only: craze never switches for you. The TUI works it out from its
