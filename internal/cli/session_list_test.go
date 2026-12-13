@@ -814,7 +814,11 @@ const generousStopWait = 15 * time.Second
 // what the clear left of the bound. Each of stopHost and cancelHost gives up
 // once spawnStopWait has passed, with the deadline's error, and not before.
 func TestStopHostIsBoundedBySpawnStopWait(t *testing.T) {
-	const bound = 300 * time.Millisecond
+	// ceiling is how late past bound a helper may give up: the scheduling
+	// slack of waking once the deadline fires, under a loaded -race run, and
+	// short of production's 2s, so a helper bounded by a constant of its own
+	// rather than spawnStopWait fails here.
+	const bound, ceiling = 300 * time.Millisecond, 1500 * time.Millisecond
 	prev := spawnStopWait
 	spawnStopWait = bound
 	t.Cleanup(func() { spawnStopWait = prev })
@@ -828,8 +832,8 @@ func TestStopHostIsBoundedBySpawnStopWait(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("%s to a host that never answers: %v, want the deadline's error", what, err)
 		}
-		if took < bound {
-			t.Fatalf("%s gave up after %v, before its bound %v", what, took, bound)
+		if took < bound || took > ceiling {
+			t.Fatalf("%s gave up after %v; want its bound %v, and no later than %v", what, took, bound, ceiling)
 		}
 	}
 	t.Run("a socket silent from hello", func(t *testing.T) {
