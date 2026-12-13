@@ -56,6 +56,11 @@ class Held:
         extra = {"CRAZE_FAKE_GATE": str(self.gate)}
         if prompts is not None:
             extra["CRAZE_FAKE_DUMP_PROMPTS"] = str(prompts)
+        if "--session-file" in flags:
+            file = Path(flags[flags.index("--session-file") + 1])
+        else:
+            file = tmp_path / "held-session.json"
+            flags = (*flags, "--session-file", str(file))
         self.waiter = subprocess.Popen(
             [str(craze_bin), "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), *flags, "a long task"],
             stdin=subprocess.DEVNULL,
@@ -63,9 +68,18 @@ class Held:
             stderr=subprocess.PIPE,
             env=_env("long-turn", **extra),
         )
-        self.fd = _open_gate(self.gate, self.waiter)
-        (self.entry,) = _entries(_home())
-        self.short = self.entry["crazeSessionId"][-8:]
+        self.fd = -1
+        try:
+            self.fd = _open_gate(self.gate, self.waiter)
+            _taken(file, self.waiter)
+            (self.entry,) = _entries(_home())
+            self.short = self.entry["crazeSessionId"][-8:]
+        except BaseException:
+            # The test's own cleanup never runs for a helper that failed to start.
+            if self.fd >= 0:
+                os.close(self.fd)
+            _reap(self.waiter)
+            raise
 
     def steps(self, n: int) -> None:
         """Lets n of the long turns' steps through (each turn has two)."""
@@ -80,6 +94,30 @@ class Held:
         if self.waiter.poll() is None:
             self.waiter.kill()
             self.waiter.communicate()
+
+
+def _taken(file: Path, waiter: subprocess.Popen[bytes]) -> None:
+    """Waits for the waiter to have the host's answer to its prompt: its --session-file
+    gains the handle then. The agent holding its turn at the gate says only that the
+    prompt reached the host; a signal or a kill before the answer is read is a prompt
+    that "may not have reached it" (unobserved), the right report but not the case
+    the callers test. A failure here is the caller's to clean up after."""
+    deadline = time.monotonic() + WAIT
+    while not (file.exists() and "handle" in json.loads(file.read_text(encoding="utf-8"))):
+        if waiter.poll() is not None:
+            out, err = waiter.communicate()
+            raise AssertionError(("the waiter exited before its prompt was taken", waiter.returncode, out, err))
+        assert time.monotonic() < deadline, "the host's answer to the prompt never reached the waiter"
+        time.sleep(0.02)
+
+
+def _reap(*procs: subprocess.Popen[bytes] | None) -> None:
+    """Kills and reaps each process still running, within WAIT: a helper's own
+    cleanup when it fails part-way through starting."""
+    for proc in procs:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.communicate(timeout=WAIT)
 
 
 def _until(what: str, cond) -> None:
@@ -117,17 +155,28 @@ class Served:
             assert self.host.poll() is None, ("craze serve exited unregistered", self.host.returncode, err.read_bytes())
             return False
 
-        _until("the host to register", registered)
-        self.entry = next(e for e in _entries(_home()) if e["hostId"] == host_id)
-        self.short = self.entry["crazeSessionId"][-8:]
-        self.waiter = subprocess.Popen(
-            [str(craze_bin), "send", self.short, "--wait", "--json", "a long task"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=os.environ.copy(),
-        )
-        self.fd = _open_gate(gate, self.waiter)
+        self.waiter: subprocess.Popen[bytes] | None = None
+        self.fd = -1
+        try:
+            _until("the host to register", registered)
+            self.entry = next(e for e in _entries(_home()) if e["hostId"] == host_id)
+            self.short = self.entry["crazeSessionId"][-8:]
+            file = tmp_path / f"session-{name}.json"
+            self.waiter = subprocess.Popen(
+                [str(craze_bin), "send", self.short, "--wait", "--json", "--session-file", str(file), "a long task"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=os.environ.copy(),
+            )
+            self.fd = _open_gate(gate, self.waiter)
+            _taken(file, self.waiter)
+        except BaseException:
+            # The test's own cleanup never runs for a helper that failed to start.
+            if self.fd >= 0:
+                os.close(self.fd)
+            _reap(self.waiter, self.host)
+            raise
 
     def result(self) -> tuple[dict, int, bytes]:
         stdout, stderr = self.waiter.communicate(timeout=6 * WAIT)
@@ -432,7 +481,10 @@ def test_timeout_leaves_the_session_and_the_fence(craze_bin: Path, fake_agent_bi
     """--timeout's exit 5: nothing stops the session, the fence stays. A later craze
     wait reports the turn and exits, and stops nothing either; craze stop finishes it."""
     _config(fake_agent_bin)
-    held = Held(craze_bin, tmp_path, "--exit-after-turn", "--timeout", "500ms")
+    # --timeout counts from the command's start, spawn and attach included: the
+    # gate holds the turn for good, so the timeout's length is only a ceiling on
+    # that startup, which a loaded machine can stretch well past half a second.
+    held = Held(craze_bin, tmp_path, "--exit-after-turn", "--timeout", "5s")
     try:
         res, code, _ = held.result()
         assert code == 5 and res["status"] == "running" and "stopping" not in res and res["handle"], res

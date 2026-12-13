@@ -71,6 +71,14 @@ func TestMain(m *testing.M) {
 	// that hosts its own session, and keeps testing that path under the
 	// opt-out; a launch test turns it back on itself (launch_test.go).
 	_ = os.Setenv(detachEnv, "0")
+	// A session.stop or a list's cancel to a host that is serving answers at
+	// once, but a loaded machine (the whole suite at once, a CI runner) can
+	// hold the host's answer past production's spawnStopWait, which then
+	// fails a test about what the stop does, not how fast: here the bound is
+	// generous, kept under serveStep so a withinStep around a stop still
+	// names it. TestStopHostIsBoundedBySpawnStopWait checks the bound itself,
+	// against a host that never answers.
+	spawnStopWait = generousStopWait
 	// The shipped model catalog brings its providers' variable names into
 	// every native table (plan 031 §3.13): a key exported in the developer's
 	// shell would fund — and change the model list of — a session a test here

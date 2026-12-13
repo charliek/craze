@@ -34,7 +34,7 @@ func alive(pid int) bool {
 
 func waitPidGone(t *testing.T, what string, pid int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for alive(pid) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s (pid %d) is still alive", what, pid)
@@ -44,10 +44,15 @@ func waitPidGone(t *testing.T, what string, pid int) {
 }
 
 // escapeScript starts a child in the shell's group and one in a session of
-// its own, says their pids, says ready, and exits after a moment.
-const escapeScript = `sleep 600 & echo "g $!" >&2
-perl -e 'use POSIX qw(setsid); setsid(); exec "sleep", "600"' & echo "e $!" >&2
-echo ready >&2; sleep 0.5; exit 0`
+// its own, which says its pid itself once its setsid has succeeded (it is
+// out of the group by then), says the group child's pid and ready, and exits
+// when it is sent SIGUSR1: the trap is set first, so a signal at any point
+// from ready on is an exit (during the wait, at once; before it, once the
+// current command is done).
+const escapeScript = `trap 'exit 0' USR1
+sleep 600 & echo "g $!" >&2
+perl -e 'use POSIX qw(setsid); setsid() or die "setsid: $!"; print STDERR "e $$\n"; exec "sleep", "600"' &
+echo ready >&2; while :; do wait; done`
 
 func pidsFrom(t *testing.T, out string) (group, escaped int) {
 	t.Helper()
@@ -74,6 +79,12 @@ func pidsFrom(t *testing.T, out string) (group, escaped int) {
 // agent exits during the stop's grace, leaving a child in its group and one
 // in a session of its own; both die — on the normal reaper and on the polling
 // fallback, which does not clean the group at an exit of the agent's own.
+//
+// The agent exits on the test's word, right after StopWithin has read its
+// tree (testAfterSnapshot), and StopWithin goes on only once that exit has
+// been observed: the child in a session of its own is re-parented by then,
+// so only the snapshot can still name it. A timed exit raced the read
+// instead (ps -A is slow on a loaded macOS runner), and lost.
 func TestStopWithinKillsWhatAnAgentThatExitedFirstLeft(t *testing.T) {
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Skip("perl is not installed")
@@ -86,10 +97,31 @@ func TestStopWithinKillsWhatAnAgentThatExitedFirstLeft(t *testing.T) {
 			var stderr syncBuffer
 			c := spawnShell(t, escapeScript, &stderr)
 			stderr.waitFor(t, "ready")
+			stderr.waitFor(t, "\ne ") // the escaped child is out of the group
 			group, escaped := pidsFrom(t, stderr.String())
+			var exited atomic.Bool
+			hook := func() {
+				if err := syscall.Kill(c.child.PID(), syscall.SIGUSR1); err != nil {
+					t.Errorf("signalling the agent to exit: %v", err)
+					return
+				}
+				select {
+				case <-c.Exited():
+					exited.Store(true)
+				case <-time.After(10 * time.Second):
+					t.Errorf("the agent did not exit within 10s of its signal")
+				}
+			}
+			prev := testAfterSnapshot.Swap(&hook)
+			t.Cleanup(func() { testAfterSnapshot.Store(prev) })
 			done := make(chan struct{})
-			go func() { c.StopWithin(3 * time.Second); close(done) }()
-			waitClosed(t, done, 10*time.Second, "the stop")
+			// A grace far past the agent's exit: the stop goes on at that
+			// exit, never at the grace's end.
+			go func() { c.StopWithin(time.Minute); close(done) }()
+			waitClosed(t, done, 20*time.Second, "the stop")
+			if !exited.Load() {
+				t.Fatal("the stop went on before the agent's exit was observed")
+			}
 			waitPidGone(t, "the child in the agent's group", group)
 			waitPidGone(t, "the child in a session of its own", escaped)
 		})
