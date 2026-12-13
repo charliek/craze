@@ -24,6 +24,7 @@ import (
 	"github.com/charliek/craze/internal/protocol"
 	"github.com/charliek/craze/internal/remote"
 	"github.com/charliek/craze/internal/roster"
+	"github.com/charliek/craze/internal/rundir"
 	"github.com/charliek/craze/internal/sessions"
 	"github.com/charliek/craze/internal/tui"
 )
@@ -797,4 +798,37 @@ func journalConns(t *testing.T) (opened int, open []string) {
 		open = append(open, id)
 	}
 	return opened, open
+}
+
+// generousStopWait is spawnStopWait for the package's tests (TestMain): far
+// past what a serving host takes to answer, under serveStep.
+const generousStopWait = 15 * time.Second
+
+// TestStopHostIsBoundedBySpawnStopWait: the bound production's session list
+// and abandon rely on, checked where it decides the outcome: a host whose
+// socket takes the connection and never answers. The list's Stop and Cancel
+// (stopHost, cancelHost) each give up once spawnStopWait has passed, with the
+// deadline's error, and not before; neither waits for the host.
+func TestStopHostIsBoundedBySpawnStopWait(t *testing.T) {
+	const bound = 300 * time.Millisecond
+	prev := spawnStopWait
+	spawnStopWait = bound
+	t.Cleanup(func() { spawnStopWait = prev })
+	e := rundir.Entry{Socket: silentSocket(t), CrazeSessionID: "the-silent-session"}
+	for _, c := range []struct {
+		what string
+		fn   func(rundir.Entry) error
+	}{{"stopHost", stopHost}, {"cancelHost", cancelHost}} {
+		start := time.Now()
+		err := withinStep(t, c.what, func() error { return c.fn(e) })
+		took := time.Since(start)
+		// The context's deadline, or the socket's, which the dial sets from
+		// it (macOS reports a read past it as the socket's i/o timeout).
+		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("%s to a host that never answers: %v, want the deadline's error", c.what, err)
+		}
+		if took < bound {
+			t.Fatalf("%s gave up after %v, before its bound %v", c.what, took, bound)
+		}
+	}
 }

@@ -390,8 +390,16 @@ func crazeSessionNote(t *testing.T, opts Options, running func(string)) map[stri
 	if err := r.e.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	if err := w.Close(context.Background()); err != nil {
+	// Close waits only 500 ms for the writer, which a loaded machine's disk
+	// can outlast: a stalled Close is a writer still finishing, and the file
+	// is read once it has (ErrClosed), or fails here if the writer failed.
+	if err := w.Close(context.Background()); err != nil && !errors.Is(err, journal.ErrStalled) {
 		t.Fatalf("closing the journal: %v", err)
+	}
+	finished, cancel := context.WithTimeout(context.Background(), watchdog)
+	defer cancel()
+	if err := w.WaitFlushed(finished, journal.MaxSeq); !errors.Is(err, journal.ErrClosed) {
+		t.Fatalf("waiting for the journal writer to finish: %v", err)
 	}
 
 	raw, err := os.ReadFile(w.Path())

@@ -56,6 +56,11 @@ class Held:
         extra = {"CRAZE_FAKE_GATE": str(self.gate)}
         if prompts is not None:
             extra["CRAZE_FAKE_DUMP_PROMPTS"] = str(prompts)
+        if "--session-file" in flags:
+            file = Path(flags[flags.index("--session-file") + 1])
+        else:
+            file = tmp_path / "held-session.json"
+            flags = (*flags, "--session-file", str(file))
         self.waiter = subprocess.Popen(
             [str(craze_bin), "new", "--wait", "--json", "--provider", "grok", "-C", str(_work(tmp_path)), *flags, "a long task"],
             stdin=subprocess.DEVNULL,
@@ -64,6 +69,7 @@ class Held:
             env=_env("long-turn", **extra),
         )
         self.fd = _open_gate(self.gate, self.waiter)
+        _taken(file, self.waiter, self.fd)
         (self.entry,) = _entries(_home())
         self.short = self.entry["crazeSessionId"][-8:]
 
@@ -80,6 +86,29 @@ class Held:
         if self.waiter.poll() is None:
             self.waiter.kill()
             self.waiter.communicate()
+
+
+def _taken(file: Path, waiter: subprocess.Popen[bytes], fd: int) -> None:
+    """Waits for the waiter to have the host's answer to its prompt: its --session-file
+    gains the handle then. The agent holding its turn at the gate says only that the
+    prompt reached the host; a signal or a kill before the answer is read is a prompt
+    that "may not have reached it" (unobserved), the right report but not the case
+    the callers test. A waiter that never gets it is ended and reaped here, the
+    callers' own cleanup starting only once this has returned."""
+    deadline = time.monotonic() + WAIT
+    try:
+        while not (file.exists() and "handle" in json.loads(file.read_text(encoding="utf-8"))):
+            if waiter.poll() is not None:
+                out, err = waiter.communicate()
+                raise AssertionError(("the waiter exited before its prompt was taken", waiter.returncode, out, err))
+            assert time.monotonic() < deadline, "the host's answer to the prompt never reached the waiter"
+            time.sleep(0.02)
+    except BaseException:
+        os.close(fd)
+        if waiter.poll() is None:
+            waiter.kill()
+            waiter.communicate(timeout=WAIT)
+        raise
 
 
 def _until(what: str, cond) -> None:
@@ -120,14 +149,23 @@ class Served:
         _until("the host to register", registered)
         self.entry = next(e for e in _entries(_home()) if e["hostId"] == host_id)
         self.short = self.entry["crazeSessionId"][-8:]
+        file = tmp_path / f"session-{name}.json"
         self.waiter = subprocess.Popen(
-            [str(craze_bin), "send", self.short, "--wait", "--json", "a long task"],
+            [str(craze_bin), "send", self.short, "--wait", "--json", "--session-file", str(file), "a long task"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=os.environ.copy(),
         )
-        self.fd = _open_gate(gate, self.waiter)
+        try:
+            self.fd = _open_gate(gate, self.waiter)
+            _taken(file, self.waiter, self.fd)
+        except BaseException:
+            for proc in (self.waiter, self.host):
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+            raise
 
     def result(self) -> tuple[dict, int, bytes]:
         stdout, stderr = self.waiter.communicate(timeout=6 * WAIT)

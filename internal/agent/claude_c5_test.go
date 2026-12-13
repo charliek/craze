@@ -152,6 +152,15 @@ var signals = []string{"using", "inuse", "overage", "included", "rejected"}
 // ends the running turn with quota, stops the session within the grace and
 // leaves every later prompt refused.
 func TestClaudeOverageTripsWhereverItLands(t *testing.T) {
+	// The trip waits for the record's write at most overageWriteBound, and a
+	// loaded machine's synced write can outlast a second: then the turn ends
+	// before the record is there, which is the bound working, not this test's
+	// case ("the record was written before the turn ended"). Here the bound is
+	// generous; TestClaudeOverageStallingFilesystem checks it, against a write
+	// that never returns.
+	prevBound := overageWriteBound
+	overageWriteBound = 30 * time.Second
+	t.Cleanup(func() { overageWriteBound = prevBound })
 	placements := []string{"MID", "BEFORE", "TERMINAL", "BG", "IDLE", "TRAILING"}
 	for _, sig := range signals {
 		for _, where := range placements {

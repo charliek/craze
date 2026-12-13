@@ -221,6 +221,9 @@ func (c *Client) StopWithin(grace time.Duration) {
 	if c.child != nil {
 		tree = c.child.SnapshotTree()
 	}
+	if testAfterSnapshot != nil {
+		testAfterSnapshot()
+	}
 	if sid := c.SessionID(); sid != "" {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), grace)
@@ -252,6 +255,11 @@ func (c *Client) StopWithin(grace time.Duration) {
 // holds the kill until it has seen what must come first. Never called
 // outside tests.
 func (c *Client) SetBeforeSeverForTest(f func()) { c.beforeSever.Store(&f) }
+
+// testAfterSnapshot is a test seam, nil in production: it runs in StopWithin
+// right after the agent's tree is read, before the cancel and the grace, so a
+// test can make the agent exit then and no sooner.
+var testAfterSnapshot func()
 
 // testAfterSever is a test seam, nil in production: it runs in StopWithin
 // right after the connection is severed, before the kill.

@@ -53,7 +53,8 @@ import (
 
 // spawnStopWait bounds the session.stop sent to a host whose caller could not
 // use it (hostRef.abandon), its dial included: a variable only so a test can
-// shorten it (never in parallel), as hostspawn's bounds are.
+// change it (never in parallel), as hostspawn's bounds are. The package's
+// tests run under a generous one (TestMain); one test checks this bound.
 var spawnStopWait = 2 * time.Second
 
 // spawnDial is how dialHost dials a spawned host: remote.DialSession, and a
