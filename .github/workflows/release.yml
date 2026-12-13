@@ -156,7 +156,7 @@ jobs:
           # release-snapshot job use — no floating `~> v2`, so a real
           # release can't drift from what CI (and a contributor's own
           # machine) already proved builds cleanly.
-          version: v2.15.3
+          version: v2.20.6
           args: ${{ steps.notes.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

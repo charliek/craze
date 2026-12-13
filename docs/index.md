@@ -114,7 +114,7 @@ To run craze you need:
       or OpenAI's Codex CLI (`codex`), signed in with `codex login` or `codex login --with-api-key`
       ([the codex provider](reference/configuration.md#the-codex-provider))
 
-Go 1.27.3+ (this repo pins 1.27.3 via `.mise.toml`) is needed only to build from
+Go 1.27.5+ (this repo pins 1.27.5 via `.mise.toml`) is needed only to build from
 source. Brew, apt and the release archives need no Go.
 
 Upgrading from an earlier release? See [Upgrading](getting-started/upgrading.md).

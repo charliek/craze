@@ -3,4 +3,4 @@
 // `go test ./...`, `go list ./...` and golangci-lint (plan 029 §3.1.1).
 module github.com/charliek/craze/eval
 
-go 1.27.0
+go 1.27.5
