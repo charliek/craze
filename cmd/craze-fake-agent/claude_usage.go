@@ -54,8 +54,9 @@ import (
 //	                   FLOOD-TRIP  600 text chunks, then the trip
 //	                   FLOOD-ONLY  2000 text chunks, then work until
 //	                             cancelled
-//	                   TWO-TRIPS a trip with no reset time, then one a week
-//	                             away inside the stop's grace
+//	                   TWO-TRIPS a trip with no reset time, then, once
+//	                             CRAZE_FAKE_CLAUDE_SECOND_TRIP's gate (a
+//	                             FIFO) is released, one a week away
 //	                   ESCAPE    two real children, one in the adapter's
 //	                             group and one in a session of its own
 //	                             (CRAZE_FAKE_CHILD_PIDS), then the trip
@@ -247,12 +248,16 @@ func (s *server) overageTurn(id json.RawMessage, sid, text string) {
 		trip()
 		s.hang(id)
 	case strings.Contains(text, "TWO-TRIPS"):
-		// A first trip with no reset time, then, inside the stop's grace, a
-		// second whose reset is a week away.
+		// A first trip with no reset time, then a second whose reset is a
+		// week away, sent when the test releases the gate: it does so while
+		// it holds the stop, so the second lands inside it whatever the
+		// machine's load.
 		first := tripRateLimit()
 		delete(first, "resetsAt")
 		s.usageReport(sid, 30000, claudeModel, first, false)
-		time.Sleep(50 * time.Millisecond)
+		if gate := os.Getenv("CRAZE_FAKE_CLAUDE_SECOND_TRIP"); gate != "" {
+			awaitSetGate(gate)
+		}
 		second := tripRateLimit()
 		second["resetsAt"] = time.Now().Add(7 * 24 * time.Hour).Unix()
 		s.usageReport(sid, 30100, claudeModel, second, false)

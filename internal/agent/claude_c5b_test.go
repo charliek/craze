@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -181,18 +183,106 @@ func TestClaudeOverageRecordFallsBack(t *testing.T) {
 }
 
 // TestClaudeOverageLaterTripExtendsTheHold (review C5 item 4): a trip with no
-// reset time records an hour; a second one inside the stop's grace, whose
-// reset is a week away, extends the record to it.
+// reset time records an hour; a second one that lands while the stop is under
+// way, whose reset is a week away, extends the record to it.
+//
+// Ordered by events, not by the grace (a loaded run once read the second trip
+// too late for a 600 ms one). The stop's kill is held (SetBeforeSeverForTest):
+// with the grace over and the agent not yet severed, the test sees the first
+// trip's hour recorded, releases the fake's second trip (a FIFO gate) and
+// waits for the record to name the week, each within a ceiling. A later trip
+// the session ignored leaves the hour, and the wait runs out.
 func TestClaudeOverageLaterTripExtendsTheHold(t *testing.T) {
-	record, stopped := overageRig(t, 600*time.Millisecond)
-	r, _ := startClaude(t, "claude-overage", Options{Interactive: true})
+	const ceiling = 20 * time.Second
+	record, stopped := overageRig(t, 150*time.Millisecond)
+	fifo := filepath.Join(t.TempDir(), "second-trip")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := startClaude(t, "claude-overage", Options{Interactive: true}, "CRAZE_FAKE_CLAUDE_SECOND_TRIP="+fifo)
 	start := time.Now()
-	if _, err := r.s.Prompt(t.Context(), "TWO-TRIPS"); !isQuota(err) {
+	until := func(cond func(overageRecord) bool) (overageRecord, bool) {
+		deadline := time.Now().Add(ceiling)
+		for {
+			rec, err := readOverageRecord(record)
+			if err == nil && rec != nil && cond(*rec) {
+				return *rec, true
+			}
+			if time.Now().After(deadline) {
+				if rec == nil {
+					return overageRecord{}, false
+				}
+				return *rec, false
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	week := func(rec overageRecord) bool { return !rec.Until.Before(start.Add(6 * 24 * time.Hour)) }
+	// What the held stop saw, reported once: the hook runs on the stop's
+	// goroutine, so it fails nothing itself.
+	type held struct {
+		first, last overageRecord
+		hour, wk    bool
+		gate        error
+	}
+	saw := make(chan held, 1)
+	var once sync.Once
+	r.s.clientRef().SetBeforeSeverForTest(func() {
+		once.Do(func() {
+			var h held
+			h.first, h.hour = until(func(rec overageRecord) bool { return !week(rec) })
+			if h.hour {
+				h.gate = releaseFIFO(fifo, ceiling)
+			}
+			if h.hour && h.gate == nil {
+				h.last, h.wk = until(week)
+			}
+			saw <- h
+		})
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), ceiling)
+	defer cancel()
+	if _, err := r.s.Prompt(ctx, "TWO-TRIPS"); !isQuota(err) {
 		t.Fatalf("the trips: %v", err)
 	}
-	waitStopped(t, r, stopped, 5*time.Second)
-	if got := readRecord(t, record); got.Until.Before(start.Add(6 * 24 * time.Hour)) {
-		t.Fatalf("record %+v; want the later trip's week", got)
+	waitStopped(t, r, stopped, 3*ceiling)
+	var h held
+	select {
+	case h = <-saw:
+	default:
+		t.Fatal("the stop ended without its kill being held: SetBeforeSeverForTest never ran")
+	}
+	switch {
+	case !h.hour:
+		t.Fatalf("record %+v as the stop's grace ended; want the first trip's hour", h.first)
+	case h.first.Until.Before(start.Add(50*time.Minute)) || h.first.Until.After(start.Add(70*time.Minute)):
+		t.Fatalf("the first trip's record %+v; want an hour from the trip", h.first)
+	case h.gate != nil:
+		t.Fatalf("releasing the second trip: %v", h.gate)
+	case !h.wk:
+		t.Fatalf("record %+v %v after the second trip; want its week", h.last, ceiling)
+	}
+}
+
+// releaseFIFO writes one byte to fifo, a gate the fake waits on (it holds
+// the FIFO open while it does, so the open does not block once it is), within
+// bound: an error, never a test failure, so a goroutine that is not the
+// test's may call it.
+func releaseFIFO(fifo string, bound time.Duration) error {
+	done := make(chan error, 1)
+	go func() {
+		f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+		if err == nil {
+			_, err = f.Write([]byte{1})
+			err = errors.Join(err, f.Close())
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(bound):
+		return fmt.Errorf("the fake never opened its gate %s within %v", fifo, bound)
 	}
 }
 
