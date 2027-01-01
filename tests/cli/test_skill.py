@@ -64,6 +64,35 @@ def test_skill_help_and_unknown_subcommand_contract(craze_bin: Path) -> None:
     assert body["error"]["kind"] == "usage"
 
 
+def test_skill_status_and_uninstall(craze_bin: Path) -> None:
+    home = Path(os.environ["HOME"])
+    canon = home / ".agents" / "skills" / "craze"
+
+    def skill(*args: str) -> dict:
+        proc = _run_craze(craze_bin, "skill", *args, "--json")
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    assert skill("status")["skills"][0]["state"] == "missing"
+    skill("install")
+    report = skill("status")
+    entry = report["skills"][0]
+    assert (entry["state"], entry["edited"], entry["outdated"]) == ("managed", False, False)
+    assert report["update"] == ["craze", "skill", "install"]
+
+    (canon / "SKILL.md").write_text("mine")
+    assert skill("status")["skills"][0]["edited"] is True
+    refused = _run_craze(craze_bin, "skill", "uninstall")
+    assert refused.returncode == 1
+    assert "--force" in refused.stderr
+    assert (canon / "SKILL.md").read_text() == "mine"
+
+    assert skill("uninstall", "--force")["skills"][0]["status"] == "removed"
+    assert not canon.exists()
+    assert not (home / ".claude" / "skills" / "craze").is_symlink()
+    assert skill("uninstall")["skills"][0]["status"] == "absent"
+
+
 def test_skill_install_user_default_idempotency_and_symlink(craze_bin: Path) -> None:
     home = Path(os.environ["HOME"])
 

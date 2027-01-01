@@ -35,6 +35,10 @@ on first install (or remove `~/.claude/skills/craze` if you already ran it
 without `--no-claude`) so Claude Code does not register both `/craze` and
 `/craze:craze`.
 
+[`craze skill status`](../reference/cli.md#craze-skill-status) says whether the
+copy was edited or is out of date, and [`craze skill
+uninstall`](../reference/cli.md#craze-skill-uninstall) removes it with its link.
+
 ### Claude Code plugin
 
 In Claude Code:
