@@ -1,0 +1,171 @@
+package cli
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/charliek/craze/internal/agent"
+	"github.com/charliek/craze/internal/tui"
+)
+
+type skillSetFlags struct {
+	dir    string
+	dryRun bool
+	json   bool
+}
+
+// skillSetJSON is `craze skill set --json`.
+type skillSetJSON struct {
+	Schema int `json:"schema"`
+	// Name is the name given, State the state asked for, and Previous the one
+	// its own line in the table held, absent for no line.
+	Name     string           `json:"name"`
+	State    agent.SkillState `json:"state"`
+	Previous agent.SkillState `json:"previous,omitempty"`
+	Changed  bool             `json:"changed"`
+	DryRun   bool             `json:"dryRun"`
+	Config   string           `json:"config"`
+	// Matches is what the name covers in this directory, each with the state
+	// it comes to.
+	Matches []skillSetMatch `json:"matches"`
+	Notes   []string        `json:"notes"`
+}
+
+type skillSetMatch struct {
+	ID    string           `json:"id"`
+	State agent.SkillState `json:"state"`
+}
+
+// skillNameRE is a name as the table takes one: a skill's, or source:name, in
+// the class every name craze offers is made of.
+var skillNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$`)
+
+func newSkillSetCmd() *cobra.Command {
+	f := &skillSetFlags{}
+	cmd := &cobra.Command{
+		Use:   "set <name> auto|manual|off",
+		Short: "Turn one skill on or off for craze's own agent",
+		Long: "Set one skill or command's state for new sessions of craze's own agent (--provider native), " +
+			"in [skills.overrides] in config.toml. Nothing else in the file changes.\n\n" +
+			"auto:   the model may start it, and so may you (the default)\n" +
+			"manual: it runs only when you type its name\n" +
+			"off:    it is gone from the slash menu and from the model's list\n\n" +
+			"A bare name covers this project's skill and your own. project:<name>, user:<name> and " +
+			"<plugin>:<name> cover one, and `craze skill list` shows each one's.",
+		Example: "craze skill set deploy manual\ncraze skill set craze:craze off\ncraze skill set deploy auto",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 2 {
+				return usagef("%s: takes a skill's name and a state: auto, manual or off", cmd.CommandPath())
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return runSkillSet(cmd, *f, args[0], args[1]) },
+	}
+	cmd.Flags().StringVarP(&f.dir, "dir", "C", "", "look for the skill from this directory (default: the current one)")
+	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "say what would change and write nothing")
+	cmd.Flags().BoolVar(&f.json, "json", false, "print one JSON object describing the change")
+	return cmd
+}
+
+func runSkillSet(cmd *cobra.Command, f skillSetFlags, name, to string) error {
+	name = strings.TrimPrefix(name, "/")
+	if !skillNameRE.MatchString(name) {
+		return usagef("%s: the name must be a skill's, or <source>:<name>, as craze skill list shows it", cmd.CommandPath())
+	}
+	state, ok := agent.ParseSkillState(to)
+	if !ok {
+		return usagef("%s: the state must be auto, manual or off", cmd.CommandPath())
+	}
+	ws, err := skillDir(cmd, f.dir)
+	if err != nil {
+		return err
+	}
+	ch, err := tui.SetSkillOverride(name, state, f.dryRun)
+	if err != nil {
+		return skillFail(cmd, f.json, err)
+	}
+	out := skillSetJSON{
+		Schema: skillListSchema, Name: name, State: state, Previous: ch.Previous, Changed: ch.Changed, DryRun: f.dryRun, Config: ch.Path,
+	}
+	compat, _ := tui.ConfigCompatClaude()
+	overrides, _ := tui.ConfigSkillOverrides()
+	if f.dryRun {
+		overrides = overrides.With(name, state)
+	}
+	rep := agent.NativeSkillReport(ws, "", compat, overrides, nil)
+	out.Matches, out.Notes = skillSetMatches(rep, name, state)
+
+	ignoreSIGPIPE()
+	w := cmd.OutOrStdout()
+	if f.json {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(out); err != nil {
+			return skillFail(cmd, false, err)
+		}
+		return nil
+	}
+	if _, err := fmt.Fprintln(w, skillSetWords(out)); err != nil {
+		return skillFail(cmd, false, err)
+	}
+	for _, n := range out.Notes {
+		fmt.Fprintf(errWriter(cmd), "%s: note: %s\n", cmd.CommandPath(), sanitizeLine(n))
+	}
+	return nil
+}
+
+func skillSetWords(s skillSetJSON) string {
+	was := cmp.Or(s.Previous, agent.SkillAuto)
+	switch {
+	case !s.Changed:
+		return fmt.Sprintf("%s is already %s; nothing to change", s.Name, s.State)
+	case s.DryRun:
+		return fmt.Sprintf("%s would be %s in new sessions (now %s); nothing was written", s.Name, s.State, was)
+	}
+	return fmt.Sprintf("%s is %s in new sessions (was %s)", s.Name, s.State, was)
+}
+
+// skillSetMatches is what name covers in rep, and what is worth saying about
+// that: a name that covers nothing here, and a skill the setting does not have
+// the last word on.
+func skillSetMatches(rep agent.SkillReport, name string, state agent.SkillState) ([]skillSetMatch, []string) {
+	matches, notes := []skillSetMatch{}, []string{}
+	key := agent.SkillOverrideKey(name)
+	var plugins []string
+	for _, s := range rep.Skills {
+		own := s.Source == "project" || s.Source == "user"
+		bare := agent.SkillOverrideKey(s.Name) == key
+		if agent.SkillOverrideKey(s.ID) != key && (!own || !bare) {
+			if bare {
+				plugins = append(plugins, s.ID)
+			}
+			continue
+		}
+		matches = append(matches, skillSetMatch{ID: s.ID, State: s.State})
+		if s.State == state {
+			continue
+		}
+		switch d := s.DecidedBy; {
+		case d == nil:
+		case d.By == "config":
+			if agent.SkillOverrideKey(d.Key) != key {
+				notes = append(notes, fmt.Sprintf("%s stays %s: config.toml names it in full, as %s", s.ID, s.State, d.Key))
+			}
+		default:
+			notes = append(notes, fmt.Sprintf("%s stays %s: its own file sets %s", s.ID, s.State, d.Key))
+		}
+	}
+	switch {
+	case len(matches) > 0:
+	case len(plugins) > 0:
+		notes = append(notes, fmt.Sprintf("no skill of this project's or your own is called that; a plugin's is named in full: %s", strings.Join(plugins, ", ")))
+	default:
+		notes = append(notes, "no skill of that name is found from this directory; the setting is kept for where there is one")
+	}
+	return matches, notes
+}

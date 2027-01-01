@@ -311,3 +311,61 @@ def test_skill_list_is_empty_lists_and_not_null(craze_bin: Path, tmp_path: Path)
     for key in ("skills", "skipped", "notRead", "unmatched"):
         assert got[key] == [], key
     assert got["config"]["disabled"] == [] and got["config"]["problems"] == []
+
+
+def test_skill_set_changes_one_line_and_says_what_it_covers(craze_bin: Path, tmp_path: Path) -> None:
+    craze_home = Path(os.environ["CRAZE_HOME"])
+    config = craze_home / "config.toml"
+    ws = tmp_path / "ws"
+    _write_skill(ws / ".agents" / "skills", "deploy")
+    _write_skill(craze_home / "skills", "deploy")
+    _write_skill(craze_home / "skills", "shy", "disable-model-invocation: true")
+    text = '# mine\ntheme = "nord"  # nice\n'
+    config.write_text(text, encoding="utf-8")
+
+    def set_(*args: str) -> dict:
+        proc = _run_craze(craze_bin, "skill", "set", *args, "-C", str(ws), "--json")
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    dry = set_("deploy", "off", "--dry-run")
+    assert (dry["changed"], dry["dryRun"], dry["config"]) == (True, True, str(config))
+    assert dry["matches"] == [{"id": "project:deploy", "state": "off"}, {"id": "user:deploy", "state": "off"}]
+    assert config.read_text(encoding="utf-8") == text
+
+    assert "previous" not in set_("deploy", "off")
+    assert config.read_text(encoding="utf-8") == text + '\n[skills.overrides]\ndeploy = "off"\n'
+    kept = set_("project:deploy", "auto")
+    assert kept["matches"] == [{"id": "project:deploy", "state": "auto"}]
+    again = set_("deploy", "manual")
+    assert again["previous"] == "off"
+    assert again["matches"] == [{"id": "project:deploy", "state": "auto"}, {"id": "user:deploy", "state": "manual"}]
+    assert ["project:deploy stays auto" in n for n in again["notes"]] == [True]
+    assert set_("deploy", "manual")["changed"] is False
+    assert "its own file" in set_("shy", "auto")["notes"][0]
+    assert "no skill of that name" in set_("nope", "off")["notes"][0]
+
+    words = _run_craze(craze_bin, "skill", "set", "/nope", "auto", "-C", str(ws))
+    assert words.returncode == 0, words.stderr
+    assert words.stdout == "nope is auto in new sessions (was off)\n"
+    assert config.read_text(encoding="utf-8") == (
+        text + '\n[skills.overrides]\ndeploy = "manual"\n"project:deploy" = "auto"\n'
+    )
+
+
+@pytest.mark.parametrize("args", [(), ("deploy",), ("deploy", "on"), ("a b", "off"), ("a:b:c", "off")])
+def test_skill_set_usage_errors(craze_bin: Path, args: tuple[str, ...]) -> None:
+    proc = _run_craze(craze_bin, "skill", "set", *args)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert not (Path(os.environ["CRAZE_HOME"]) / "config.toml").exists()
+
+
+def test_skill_set_refuses_a_file_it_cannot_edit(craze_bin: Path) -> None:
+    config = Path(os.environ["CRAZE_HOME"]) / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    for text in ("nope = = 1\n", '[skills]\noverrides = { a = "off" }\n'):
+        config.write_text(text, encoding="utf-8")
+        proc = _run_craze(craze_bin, "skill", "set", "b", "off", "--json")
+        assert proc.returncode == 1
+        assert json.loads(proc.stdout)["error"]["message"].startswith("craze skill set: ")
+        assert config.read_text(encoding="utf-8") == text

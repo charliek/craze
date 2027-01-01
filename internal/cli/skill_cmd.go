@@ -24,20 +24,21 @@ type skillInstallFlags struct {
 func newSkillCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
-		Short: "List skills and install craze's own",
+		Short: "List skills, turn them on and off, and install craze's own",
 		Long: "See which skills and commands craze's own agent (--provider native) finds here, " +
-			"and install the skill that teaches other agents to use craze.\n\n" +
+			"turn them on and off one by one, and install the skill that teaches other agents to use craze.\n\n" +
 			"`craze skill list` shows each one with its state and the folder it comes from. " +
+			"`craze skill set <name> off` turns one off. " +
 			"`craze skill install` writes craze's bundled skill to ~/.agents/skills/craze/ and " +
 			"links it into ~/.claude/skills/craze, or pass --project for a repository install.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return usagef("%s: unknown command; want list or install", cmd.CommandPath())
+			return usagef("%s: unknown command; want list, set or install", cmd.CommandPath())
 		},
 	}
-	cmd.AddCommand(newSkillListCmd(), newSkillInstallCmd())
+	cmd.AddCommand(newSkillListCmd(), newSkillSetCmd(), newSkillInstallCmd())
 	return cmd
 }
 

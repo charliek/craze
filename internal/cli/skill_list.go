@@ -16,7 +16,7 @@ import (
 	"github.com/charliek/craze/internal/tui"
 )
 
-// skillListSchema is the number in the JSON's "schema". A key or a value may
+// skillListSchema is the number in the JSON's "schema", craze skill set's too. A key or a value may
 // be added under one number; anything a reader could trip over is a new one.
 const skillListSchema = 1
 
@@ -68,7 +68,7 @@ func newSkillListCmd() *cobra.Command {
 }
 
 func runSkillList(cmd *cobra.Command, f skillListFlags) error {
-	ws, err := skillListDir(f.dir)
+	ws, err := skillDir(cmd, f.dir)
 	if err != nil {
 		return err
 	}
@@ -108,14 +108,14 @@ func orEmpty[T any](s []T) []T {
 	return s
 }
 
-// skillListDir is the directory to list for, absolute.
-func skillListDir(dir string) (string, error) {
+// skillDir is the directory a craze skill command looks from, absolute.
+func skillDir(cmd *cobra.Command, dir string) (string, error) {
 	ws, err := resolveWorkspace(dir)
 	if err != nil {
 		if dir == "" {
-			return "", exitf(1, "craze skill list: working directory: %s", sanitizeLine(err.Error()))
+			return "", exitf(1, "%s: working directory: %s", cmd.CommandPath(), sanitizeLine(err.Error()))
 		}
-		return "", usagef("craze skill list: --dir must be an existing directory")
+		return "", usagef("%s: --dir must be an existing directory", cmd.CommandPath())
 	}
 	return filepath.Abs(ws)
 }

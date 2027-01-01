@@ -3630,6 +3630,44 @@ Each of `skills` has:
 Exit codes: `0` on success, `1` on a failure to write, `2` on invalid flags or
 a directory that does not exist.
 
+## craze skill set
+
+Set one skill or command's state for new native sessions, in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides) in
+`config.toml`.
+
+```bash
+craze skill set deploy manual        # only when you type /deploy
+craze skill set craze:craze off      # one skill of a plugin
+craze skill set deploy auto          # back to normal
+```
+
+The state is `auto`, `manual` or `off`. A bare name covers this project's skill
+and your own; `project:<name>`, `user:<name>` and `<plugin>:<name>` cover one.
+`auto` takes the name's line out of the table, and writes `"auto"` only for a
+full name whose bare name is set to something else.
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--dry-run` | `false` | Say what would change and write nothing |
+| `--dir`, `-C` | the current directory | Where to look for what the name covers. The setting itself applies everywhere |
+| `--json` | `false` | Print one JSON object |
+
+Only the lines involved change: your comments and the order of the file stay,
+and a `config.toml` that is a symlink stays one. craze refuses, with exit 1 and
+the file as it was, when the file is not valid TOML or when the table is written
+in a way it cannot edit line by line (an inline table or dotted keys). A name
+that matches nothing here is saved all the same, with a note, since the skill may
+belong to another project.
+
+With `--json`, stdout is one object with `schema`, `name`, `state`, `previous`
+(what the name's own line said, absent when it had none), `changed`, `dryRun`,
+`config` (the file's path), `matches` (`id` and resulting `state` of each skill
+the name covers here) and `notes`.
+
+Exit codes: `0` on success, also when there was nothing to change, `1` when the
+file cannot be changed, `2` on invalid flags or arguments.
+
 ## craze skill install
 
 Install or refresh craze's bundled skill in the canonical Agent Skills store

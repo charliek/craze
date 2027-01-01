@@ -1,6 +1,9 @@
 package agent
 
-import "strings"
+import (
+	"maps"
+	"strings"
+)
 
 // SkillState is what craze's [skills.overrides] table says about one skill or
 // command: whether the model may pick it, and whether it is there at all.
@@ -45,6 +48,16 @@ type SkillOverrides map[string]SkillState
 // SkillOverrideKey is how a name is compared: as the menu compares it, without
 // case.
 func SkillOverrideKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// With is the table with name set to state, in a table of its own: what o would
+// be once the setting is saved. Auto is written out, which for a name with no
+// other line comes to the same as no line.
+func (o SkillOverrides) With(name string, state SkillState) SkillOverrides {
+	out := make(SkillOverrides, len(o)+1)
+	maps.Copy(out, o)
+	out[SkillOverrideKey(name)] = state
+	return out
+}
 
 // state is what the table says about e, and the key that said it: "" and "" for
 // an entry it does not name. The full name is asked first, so a bare name's

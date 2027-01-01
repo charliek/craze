@@ -112,3 +112,7 @@ Markdown file and `--bundle-only` to hand the material to a read-only seat.
 When replacing codex-run.py, migrate empty exit 4 to 3, stalled exit 5 to
 3 and capped exit 6 to 5. Check `error.kind` for `empty` or `stalled`.
 Craze exits 4 for a review that needs input.
+
+## Skills on `native`
+
+`craze skill list` shows the skills and commands a native session in this directory would have, each with its state, its folder and what decided the state; `--json` prints the folders craze reads too, and `-C <dir>` asks about another directory. `craze skill set <name> off` turns one off for new sessions, `manual` keeps it for when the user types its name, and `auto` puts it back; `--dry-run` only says what would change. Change a skill's state only when the user asks for it. Both commands need a craze newer than 0.7.0. The other providers' agents find their own skills.
