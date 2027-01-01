@@ -57,13 +57,14 @@ func newSkillSetCmd() *cobra.Command {
 			"A bare name covers this project's skill and your own. project:<name>, user:<name> and " +
 			"<plugin>:<name> cover one, and `craze skill list` shows each one's.",
 		Example: "craze skill set deploy manual\ncraze skill set craze:craze off\ncraze skill set deploy auto",
-		Args: func(cmd *cobra.Command, args []string) error {
+		// Counted in RunE, which runs after the root's check of the environment.
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 2 {
 				return usagef("%s: takes a skill's name and a state: auto, manual or off", cmd.CommandPath())
 			}
-			return nil
+			return runSkillSet(cmd, *f, args[0], args[1])
 		},
-		RunE: func(cmd *cobra.Command, args []string) error { return runSkillSet(cmd, *f, args[0], args[1]) },
 	}
 	cmd.Flags().StringVarP(&f.dir, "dir", "C", "", "look for the skill from this directory (default: the current one)")
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "say what would change and write nothing")
