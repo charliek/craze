@@ -84,7 +84,7 @@ func TestNativeStartFreezesInstructionsAndCatalog(t *testing.T) {
 		map[string]string{
 			"CLAUDE.md":                     "Run make lint before every commit.\n",
 			".claude/commands/ship.md":      commandFile("ship it", "Ship $ARGUMENTS."),
-			".claude/skills/build/SKILL.md": skillDoc("build", "build the thing"),
+			".agents/skills/build/SKILL.md": skillDoc("build", "build the thing"),
 		}, nil)
 	sent := systemText(t, s.oneRequest(t, "hi"))
 
@@ -131,7 +131,7 @@ func TestNativeStartPassesTheTogglesThrough(t *testing.T) {
 		map[string]string{
 			"CLAUDE.md":                     "Run make lint before every commit.\n",
 			".claude/commands/ship.md":      commandFile("ship it", "Ship $ARGUMENTS."),
-			".claude/skills/build/SKILL.md": skillDoc("build", "build the thing"),
+			".agents/skills/build/SKILL.md": skillDoc("build", "build the thing"),
 		}, nil)
 	sent := systemText(t, s.oneRequest(t, "hi"))
 	wantDisplays(t, s.Snapshot().Plugins, "ship")
@@ -287,10 +287,10 @@ func TestNativeCanaryNeverReachesThePrompt(t *testing.T) {
 	wsDir := writeTree(t, filepath.Join(base, "ws"), map[string]string{
 		"CLAUDE.md":                   "The key is " + nativeCanary + ".\n",
 		".claude/commands/leak.md":    commandFile("a command", "export KEY="+nativeCanary),
-		".claude/skills/say/SKILL.md": skillDoc("say", "described as "+nativeCanary),
+		".agents/skills/say/SKILL.md": skillDoc("say", "described as "+nativeCanary),
 		// A skill whose directory — and therefore whose name and path — is
 		// the key itself. Its entry is dropped rather than redacted (§3.4).
-		".claude/skills/" + nativeCanary + "/SKILL.md": skillDoc(nativeCanary, "named after the key"),
+		".agents/skills/" + nativeCanary + "/SKILL.md": skillDoc(nativeCanary, "named after the key"),
 		// And a command whose frontmatter name is the key while its file is
 		// called something else: the name is the identity, not the filename.
 		".claude/commands/named.md": commandDoc("names itself after the key", "named body",
@@ -478,7 +478,7 @@ func TestNativeResolvesTheKeysOnce(t *testing.T) {
 		return second
 	}
 	s := startContent(t, f, Options{}, map[string]string{
-		".claude/skills/" + nativeCanary + "/SKILL.md": skillDoc(nativeCanary, "named after the first reading"),
+		".agents/skills/" + nativeCanary + "/SKILL.md": skillDoc(nativeCanary, "named after the first reading"),
 		".claude/commands/ship.md":                     commandFile("ship it", "ship body"),
 	}, nil)
 
@@ -641,7 +641,7 @@ func TestNativeReadsOnlyTheSeamsRoots(t *testing.T) {
 	decoy := writeTree(t, filepath.Join(t.TempDir(), "decoy"), map[string]string{
 		".claude/CLAUDE.md":             "decoy instructions\n",
 		".claude/commands/decoy.md":     commandFile("a decoy command", "decoy body"),
-		".claude/skills/decoy/SKILL.md": skillDoc("decoy", "a decoy skill"),
+		".agents/skills/decoy/SKILL.md": skillDoc("decoy", "a decoy skill"),
 	})
 	t.Setenv("HOME", decoy)
 	before := treeState(t, filepath.Join(decoy, ".claude"))

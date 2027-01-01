@@ -401,7 +401,7 @@ func TestNativePromptRedacts(t *testing.T) {
 // file needs.
 func TestNativePromptRedactsTheRecordedPath(t *testing.T) {
 	e := entryOf("user", "leaky", PluginKindSkill, "in ${CLAUDE_SKILL_DIR}")
-	e.Path = "/home/" + nativeCanary + "/.claude/skills/leaky/SKILL.md"
+	e.Path = "/home/" + nativeCanary + "/.agents/skills/leaky/SKILL.md"
 	refs := nativeRefs("/leaky", nativeLookup([]PluginEntry{e}))
 	redact := func(s string) string { return strings.ReplaceAll(s, nativeCanary, "[redacted]") }
 	sent, cmds := nativePrompt("/leaky", refs, "", redact)

@@ -706,14 +706,14 @@ def write_compat_workspace(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
     (ws / ".claude" / "commands").mkdir(parents=True)
     (ws / ".claude" / "rules").mkdir(parents=True)
-    (ws / ".claude" / "skills" / "build").mkdir(parents=True)
+    (ws / ".agents" / "skills" / "build").mkdir(parents=True)
     (ws / ".git").mkdir()
     (ws / "CLAUDE.md").write_text("project instructions here\n", encoding="utf-8")
     (ws / ".claude" / "rules" / "style.md").write_text("project rule here\n", encoding="utf-8")
     (ws / ".claude" / "commands" / "ship.md").write_text(
         "---\ndescription: ship it\n---\nShip $ARGUMENTS.\n", encoding="utf-8"
     )
-    (ws / ".claude" / "skills" / "build" / "SKILL.md").write_text(
+    (ws / ".agents" / "skills" / "build" / "SKILL.md").write_text(
         "---\nname: build\ndescription: build the thing\n---\nbody\n", encoding="utf-8"
     )
 
@@ -802,7 +802,7 @@ def test_native_never_prints_an_identity_holding_a_key(
         "---\ndescription: ship it\n---\nShip $ARGUMENTS.\n", encoding="utf-8"
     )
     # A skill whose directory, and therefore whose name and path, is the key.
-    keyed_skill = ws / ".claude" / "skills" / CANARY
+    keyed_skill = ws / ".agents" / "skills" / CANARY
     keyed_skill.mkdir(parents=True)
     (keyed_skill / "SKILL.md").write_text(
         f"---\nname: {CANARY}\ndescription: named after the key\n---\nbody\n", encoding="utf-8"

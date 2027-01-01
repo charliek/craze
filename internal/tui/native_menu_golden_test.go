@@ -40,7 +40,7 @@ func TestFrameGoldenNativeMenu(t *testing.T) {
 	ws := nativeContentWorkspace(t, map[string]string{
 		".claude/commands/linux-test.md":  "---\ndescription: run the Linux tests\n---\nlinux body\n",
 		".claude/commands/popos-test.md":  "---\ndescription: run them on Pop!_OS\n---\npopos body\n",
-		".claude/skills/release/SKILL.md": "---\nname: release\ndescription: cut a release\n---\nrelease body\n",
+		".agents/skills/release/SKILL.md": "---\nname: release\ndescription: cut a release\n---\nrelease body\n",
 	})
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, ".claude", "commands"), 0o755); err != nil {

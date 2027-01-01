@@ -173,7 +173,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, s
 			if !isUser || relDepth(rel) != 1 {
 				return nil
 			}
-			resolved, ok := resolveTopLevelSkillDir(path, nil)
+			resolved, ok := resolveTopLevelSkillDir(path)
 			if !ok {
 				return nil
 			}

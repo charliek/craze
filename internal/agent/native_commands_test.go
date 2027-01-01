@@ -128,7 +128,7 @@ func TestNativeStartNamesItsContent(t *testing.T) {
 		map[string]string{
 			".claude/commands/ship.md":       commandFile("ship it", "ship body"),
 			".claude/commands/help.md":       commandFile("a name craze owns", "help body"),
-			".claude/skills/deploy/SKILL.md": skillDoc("deploy", "deploy it"),
+			".agents/skills/deploy/SKILL.md": skillDoc("deploy", "deploy it"),
 			".agents/skills/probe/SKILL.md":  skillDoc("probe", "probe it"),
 		},
 		map[string]string{
@@ -203,7 +203,7 @@ func TestNativeStartProjections(t *testing.T) {
 	f := newNativeFixture(t)
 	s := startContent(t, f, Options{},
 		map[string]string{
-			".claude/skills/quiet/SKILL.md": skillDoc("quiet", "not for the user", "user-invocable: false"),
+			".agents/skills/quiet/SKILL.md": skillDoc("quiet", "not for the user", "user-invocable: false"),
 			".claude/commands/loud.md":      commandDoc("for the user only", "loud body", "disable-model-invocation: true"),
 		},
 		map[string]string{
@@ -338,7 +338,7 @@ func TestNativeExpandsOneEventPerBlock(t *testing.T) {
 	f.models["test/a"].push(answer("done"))
 	s := startContent(t, f, Options{}, map[string]string{
 		".claude/commands/ship.md":        commandFile("ship it", "Ship $ARGUMENTS."),
-		".claude/skills/release/SKILL.md": skillDoc("release", "cut a release"),
+		".agents/skills/release/SKILL.md": skillDoc("release", "cut a release"),
 	}, nil)
 
 	if _, err := s.Prompt(context.Background(), "/ship v2\n/release"); err != nil {
@@ -681,7 +681,7 @@ func TestNativeSkillDescriptionKeyIsRedacted(t *testing.T) {
 	// No description in the frontmatter, and a heading that is a key.
 	skill := "---\nname: leaky\n---\n# export NATIVE_TEST_KEY=" + nativeCanary + "\n\nrun it\n"
 	s := startContent(t, f, Options{JournalDir: dir},
-		map[string]string{".claude/skills/leaky/SKILL.md": skill}, nil)
+		map[string]string{".agents/skills/leaky/SKILL.md": skill}, nil)
 	w := journalOf(t, s.log)
 
 	rows := s.Snapshot().Plugins

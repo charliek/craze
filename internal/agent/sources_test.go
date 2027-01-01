@@ -62,6 +62,7 @@ func TestResolveNativeSources(t *testing.T) {
 	want := contentSources{
 		Chain:          []string{physical(t, repo)},
 		UserRoot:       filepath.Join(home, ".claude"),
+		UserCrazeRoot:  filepath.Join(home, ".craze"),
 		UserAgentsRoot: filepath.Join(home, ".agents"),
 		Layout: contentLayout{
 			Instructions: []string{
@@ -75,7 +76,7 @@ func TestResolveNativeSources(t *testing.T) {
 			Rules:    filepath.Join(".claude", "rules"),
 			Commands: filepath.Join(".claude", "commands"),
 			SkillRoots: []string{
-				filepath.Join(".claude", "skills"),
+				filepath.Join(".craze", "skills"),
 				filepath.Join(".agents", "skills"),
 			},
 			UserCommands:     "commands",
@@ -99,8 +100,8 @@ func TestResolveNativeSources(t *testing.T) {
 	// the caller that would have to isolate this.
 	for _, home := range []string{"", "   "} {
 		got := resolveNativeSources(repo, home)
-		if got.UserRoot != "" || got.UserAgentsRoot != "" || got.Home != "" {
-			t.Fatalf("home %q gave UserRoot %q UserAgentsRoot %q Home %q", home, got.UserRoot, got.UserAgentsRoot, got.Home)
+		if got.UserRoot != "" || got.UserCrazeRoot != "" || got.UserAgentsRoot != "" || got.Home != "" {
+			t.Fatalf("home %q gave UserRoot %q UserCrazeRoot %q UserAgentsRoot %q Home %q", home, got.UserRoot, got.UserCrazeRoot, got.UserAgentsRoot, got.Home)
 		}
 	}
 }

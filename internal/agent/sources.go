@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/charliek/craze/internal/paths"
 )
 
 // maxChainDirs bounds the walk up from the workspace looking for a repository
@@ -30,15 +32,19 @@ type contentLayout struct {
 	Rules string
 	// Commands is the flat command directory at a chain directory and
 	// SkillRoots the skill directories, each holding one <name>/SKILL.md per
-	// skill. Two roots, because .agents/skills is the cross-agent spelling and
-	// the owner's repositories use both.
+	// skill. Two roots: .craze/skills is craze's alone and is read first, so a
+	// project can give craze its own version of a skill every agent shares
+	// through .agents/skills. Claude's .claude/skills is not one of them: what
+	// Claude Code loads and what craze loads are set apart, each by its owner's
+	// own switch.
 	Commands   string
 	SkillRoots []string
-	// UserCommands, UserSkills and UserRules are those three again, relative to
-	// the user root. They carry no ".claude" prefix because the user root is
-	// itself a .claude directory — <home>/.claude today — and an imported tree
-	// the owner may point UserRoot at later would mirror that shape rather than
-	// nest a second copy of it.
+	// UserCommands and UserRules are two of those again, relative to the user
+	// root. They carry no ".claude" prefix because the user root is itself a
+	// .claude directory — <home>/.claude today — and an imported tree the owner
+	// may point UserRoot at later would mirror that shape rather than nest a
+	// second copy of it. UserSkills is relative to the two user skill roots,
+	// UserCrazeRoot and UserAgentsRoot, and never to the user root.
 	UserCommands string
 	UserSkills   string
 	UserRules    string
@@ -62,7 +68,8 @@ type contentLayout struct {
 	PluginAgents string
 }
 
-// claudeLayout is that convention, the whole of it, in one place.
+// claudeLayout is that convention, the whole of it, in one place — but for the
+// skill roots, which are craze's own and the cross-agent one.
 func claudeLayout() contentLayout {
 	return contentLayout{
 		Instructions: []string{
@@ -76,7 +83,7 @@ func claudeLayout() contentLayout {
 		Rules:    filepath.Join(".claude", "rules"),
 		Commands: filepath.Join(".claude", "commands"),
 		SkillRoots: []string{
-			filepath.Join(".claude", "skills"),
+			filepath.Join(".craze", "skills"),
 			filepath.Join(".agents", "skills"),
 		},
 		UserCommands:     "commands",
@@ -100,10 +107,16 @@ type contentSources struct {
 	// Chain is the repository root down to the workspace, outermost first, in
 	// physical paths.
 	Chain []string
-	// UserRoot is the user's own content directory, <home>/.claude today. Empty
-	// means there is no user content to read at all, which is what a session
-	// with no home gets and what the relocation test asserts against.
+	// UserRoot is the user's own content directory, <home>/.claude today:
+	// instructions, rules, commands and personas, never skills. Empty means
+	// there is none of that to read, which is what a session with no home gets
+	// and what the relocation test asserts against.
 	UserRoot string
+	// UserCrazeRoot is craze's own directory, whose skills/ holds the user's
+	// skills for craze alone: $CRAZE_HOME, else <home>/.craze. It is read
+	// before UserAgentsRoot, so a skill there wins over the shared one of the
+	// same name.
+	UserCrazeRoot string
 	// UserAgentsRoot is the cross-agent user skill root, <home>/.agents today.
 	// Empty when Home is empty, so a relocated UserRoot with an empty Home
 	// reads nothing from <home>/.agents.
@@ -156,8 +169,22 @@ func resolveNativeSources(workspace, home string) contentSources {
 	}
 	if home != "" {
 		src.UserRoot = filepath.Join(home, ".claude")
+		src.UserCrazeRoot = filepath.Join(home, ".craze")
 		src.UserAgentsRoot = filepath.Join(home, ".agents")
 	}
+	return src
+}
+
+// nativeSources is resolveNativeSources for a real session, and for the report
+// that has to see what one would: contentHome is Options.ContentHome. Set, it
+// is the whole of where user content comes from. Empty, the home is the
+// process's and craze's own directory is wherever CRAZE_HOME says it is.
+func nativeSources(workspace, contentHome string) contentSources {
+	if home := strings.TrimSpace(contentHome); home != "" {
+		return resolveNativeSources(workspace, home)
+	}
+	src := resolveNativeSources(workspace, HomeDir())
+	src.UserCrazeRoot = paths.AbsCrazeDir()
 	return src
 }
 

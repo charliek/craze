@@ -161,7 +161,7 @@ func TestNativeDropsEntriesWhoseIdentityHoldsAKey(t *testing.T) {
 			name: "a path under a directory named after the key",
 			entry: func() PluginEntry {
 				e := described("user", "leaky", PluginKindSkill, "in a directory with a key in its name")
-				e.Path = "/home/" + nativeCanary + "/.claude/skills/leaky/SKILL.md"
+				e.Path = "/home/" + nativeCanary + "/.agents/skills/leaky/SKILL.md"
 				return e
 			}(),
 			shown: "leaky",
@@ -236,13 +236,13 @@ func compatTree(t *testing.T) contentFixture {
 			"CLAUDE.md":                     "the project's instructions\n",
 			".claude/rules/style.md":        "the project's rule\n",
 			".claude/commands/ship.md":      commandFile("ship it", "ship body"),
-			".claude/skills/build/SKILL.md": skillDoc("build", "build it"),
+			".agents/skills/build/SKILL.md": skillDoc("build", "build it"),
 		},
 		map[string]string{
 			".claude/CLAUDE.md":              "the user's instructions\n",
 			".claude/rules/tone.md":          "the user's rule\n",
 			".claude/commands/note.md":       commandFile("take a note", "note body"),
-			".claude/skills/review/SKILL.md": skillDoc("review", "review it"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "review it"),
 		},
 	)
 	claudeFixture{

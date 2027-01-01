@@ -104,11 +104,11 @@ func TestNativeSourceOrder(t *testing.T) {
 	t.Run("a command beats a skill of one name in every source", func(t *testing.T) {
 		f := contentTree(t,
 			map[string]string{
-				".claude/skills/both/SKILL.md": skillDoc("both", "the project skill"),
+				".agents/skills/both/SKILL.md": skillDoc("both", "the project skill"),
 				".claude/commands/both.md":     commandFile("the project command", "body"),
 			},
 			map[string]string{
-				".claude/skills/mine/SKILL.md": skillDoc("mine", "the user skill"),
+				".agents/skills/mine/SKILL.md": skillDoc("mine", "the user skill"),
 				".claude/commands/mine.md":     commandFile("the user command", "body"),
 			},
 		)
@@ -155,7 +155,7 @@ func TestNativeSourceOrder(t *testing.T) {
 		})
 		gitDir(t, repo)
 		sub := writeTree(t, filepath.Join(repo, "service"), map[string]string{
-			".claude/skills/shared/SKILL.md": skillDoc("shared", "the subdirectory's skill"),
+			".agents/skills/shared/SKILL.md": skillDoc("shared", "the subdirectory's skill"),
 			".claude/commands/own.md":        commandFile("the subdirectory's command", "body"),
 		})
 		got := discoverNative(resolveNativeSources(sub, ""), nil)
@@ -165,16 +165,16 @@ func TestNativeSourceOrder(t *testing.T) {
 		}
 	})
 
-	t.Run(".claude/skills is read before .agents/skills", func(t *testing.T) {
+	t.Run(".craze/skills is read before .agents/skills", func(t *testing.T) {
 		f := contentTree(t, map[string]string{
-			".claude/skills/dup/SKILL.md": skillDoc("dup", "from .claude"),
+			".craze/skills/dup/SKILL.md":  skillDoc("dup", "from .craze"),
 			".agents/skills/dup/SKILL.md": skillDoc("dup", "from .agents"),
 			".agents/skills/own/SKILL.md": skillDoc("own", "only in .agents"),
 		}, nil)
 		got, lines := f.discover()
 		wantNoLines(t, lines)
 		wantNames(t, got, "project:dup", "project:own")
-		if got[0].Description != "from .claude" {
+		if got[0].Description != "from .craze" {
 			t.Fatalf("description %q", got[0].Description)
 		}
 	})
@@ -220,11 +220,11 @@ func TestNativeReservedPluginIDs(t *testing.T) {
 func TestNativeSameFileDeduplication(t *testing.T) {
 	t.Run("a home that is also the workspace lists each entry once", func(t *testing.T) {
 		// A dotfiles repository, or craze started in ~: the chain's
-		// .claude/skills and the user root's skills are the same directory,
+		// .agents/skills and the user's own store are the same directory,
 		// and project:name and user:name are two different dedupe keys.
 		dir := writeTree(t, filepath.Join(t.TempDir(), "dotfiles"), map[string]string{
 			".claude/commands/deploy.md":     commandFile("a command", "body"),
-			".claude/skills/review/SKILL.md": skillDoc("review", "a skill"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "a skill"),
 		})
 		gitDir(t, dir)
 		got := discoverNative(resolveNativeSources(dir, dir), nil)
@@ -281,78 +281,30 @@ func TestNativeSameFileDeduplication(t *testing.T) {
 	})
 }
 
-// TestNativeSkipsSyncedUserSkills: Claude's app syncs its own skills into
-// skills/synced/<snapshot>/, keeping more than one snapshot, so the same skill
-// is on disk under two versions of itself. Neither is offered.
-func TestNativeSkipsSyncedUserSkills(t *testing.T) {
-	f := contentTree(t, nil, map[string]string{
-		".claude/skills/synced/2026-09-01/alpha/SKILL.md": skillDoc("alpha", "the older snapshot"),
-		".claude/skills/synced/2026-09-15/alpha/SKILL.md": skillDoc("alpha", "the newer snapshot"),
-		".claude/skills/own/SKILL.md":                     skillDoc("own", "the user's own"),
-	})
+// TestNativeReadsNoClaudeSkills: Claude Code's own skill folders are Claude
+// Code's. Native reads neither the project's nor the user's, whatever is in
+// them, while the commands beside them are still read — and a skill linked
+// from there into the shared store is found in the store.
+func TestNativeReadsNoClaudeSkills(t *testing.T) {
+	f := contentTree(t,
+		map[string]string{
+			".claude/skills/project-only/SKILL.md": skillDoc("project-only", "Claude's alone"),
+			".claude/commands/ship.md":             commandFile("the project's", "body"),
+		},
+		map[string]string{
+			".claude/skills/user-only/SKILL.md":   skillDoc("user-only", "Claude's alone"),
+			".agents/skills/shared/SKILL.md":      skillDoc("shared", "kept in Claude's folder"),
+			".claude/skills/topic/deep/SKILL.md":  skillDoc("deep", "filed by topic"),
+			".claude/skills/synced/v1/x/SKILL.md": skillDoc("x", "Claude's snapshot"),
+			".claude/commands/mine.md":            commandFile("the user's", "body"),
+			".agents/skills/.keep":                "",
+		})
+	if err := os.Symlink(filepath.Join(f.home, ".claude", "skills", "shared"), filepath.Join(f.home, ".agents", "skills", "shared")); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
 	got, lines := f.discover()
 	wantNoLines(t, lines)
-	wantNames(t, got, "user:own")
-}
-
-// TestNativeVendorDefaultSkills is grok-build's denylist and the condition that
-// makes it safe: the path has to say the skill came from Claude.
-func TestNativeVendorDefaultSkills(t *testing.T) {
-	t.Run("a .claude path drops it and another path keeps it", func(t *testing.T) {
-		f := contentTree(t, map[string]string{
-			".claude/skills/pdf/SKILL.md":  skillDoc("pdf", "Claude's own"),
-			".agents/skills/pdf/SKILL.md":  skillDoc("pdf", "the project's own"),
-			".agents/skills/docx/SKILL.md": skillDoc("docx", "also the project's own"),
-		}, nil)
-		got, lines := f.discover()
-		wantNoLines(t, lines)
-		// Lexical order inside .agents/skills, the .claude copy of pdf having
-		// been dropped before it could take the name.
-		wantNames(t, got, "project:docx", "project:pdf")
-		if got[1].Description != "the project's own" {
-			t.Fatalf("description %q", got[0].Description)
-		}
-	})
-
-	t.Run("the user root is under .claude, so its defaults go", func(t *testing.T) {
-		f := contentTree(t, nil, map[string]string{
-			".claude/skills/xlsx/SKILL.md": skillDoc("xlsx", "Claude's own"),
-			".claude/skills/kept/SKILL.md": skillDoc("kept", "the user's own"),
-		})
-		got, _ := f.discover()
-		wantNames(t, got, "user:kept")
-	})
-
-	t.Run("a command of that name is not a vendor skill", func(t *testing.T) {
-		// The denylist is about the skills Claude installs; a project that
-		// writes a command called pdf wrote a command.
-		f := contentTree(t, map[string]string{
-			".claude/commands/pptx.md": commandFile("the project's own", "body"),
-		}, nil)
-		got, _ := f.discover()
-		wantNames(t, got, "project:pptx")
-	})
-
-	t.Run("an enabled plugin keeps its own", func(t *testing.T) {
-		// A plugin installs under <home>/.claude/plugins, so the path test
-		// matches every plugin skill there is; the name test must therefore
-		// not run on them, or a plugin shipping a "pdf" skill would lose it
-		// for no reason but its name. No plugin on this machine is called any
-		// of the five — Claude's own defaults arrive under skills/synced,
-		// which is skipped whole — so this case is built rather than found.
-		f := contentTree(t, nil, nil)
-		claudeFixture{
-			installs: map[string][]claudeInstall{"pack@mkt": {{
-				Scope: "user",
-				InstallPath: writeTree(t, filepath.Join(f.home, ".claude", "plugins", "pack"), map[string]string{
-					"skills/pdf/SKILL.md": skillDoc("pdf", "the plugin's own"),
-				}),
-			}}},
-			user: map[string]bool{"pack@mkt": true},
-		}.write(t, f.home, f.workspace)
-		got, _ := f.discover()
-		wantNames(t, got, "pack:pdf")
-	})
+	wantNames(t, got, "project:ship", "user:mine", "user:shared")
 }
 
 // TestNativeBadNameIsOneLine: the shared parsers' plain reading drops a name it
@@ -362,7 +314,7 @@ func TestNativeVendorDefaultSkills(t *testing.T) {
 func TestNativeBadNameIsOneLine(t *testing.T) {
 	f := contentTree(t, map[string]string{
 		".claude/commands/bad.md":     "---\nname: has:colon\ndescription: d\n---\nbody\n",
-		".claude/skills/bad/SKILL.md": skillDoc("has.dot", "d"),
+		".agents/skills/bad/SKILL.md": skillDoc("has.dot", "d"),
 		".claude/commands/ok.md":      commandFile("kept", "body"),
 	}, nil)
 	got, lines := f.discover()
@@ -372,7 +324,7 @@ func TestNativeBadNameIsOneLine(t *testing.T) {
 	}
 	for _, want := range []string{
 		filepath.Join(f.workspace, ".claude", "commands", "bad.md"),
-		filepath.Join(f.workspace, ".claude", "skills", "bad", "SKILL.md"),
+		filepath.Join(f.workspace, ".agents", "skills", "bad", "SKILL.md"),
 	} {
 		if !strings.Contains(strings.Join(lines, "\n"), want) {
 			t.Fatalf("diagnostics %q, want one naming %s", lines, want)
@@ -456,7 +408,7 @@ func TestNativeFrontmatterFields(t *testing.T) {
 			f := contentTree(t, map[string]string{
 				".claude/commands/probe-command.md": "---\nname: probe-command\ndescription: the description\n" +
 					tc.fm + "---\nthe body\n",
-				".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: the description\n" +
+				".agents/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: the description\n" +
 					tc.fm + "---\nthe body\n",
 			}, nil)
 			got, lines := f.discover()
@@ -485,8 +437,8 @@ func TestNativeKeepsAHiddenSkill(t *testing.T) {
 		"skills/shown/SKILL.md":  skillDoc("shown", "a visible skill"),
 	}
 	f := contentTree(t, map[string]string{
-		".claude/skills/hidden/SKILL.md": files["skills/hidden/SKILL.md"],
-		".claude/skills/shown/SKILL.md":  files["skills/shown/SKILL.md"],
+		".agents/skills/hidden/SKILL.md": files["skills/hidden/SKILL.md"],
+		".agents/skills/shown/SKILL.md":  files["skills/shown/SKILL.md"],
 	}, nil)
 	got, _ := f.discover()
 	wantNames(t, got, "project:hidden", "project:shown")
@@ -542,62 +494,39 @@ func TestNativePluginsAreParsedNatively(t *testing.T) {
 }
 
 // TestNativeLayoutDepth: a project's commands and skills are read at the depth
-// the convention puts them and no deeper, and the user's skills are the one
-// place a nested tree is walked.
+// the convention puts them and no deeper, the user's own included.
 func TestNativeLayoutDepth(t *testing.T) {
 	f := contentTree(t,
 		map[string]string{
 			".claude/commands/top.md":          commandFile("read", "body"),
 			".claude/commands/nested/deep.md":  commandFile("not read", "body"),
 			".claude/commands/other.txt":       commandFile("not markdown", "body"),
-			".claude/skills/one/SKILL.md":      skillDoc("one", "read"),
-			".claude/skills/one/two/SKILL.md":  skillDoc("two", "not read"),
-			".claude/skills/README.md":         "not a skill\n",
+			".agents/skills/one/SKILL.md":      skillDoc("one", "read"),
+			".agents/skills/one/two/SKILL.md":  skillDoc("two", "not read"),
+			".agents/skills/README.md":         "not a skill\n",
 			".agents/skills/three/SKILL.md":    skillDoc("three", "read"),
-			".claude/skills/four/OTHER.md":     skillDoc("four", "not a SKILL.md"),
-			".claude/skills/five/SKILL.md.bak": skillDoc("five", "not a SKILL.md"),
+			".agents/skills/four/OTHER.md":     skillDoc("four", "not a SKILL.md"),
+			".agents/skills/five/SKILL.md.bak": skillDoc("five", "not a SKILL.md"),
 		},
 		map[string]string{
-			// The user files skills by hand, so the walk under the user root
-			// is the recursive one.
-			".claude/skills/flat/SKILL.md":               skillDoc("flat", "read"),
-			".claude/skills/topic/nested/SKILL.md":       skillDoc("nested", "read"),
-			".claude/skills/topic/deeper/one/SKILL.md":   skillDoc("deeper", "read"),
-			".claude/commands/user-top.md":               commandFile("read", "body"),
-			".claude/commands/nested/user-deep.md":       commandFile("not read", "body"),
-			".claude/rules/not-content.md":               "rules are the instruction loader's\n",
-			".claude/plugins/installed_plugins.json":     "{}",
-			".claude/skills/topic/notes.md":              "not a skill\n",
-			".claude/skills/topic/nested/reference/x.md": "not a skill\n",
+			".agents/skills/flat/SKILL.md":           skillDoc("flat", "read"),
+			".agents/skills/topic/nested/SKILL.md":   skillDoc("nested", "not read"),
+			".craze/skills/own/SKILL.md":             skillDoc("own", "read"),
+			".craze/skills/own/deeper/SKILL.md":      skillDoc("deeper", "not read"),
+			".claude/commands/user-top.md":           commandFile("read", "body"),
+			".claude/commands/nested/user-deep.md":   commandFile("not read", "body"),
+			".claude/rules/not-content.md":           "rules are the instruction loader's\n",
+			".claude/plugins/installed_plugins.json": "{}",
+			".agents/skills/topic/notes.md":          "not a skill\n",
+			".craze/config.toml":                     "theme = \"nord\"\n",
 		},
 	)
 	got, lines := f.discover()
 	wantNoLines(t, lines)
 	wantNames(t, got,
 		"project:top", "project:one", "project:three",
-		"user:user-top", "user:flat", "user:deeper", "user:nested",
+		"user:user-top", "user:own", "user:flat",
 	)
-}
-
-// TestNativeUserSkillDepthCap: the recursive walk stops where the provider
-// skill walk stops, so a tree nobody pruned cannot be followed forever.
-func TestNativeUserSkillDepthCap(t *testing.T) {
-	deep := filepath.Join(".claude", "skills")
-	files := map[string]string{}
-	for i := 1; i <= maxSkillDepth+2; i++ {
-		deep = filepath.Join(deep, fmt.Sprintf("d%02d", i))
-		files[filepath.ToSlash(filepath.Join(deep, "SKILL.md"))] = skillDoc(fmt.Sprintf("depth%02d", i), "d")
-	}
-	f := contentTree(t, nil, files)
-	got, _ := f.discover()
-	// A directory at relative depth maxSkillDepth is the last one entered, so
-	// the file inside it is the deepest read — the same boundary the provider
-	// skill walk draws with relDepth.
-	want := make([]string, 0, maxSkillDepth)
-	for i := 1; i <= maxSkillDepth; i++ {
-		want = append(want, fmt.Sprintf("user:depth%02d", i))
-	}
-	wantNames(t, got, want...)
 }
 
 // TestNativeBudgetIsOneAcrossTheSources: the file budget is the scan's, not
@@ -612,7 +541,7 @@ func TestNativeBudgetIsOneAcrossTheSources(t *testing.T) {
 	}
 	f := contentTree(t, ws, map[string]string{
 		".claude/commands/user-cmd.md":    commandFile("d", "body"),
-		".claude/skills/user-sk/SKILL.md": skillDoc("user-sk", "d"),
+		".agents/skills/user-sk/SKILL.md": skillDoc("user-sk", "d"),
 	})
 	install := writeTree(t, filepath.Join(f.home, ".claude", "plugins", "pack"), map[string]string{
 		"commands/plugin-cmd.md":    commandFile("d", "body"),
@@ -652,9 +581,11 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 			"outside/secret.md":             commandFile("secret", "body"),
 			"outside/secret-skill/SKILL.md": skillDoc("secret-skill", "secret"),
 			".claude/keep":                  "",
+			".craze/keep":                   "",
+			".agents/keep":                  "",
 		}, nil)
-		for _, rel := range []string{"commands", "skills"} {
-			if err := os.Symlink(filepath.Join(f.workspace, "outside"), filepath.Join(f.workspace, ".claude", rel)); err != nil {
+		for _, rel := range []string{".claude/commands", ".craze/skills", ".agents/skills"} {
+			if err := os.Symlink(filepath.Join(f.workspace, "outside"), filepath.Join(f.workspace, filepath.FromSlash(rel))); err != nil {
 				t.Skipf("symlink: %v", err)
 			}
 		}
@@ -668,12 +599,12 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 			"outside/linked.md":             commandFile("linked", "body"),
 			"outside/linked-skill/SKILL.md": skillDoc("linked-skill", "linked"),
 			".claude/commands/kept.md":      commandFile("kept", "body"),
-			".claude/skills/kept/SKILL.md":  skillDoc("kept-skill", "kept"),
-			".claude/skills/linked/keep":    "",
+			".agents/skills/kept/SKILL.md":  skillDoc("kept-skill", "kept"),
+			".agents/skills/linked/keep":    "",
 		}, nil)
 		links := map[string]string{
 			filepath.Join(f.workspace, ".claude", "commands", "linked.md"):        filepath.Join(f.workspace, "outside", "linked.md"),
-			filepath.Join(f.workspace, ".claude", "skills", "linked", "SKILL.md"): filepath.Join(f.workspace, "outside", "linked-skill", "SKILL.md"),
+			filepath.Join(f.workspace, ".agents", "skills", "linked", "SKILL.md"): filepath.Join(f.workspace, "outside", "linked-skill", "SKILL.md"),
 		}
 		for link, target := range links {
 			if err := os.Symlink(target, link); err != nil {
@@ -685,34 +616,30 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 		wantNames(t, got, "project:kept", "project:kept-skill")
 	})
 
-	t.Run("a top-level symlinked user skill directory is followed while nested, file, loop and synced links are skipped", func(t *testing.T) {
+	t.Run("a top-level symlinked user skill directory is followed while nested, file and loop links are skipped", func(t *testing.T) {
 		f := contentTree(t, nil, map[string]string{
-			"outside/linked/SKILL.md":                        skillDoc("linked", "from top-level symlink"),
-			"outside/no-skill/README.md":                     "not a skill",
-			"outside/file.txt":                               "not a directory",
-			"outside/nested-target/SKILL.md":                 skillDoc("nested-linked", "nested symlink must skip"),
-			".claude/skills/kept/SKILL.md":                   skillDoc("kept", "kept"),
-			".claude/skills/topic/keep":                      "",
-			".claude/skills/synced/2026-11-01/snap/SKILL.md": skillDoc("snap", "synced snapshot"),
-			".claude/skills/symlinked-file/sibling.md":       skillDoc("sibling-link", "intra-root symlinked SKILL.md must skip"),
-			".agents/skills/.keep":                           "",
+			"outside/linked/SKILL.md":                  skillDoc("linked", "from top-level symlink"),
+			"outside/no-skill/README.md":               "not a skill",
+			"outside/file.txt":                         "not a directory",
+			"outside/nested-target/SKILL.md":           skillDoc("nested-linked", "nested symlink must skip"),
+			".agents/skills/kept/SKILL.md":             skillDoc("kept", "kept"),
+			".agents/skills/topic/keep":                "",
+			".agents/skills/symlinked-file/sibling.md": skillDoc("sibling-link", "intra-root symlinked SKILL.md must skip"),
 		})
 		mustSymlink := func(target, link string) {
 			if err := os.Symlink(target, link); err != nil {
 				t.Skipf("symlink: %v", err)
 			}
 		}
-		mustSymlink(filepath.Join(f.home, "outside", "linked"), filepath.Join(f.home, ".claude", "skills", "linked"))
-		mustSymlink(filepath.Join(f.home, "outside", "no-skill"), filepath.Join(f.home, ".claude", "skills", "no-skill"))
-		mustSymlink(filepath.Join(f.home, "outside", "file.txt"), filepath.Join(f.home, ".claude", "skills", "not-a-dir"))
-		mustSymlink(filepath.Join(f.home, "outside", "missing"), filepath.Join(f.home, ".claude", "skills", "dangling"))
-		loop := filepath.Join(f.home, ".claude", "skills", "loop")
+		mustSymlink(filepath.Join(f.home, "outside", "linked"), filepath.Join(f.home, ".agents", "skills", "linked"))
+		mustSymlink(filepath.Join(f.home, "outside", "no-skill"), filepath.Join(f.home, ".agents", "skills", "no-skill"))
+		mustSymlink(filepath.Join(f.home, "outside", "file.txt"), filepath.Join(f.home, ".agents", "skills", "not-a-dir"))
+		mustSymlink(filepath.Join(f.home, "outside", "missing"), filepath.Join(f.home, ".agents", "skills", "dangling"))
+		loop := filepath.Join(f.home, ".agents", "skills", "loop")
 		mustSymlink(loop, loop)
-		mustSymlink(filepath.Join(f.home, "outside", "nested-target"), filepath.Join(f.home, ".claude", "skills", "topic", "nested-linked"))
-		mustSymlink(filepath.Join(f.home, ".claude", "skills", "synced", "2026-11-01", "snap"), filepath.Join(f.home, ".claude", "skills", "snap-alias"))
-		mustSymlink(filepath.Join(f.home, ".claude", "skills", "synced", "2026-11-01", "snap"), filepath.Join(f.home, ".agents", "skills", "snap-from-agents"))
+		mustSymlink(filepath.Join(f.home, "outside", "nested-target"), filepath.Join(f.home, ".agents", "skills", "topic", "nested-linked"))
 		// Relative intra-root symlink (SKILL.md -> sibling.md) must also be rejected.
-		mustSymlink("sibling.md", filepath.Join(f.home, ".claude", "skills", "symlinked-file", "SKILL.md"))
+		mustSymlink("sibling.md", filepath.Join(f.home, ".agents", "skills", "symlinked-file", "SKILL.md"))
 
 		got, lines := f.discover()
 		wantNoLines(t, lines)
@@ -721,8 +648,8 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 		if got[1].Path != wantPath {
 			t.Fatalf("linked Path = %q, want resolved %q", got[1].Path, wantPath)
 		}
-		if got[1].Root != f.src.UserRoot {
-			t.Fatalf("linked Root = %q, want %q", got[1].Root, f.src.UserRoot)
+		if got[1].Root != f.src.UserAgentsRoot {
+			t.Fatalf("linked Root = %q, want %q", got[1].Root, f.src.UserAgentsRoot)
 		}
 	})
 
@@ -733,11 +660,13 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 		// between an install root that is a link (followed) and a link inside a
 		// plugin (refused). Only what is under the root is filtered.
 		f := contentTree(t, nil, map[string]string{
-			"dotfiles/claude/skills/kept/SKILL.md": skillDoc("kept", "through the link"),
+			"dotfiles/agents/skills/kept/SKILL.md": skillDoc("kept", "through the link"),
 			"dotfiles/claude/commands/also.md":     commandFile("through the link", "body"),
 		})
-		if err := os.Symlink(filepath.Join(f.home, "dotfiles", "claude"), f.src.UserRoot); err != nil {
-			t.Skipf("symlink: %v", err)
+		for name, root := range map[string]string{"claude": f.src.UserRoot, "agents": f.src.UserAgentsRoot} {
+			if err := os.Symlink(filepath.Join(f.home, "dotfiles", name), root); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
 		}
 		got, lines := f.discover()
 		wantNoLines(t, lines)
@@ -748,8 +677,8 @@ func TestNativeSymlinksAndGitignore(t *testing.T) {
 		f := contentTree(t, map[string]string{
 			".gitignore":                    ".claude/\n.agents/\n",
 			".claude/commands/ignored.md":   commandFile("still read", "body"),
-			".claude/skills/one/SKILL.md":   skillDoc("one", "still read"),
-			".claude/skills/one/.gitignore": "*\n",
+			".agents/skills/one/SKILL.md":   skillDoc("one", "still read"),
+			".agents/skills/one/.gitignore": "*\n",
 		}, nil)
 		got, _ := f.discover()
 		wantNames(t, got, "project:ignored", "project:one")
@@ -773,8 +702,8 @@ func TestNativeNameIdentityAsymmetry(t *testing.T) {
 	f := contentTree(t, map[string]string{
 		".claude/commands/kept.md":        "---\nname: Ship\ndescription: d\n---\nbody\n",
 		".claude/commands/spaced.md":      "---\nname: My Command\ndescription: d\n---\nbody\n",
-		".claude/skills/a-upper/SKILL.md": skillDoc("Foo", "d"),
-		".claude/skills/b-space/SKILL.md": skillDoc("My Skill", "d"),
+		".agents/skills/a-upper/SKILL.md": skillDoc("Foo", "d"),
+		".agents/skills/b-space/SKILL.md": skillDoc("My Skill", "d"),
 	}, nil)
 	got, lines := f.discover()
 	wantNames(t, got, "project:Ship", "project:foo", "project:my-skill")
@@ -792,21 +721,20 @@ func TestNativeNameIdentityAsymmetry(t *testing.T) {
 // assertion has to be that a loader reaching for HomeDir() *finds* something,
 // and that none of it is here. t.Setenv, not a real home, so the case says the
 // same thing on any machine.
-// TestNativeUserAgentsSkills pins Plan 059's user-scope ~/.agents/skills
-// discovery: direct reads, os.SameFile dedupe (including file budget),
-// ~/.claude/skills precedence on distinct-dir collisions, vendor-denylist
-// preservation on symlinked ~/.agents/skills/pdf, flat non-recursive walk,
-// "synced" skill kept under ~/.agents/skills, and [compat.claude] skills=false.
-func TestNativeUserAgentsSkills(t *testing.T) {
-	t.Run("discovers ~/.agents/skills directly and keeps flat layout and synced name", func(t *testing.T) {
+// TestNativeUserSkillStores pins the user's two skill stores, ~/.craze/skills
+// and ~/.agents/skills: direct reads, a flat walk, craze's own store winning a
+// name both hold, one file for a link between them (os.SameFile, file budget
+// included), links into a dotfiles checkout, and [compat.claude] skills=false.
+func TestNativeUserSkillStores(t *testing.T) {
+	t.Run("discovers ~/.agents/skills directly and keeps the flat layout", func(t *testing.T) {
 		f := contentTree(t, nil, map[string]string{
 			".agents/skills/shared/SKILL.md":        skillDoc("shared", "from canonical store"),
 			".agents/skills/shared/nested/SKILL.md": skillDoc("nested-child", "must not surface"),
-			".agents/skills/synced/SKILL.md":        skillDoc("synced", "user skill named synced"),
+			".agents/skills/pdf/SKILL.md":           skillDoc("pdf", "a name Claude ships too"),
 		})
 		got, lines := f.discover()
 		wantNoLines(t, lines)
-		wantNames(t, got, "user:shared", "user:synced")
+		wantNames(t, got, "user:pdf", "user:shared")
 		for _, e := range got {
 			if e.Root != f.src.UserAgentsRoot {
 				t.Fatalf("%s Root = %q, want %q", e.Name, e.Root, f.src.UserAgentsRoot)
@@ -814,14 +742,14 @@ func TestNativeUserAgentsSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("symlink ~/.claude/skills/<name> -> ~/.agents/skills/<name> dedupes via os.SameFile in one budget slot", func(t *testing.T) {
+	t.Run("symlink ~/.craze/skills/<name> -> ~/.agents/skills/<name> dedupes via os.SameFile in one budget slot", func(t *testing.T) {
 		f := contentTree(t, nil, map[string]string{
 			".agents/skills/craze/SKILL.md": skillDoc("craze", "canonical craze skill"),
-			".claude/skills/.keep":          "",
+			".craze/skills/.keep":           "",
 		})
 		if err := os.Symlink(
 			filepath.Join(f.home, ".agents", "skills", "craze"),
-			filepath.Join(f.home, ".claude", "skills", "craze"),
+			filepath.Join(f.home, ".craze", "skills", "craze"),
 		); err != nil {
 			t.Skipf("symlink: %v", err)
 		}
@@ -837,41 +765,25 @@ func TestNativeUserAgentsSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("distinct ~/.claude/skills directory overrides ~/.agents/skills on collision (Q2)", func(t *testing.T) {
+	t.Run("a distinct ~/.craze/skills directory overrides ~/.agents/skills on collision", func(t *testing.T) {
 		f := contentTree(t, nil, map[string]string{
-			".claude/skills/dup/SKILL.md": skillDoc("dup", "from claude"),
+			".craze/skills/dup/SKILL.md":  skillDoc("dup", "from craze"),
 			".agents/skills/dup/SKILL.md": skillDoc("dup", "from agents"),
 		})
 		got, lines := f.discover()
 		wantNoLines(t, lines)
 		wantNames(t, got, "user:dup")
-		if got[0].Description != "from claude" {
-			t.Fatalf("Description = %q, want %q", got[0].Description, "from claude")
+		if got[0].Description != "from craze" {
+			t.Fatalf("Description = %q, want %q", got[0].Description, "from craze")
 		}
 	})
 
-	t.Run("user-owned ~/.agents/skills/pdf symlinked into ~/.claude/skills/pdf survives vendor denylist", func(t *testing.T) {
-		f := contentTree(t, nil, map[string]string{
-			".agents/skills/pdf/SKILL.md": skillDoc("pdf", "user pdf skill"),
-			".claude/skills/.keep":        "",
-		})
-		if err := os.Symlink(
-			filepath.Join(f.home, ".agents", "skills", "pdf"),
-			filepath.Join(f.home, ".claude", "skills", "pdf"),
-		); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		got, lines := f.discover()
-		wantNoLines(t, lines)
-		wantNames(t, got, "user:pdf")
-		if got[0].Description != "user pdf skill" {
-			t.Fatalf("Description = %q, want %q", got[0].Description, "user pdf skill")
-		}
-	})
-
-	t.Run("NoSkills disables both ~/.claude/skills and ~/.agents/skills", func(t *testing.T) {
-		f := contentTree(t, nil, map[string]string{
-			".claude/skills/a/SKILL.md": skillDoc("a", "claude"),
+	t.Run("NoSkills disables both stores and the project's", func(t *testing.T) {
+		f := contentTree(t, map[string]string{
+			".craze/skills/p/SKILL.md":  skillDoc("p", "project"),
+			".agents/skills/q/SKILL.md": skillDoc("q", "project"),
+		}, map[string]string{
+			".craze/skills/a/SKILL.md":  skillDoc("a", "craze"),
 			".agents/skills/b/SKILL.md": skillDoc("b", "agents"),
 		})
 		f.src = ClaudeCompat{NoSkills: true}.sources(f.src)
@@ -898,23 +810,22 @@ func TestNativeUserAgentsSkills(t *testing.T) {
 		wantNames(t, got, "user:craze")
 	})
 
-	t.Run("dotfiles-symlinked ~/.claude/skills preserves vendor denylist for direct entries", func(t *testing.T) {
-		base := t.TempDir()
-		dotfilesClaude := filepath.Join(base, "dotfiles", "my-skills")
-		writeTree(t, dotfilesClaude, map[string]string{
-			"pdf/SKILL.md":    skillDoc("pdf", "vendor pdf"),
-			"custom/SKILL.md": skillDoc("custom", "user custom"),
+	t.Run("CRAZE_HOME moves craze's store, and only for a session reading the real home", func(t *testing.T) {
+		base := physical(t, t.TempDir())
+		home := writeTree(t, filepath.Join(base, "home"), map[string]string{
+			".craze/skills/stale/SKILL.md":   skillDoc("stale", "not where craze lives now"),
+			".agents/skills/shared/SKILL.md": skillDoc("shared", "follows HOME"),
 		})
-		f := contentTree(t, nil, nil)
-		if err := os.MkdirAll(filepath.Join(f.home, ".claude"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(dotfilesClaude, filepath.Join(f.home, ".claude", "skills")); err != nil {
-			t.Skipf("symlink: %v", err)
-		}
-		got, lines := f.discover()
-		wantNoLines(t, lines)
-		wantNames(t, got, "user:custom")
+		moved := writeTree(t, filepath.Join(base, "moved"), map[string]string{
+			"skills/own/SKILL.md": skillDoc("own", "craze's own"),
+		})
+		ws := writeTree(t, filepath.Join(base, "ws"), nil)
+		gitDir(t, ws)
+		t.Setenv("HOME", home)
+		t.Setenv("CRAZE_HOME", moved)
+		wantNames(t, discoverNative(nativeSources(ws, ""), nil), "user:own", "user:shared")
+		// ContentHome is a test's isolation: nothing of the environment's.
+		wantNames(t, discoverNative(nativeSources(ws, home), nil), "user:stale", "user:shared")
 	})
 }
 
@@ -922,7 +833,7 @@ func TestNativeRelocatedUserRoot(t *testing.T) {
 	base := t.TempDir()
 	decoy := writeTree(t, filepath.Join(base, "decoy-home"), map[string]string{
 		".claude/commands/decoy-cmd.md":        commandFile("nobody asked for this", "body"),
-		".claude/skills/decoy-skill/SKILL.md":  skillDoc("decoy-skill", "nobody asked for this"),
+		".craze/skills/decoy-skill/SKILL.md":   skillDoc("decoy-skill", "nobody asked for this"),
 		".agents/skills/decoy-agents/SKILL.md": skillDoc("decoy-agents", "nobody asked for this"),
 	})
 	t.Setenv("HOME", decoy)
@@ -933,6 +844,7 @@ func TestNativeRelocatedUserRoot(t *testing.T) {
 	}
 	if found := discoverNative(contentSources{
 		UserRoot:       filepath.Join(HomeDir(), ".claude"),
+		UserCrazeRoot:  filepath.Join(HomeDir(), ".craze"),
 		UserAgentsRoot: filepath.Join(HomeDir(), ".agents"),
 		Layout:         claudeLayout(),
 	}, nil); len(found) != 3 {
@@ -944,9 +856,8 @@ func TestNativeRelocatedUserRoot(t *testing.T) {
 	})
 	gitDir(t, workspace)
 	imported := writeTree(t, filepath.Join(base, "elsewhere", "imported-claude-content"), map[string]string{
-		"commands/imported-cmd.md":         commandFile("the user's", "body"),
-		"skills/imported-skill/SKILL.md":   skillDoc("imported-skill", "the user's"),
-		"skills/synced/v1/vendor/SKILL.md": skillDoc("vendor", "still skipped"),
+		"commands/imported-cmd.md":       commandFile("the user's", "body"),
+		"skills/imported-skill/SKILL.md": skillDoc("imported-skill", "a Claude root's skills are not read"),
 	})
 
 	src := contentSources{
@@ -959,7 +870,7 @@ func TestNativeRelocatedUserRoot(t *testing.T) {
 	var lines []string
 	got := discoverNative(src, func(msg string) { lines = append(lines, msg) })
 	wantNoLines(t, lines)
-	wantNames(t, got, "project:project-cmd", "user:imported-cmd", "user:imported-skill")
+	wantNames(t, got, "project:project-cmd", "user:imported-cmd")
 	for _, e := range got[1:] {
 		if e.Root != imported {
 			t.Fatalf("user root %q, want %q", e.Root, imported)
@@ -978,7 +889,7 @@ func TestNativeDiscoveryNeverFails(t *testing.T) {
 		".claude/commands/empty.md":    "---\ndescription: nothing follows\n---\n\n   \n",
 		".claude/commands/huge.md":     commandFile("huge", strings.Repeat("x", maxPluginBytes+1)),
 		".claude/commands/kept.md":     commandFile("kept", "body"),
-		".claude/skills/nofile/keep":   "",
+		".agents/skills/nofile/keep":   "",
 	}, map[string]string{
 		".claude/settings.json":                  "{not json",
 		".claude/plugins/installed_plugins.json": "[[[",

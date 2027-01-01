@@ -1125,17 +1125,6 @@ func (s *nativeSession) notePromptSources(hs *harness.Session, x harness.PromptE
 	}})
 }
 
-// contentHome is the home directory this session reads the user's own Claude
-// content under: Options.ContentHome, else the process's. The option is the
-// whole of the seam — a loader that reached for HomeDir() itself would make a
-// test's isolation a matter of which file it happened to touch.
-func (s *nativeSession) contentHome() string {
-	if home := strings.TrimSpace(s.opts.ContentHome); home != "" {
-		return home
-	}
-	return HomeDir()
-}
-
 // contentWarn is where discovery's diagnostics go: Diag, falling back to
 // Stderr (diagWriter). Every line it writes is craze's own — a file
 // whose name craze could never offer, a plugin id that is reserved — and none
@@ -1409,7 +1398,7 @@ func (s *nativeSession) open() (*harness.Session, nativeOpened, nativeLoad, erro
 	// once.
 	warn := s.contentWarn(red)
 	content := loadNativeContent(
-		resolveNativeSources(hopts.Workspace, s.contentHome()),
+		nativeSources(hopts.Workspace, s.opts.ContentHome),
 		s.opts.Compat,
 		keys,
 		warn,

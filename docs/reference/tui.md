@@ -2165,10 +2165,11 @@ builds itself, as before: the TUI walks the disk when the session comes up,
 when it goes over to its own menu, and each time a bare `/` is typed.
 
 A **native** session has no agent of its own to expand anything, so craze
-does: its menu carries the commands and skills of this project and your own,
-in Claude Code's layout (`.claude/commands`, `.claude/skills`,
-`.agents/skills`, `~/.claude/skills`, `~/.agents/skills` and the rest), and
-what Claude Code's enabled plugins ship
+does: its menu carries the commands of this project and your own, in Claude
+Code's layout (`.claude/commands` and `~/.claude/commands`), the skills in
+`.craze/skills` and `.agents/skills`, this project's and your own
+([Native skills](configuration.md#native-skills)), and what Claude Code's
+enabled plugins ship
 (`~/.claude/plugins/installed_plugins.json`, filtered by the workspace's and
 the user's `.claude/settings.json`), each class under its
 [`[compat.claude]`](configuration.md#claude-content-compatclaude) key. An

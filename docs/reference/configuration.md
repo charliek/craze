@@ -65,6 +65,7 @@ fixed names:
 |------|-------|
 | `config.toml` | The saved theme, provider, and other settings — see [Config file](#config-file) |
 | `sessions.jsonl` | The [session index](#session-index) |
+| `skills/` | Your skills for craze alone, one `<name>/SKILL.md` each; craze reads it and never creates it — see [Native skills](#native-skills) |
 | `journal/` | One directory per workspace of [session journals](#session-journal) |
 | `attachments/` | The images pasted into the composer — see [Attachments](#attachments) |
 | `claude-overage.json` | The claude overage guard's trip record, `{until, window, at}`: written when a claude session is stopped for billing extra usage, and refusing every claude start and prompt until `until` — see [Extra usage](../getting-started/claude.md#extra-usage-the-overage-guard). Absent until then; delete it to go on at once |
@@ -76,10 +77,11 @@ reads and writes `/some/dir/config.toml`, `/some/dir/sessions.jsonl` and
 relative to the working directory craze runs in, and a leading `~` or `~/`
 means your home directory. No variable moves a single file on its own.
 
-`CRAZE_HOME` moves only craze's own directory. The user-level skills and the
-plugin caches craze scans (see [Slash commands](tui.md#slash-commands)) are
-still found under `HOME`, so a test or a container that wants those isolated
-as well sets `HOME` too.
+`CRAZE_HOME` moves only craze's own directory, the skills in its `skills/`
+included. The shared user-level skills (`~/.agents/skills`) and the plugin
+caches craze scans (see [Slash commands](tui.md#slash-commands)) are still
+found under `HOME`, so a test or a container that wants those isolated as well
+sets `HOME` too.
 
 Earlier builds read `CRAZE_CONFIG`, which named the config *file*. It has
 been removed, not kept as an alias: while it is still set, `craze`,
@@ -130,22 +132,19 @@ the default.
 
 ## Claude content: `[compat.claude]`
 
-A native session reads the instruction, rule, skill, command, plugin and
-sub-agent persona files in Claude Code's layout (`AGENTS.md` and `CLAUDE.md`,
-`.claude/rules`, `.claude/skills`, `.agents/skills`, `~/.claude/skills`,
-`~/.agents/skills`, `.claude/commands`, `.claude/agents`, and the Claude-enabled
-plugins), so a repository and user skill store set up for Claude Code or Agent
-Skills behave the same here. Top-level symlinked user skill directories (such as
-`~/.claude/skills/<name>` pointing at `~/.agents/skills/<name>`) are followed
-safely and deduplicated by file identity; when distinct directories exist under
-both roots for the same skill name, `~/.claude/skills` wins. The `[compat.claude]`
-table in `config.toml` turns each class off:
+A native session reads the instruction, rule, command, plugin and sub-agent
+persona files in Claude Code's layout (`AGENTS.md` and `CLAUDE.md`,
+`.claude/rules`, `.claude/commands`, `.claude/agents`, and the Claude-enabled
+plugins), so a repository set up for Claude Code behaves the same here. Skills
+are the exception: they come from craze's own folders and the cross-agent ones
+([Native skills](#native-skills)), not from `.claude/skills`. The
+`[compat.claude]` table in `config.toml` turns each class off:
 
 ```toml
 [compat.claude]
 instructions = true   # AGENTS.md, CLAUDE.md and their companions, rules included
 rules        = true   # .claude/rules, ~/.claude/rules
-skills       = true   # this project's and your own skills (.claude/skills, .agents/skills, ~/.claude/skills, ~/.agents/skills)
+skills       = true   # this project's and your own skills (.craze/skills, .agents/skills, ~/.craze/skills, ~/.agents/skills)
 commands     = true   # this project's and your own commands
 plugins      = true   # what Claude-enabled plugins ship: skills, commands, personas
 agents       = true   # sub-agent personas, from every source
@@ -182,6 +181,40 @@ must not strip a repository's instructions out of a session. They affect the
 native provider only; grok and the other agent providers read their own files. See [What the
 model is told](tui.md#what-the-model-is-told) and [Slash
 commands](tui.md#slash-commands) for what the classes contribute.
+
+## Native skills
+
+A native session finds skills itself. It reads four folders, each holding one
+`<name>/SKILL.md` per skill, in this order:
+
+| Folder | Holds |
+|--------|-------|
+| `.craze/skills` | This project's skills for craze alone |
+| `.agents/skills` | This project's skills for every agent that reads the [Agent Skills](https://agentskills.io) layout |
+| `~/.craze/skills` | Your skills for craze alone (`$CRAZE_HOME/skills` when `CRAZE_HOME` is set) |
+| `~/.agents/skills` | Your skills for every agent |
+
+The two project folders are read in the repository root and in every directory
+from there down to the one craze started in. Then come the skills that plugins
+enabled in Claude Code ship. When the two project folders, or your own two,
+hold different skills of one name, the one in `.craze/skills` is used, so you
+can give craze its own version of a shared skill. A project skill and one of
+yours with the same name are both offered, as `/project:<name>` and
+`/user:<name>`.
+
+Each folder is read one level deep: a `SKILL.md` nested further down belongs to
+the skill above it and is not a skill of its own. In your own two folders a
+skill may be a symlink to a directory elsewhere, which is how `npx skills add
+-g` and a dotfiles checkout lay them out; a project's symlinks are not
+followed. A skill reached twice is read once.
+
+craze does not read `.claude/skills` or `~/.claude/skills`. To use a skill from
+there, move or link it into one of the folders above. The other providers
+(grok, claude, antigravity, codex) find their own skills, and this section does
+not apply to them.
+
+`skills = false` under [`[compat.claude]`](#claude-content-compatclaude) turns
+all four folders off.
 
 ## Session index
 
@@ -3214,7 +3247,7 @@ same turn is waited on again, and craze does not read them back.
 
 | Variable | Purpose |
 |----------|---------|
-| `CRAZE_HOME` | The [craze directory](#the-craze-directory) (default `~/.craze`): `config.toml` and the [session index](#session-index) live directly inside it. Skills and plugin caches still follow `HOME` |
+| `CRAZE_HOME` | The [craze directory](#the-craze-directory) (default `~/.craze`): `config.toml` and the [session index](#session-index) live directly inside it, and so does craze's own [`skills/`](#native-skills). `~/.agents/skills` and the plugin caches still follow `HOME` |
 | `CRAZE_AGENT_BIN` | The launch's own provider's agent binary when `--agent-bin` is unset; never a session of another provider's ([Agent binaries](#agent-binaries)) |
 | `CRAZE_PROVIDER` | Provider id when `--provider` is unset (`grok`, `claude`, `antigravity`, `codex` or `native`), read by the TUI, `craze prompt`, `craze serve` and `craze providers` — never by `craze new`, `craze new --wait` or the hub, which read `config.toml`'s `provider`; the retired `cursor` runs grok, with a warning ([Provider precedence](#provider-precedence)) |
 | `CRAZE_OPENAI_TRANSPORT` | Overrides [`openai_transport`](#native-openai-transport) for a new native host (`auto`, `websocket`, or `sse`) |

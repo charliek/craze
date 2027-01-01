@@ -255,11 +255,11 @@ func TestPersonaNamespaceSeparate(t *testing.T) {
 	f := contentTree(t,
 		map[string]string{
 			".claude/commands/review.md":     commandFile("the project's command", "body"),
-			".claude/skills/review/SKILL.md": skillDoc("review", "the project's skill"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "the project's skill"),
 			".claude/agents/review.md":       personaDoc("review", "the project's persona"),
 		},
 		map[string]string{
-			".claude/skills/review/SKILL.md": skillDoc("review", "the user's skill"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "the user's skill"),
 		})
 	installPack(t, f.home, f.workspace, map[string]string{
 		"commands/review.md": commandFile("the plugin's command", "body"),
@@ -297,7 +297,7 @@ func TestNativeCatalogUnchangedByAgents(t *testing.T) {
 	ws := writeTree(t, filepath.Join(base, "ws"), map[string]string{
 		"CLAUDE.md":                     "Run make lint.\n",
 		".claude/commands/ship.md":      commandFile("ship it", "Ship $ARGUMENTS."),
-		".claude/skills/build/SKILL.md": skillDoc("build", "build the thing"),
+		".agents/skills/build/SKILL.md": skillDoc("build", "build the thing"),
 	})
 	gitDir(t, ws)
 	home := writeTree(t, filepath.Join(base, "home"), nil)
