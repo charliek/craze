@@ -18,9 +18,10 @@ const (
 	FolderStoreAgents = "agents"
 	FolderStoreClaude = "claude"
 
-	FolderRead    = "read"
-	FolderMissing = "missing"
-	FolderSymlink = "symlink"
+	FolderRead     = "read"
+	FolderMissing  = "missing"
+	FolderSymlink  = "symlink"
+	FolderUnusable = "unusable"
 
 	SkipShadowed   = "shadowed"
 	SkipSameFile   = "same-file"
@@ -28,6 +29,7 @@ const (
 	SkipUnreadable = "unreadable"
 	SkipSymlink    = "symlink"
 	SkipFileLimit  = "file-limit"
+	SkipPlugin     = "plugin-id"
 )
 
 // SkillFolder is one place a scan looks for skills or commands, whether or not
@@ -44,8 +46,9 @@ type SkillFolder struct {
 	// Store is who else reads it: "craze" for craze alone, "agents" for the
 	// cross-agent folder, "claude" for Claude Code's.
 	Store string `json:"store"`
-	// Status is "read", "missing", or "symlink" for a project's folder that is
-	// a link, which craze does not follow.
+	// Status is "read", "missing", "symlink" for a project's folder that is a
+	// link, which craze does not follow, or "unusable" for what is no folder: a
+	// file, or the user's own link that leads nowhere.
 	Status string `json:"status"`
 }
 
@@ -78,7 +81,7 @@ func newContentRecord() *contentRecord {
 }
 
 // enter says the scan is now in dir, whatever is there. usable is whether the
-// scan will read it: a directory that exists and is not read is a link.
+// scan will read it.
 func (r *contentRecord) enter(dir, kind, source, store string, usable bool) {
 	if r == nil {
 		return
@@ -86,8 +89,11 @@ func (r *contentRecord) enter(dir, kind, source, store string, usable bool) {
 	status := FolderRead
 	if !usable {
 		status = FolderMissing
-		if _, err := os.Lstat(dir); err == nil {
-			status = FolderSymlink
+		if info, err := os.Lstat(dir); err == nil {
+			status = FolderUnusable
+			if info.Mode()&os.ModeSymlink != 0 && source == nativeProjectID {
+				status = FolderSymlink
+			}
 		}
 	}
 	r.folder = dir
@@ -99,6 +105,13 @@ func (r *contentRecord) skip(path, reason, by string) {
 		return
 	}
 	r.skipped = append(r.skipped, SkippedSkill{Path: path, Folder: r.folder, Reason: reason, By: by})
+}
+
+// plugin is a plugin passed over whole, for an id no name could be qualified by.
+func (r *contentRecord) plugin(root string) {
+	if r != nil {
+		r.skipped = append(r.skipped, SkippedSkill{Path: root, Folder: root, Reason: SkipPlugin})
+	}
 }
 
 // unread is a file the reader refused: one that is there, since most skill

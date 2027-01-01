@@ -3608,11 +3608,12 @@ rather than `null`:
 | `provider` | `native` |
 | `workspace` | The directory listed for, absolute |
 | `config` | `path` of the `config.toml` read; `disabled`, which of `skills`, `commands` and `plugins` [`[compat.claude]`](configuration.md#claude-content-compatclaude) turns off; `problems`, a line for each setting craze could not use |
-| `folders` | Every place craze looked, in order: `path`, `kind` (`skills`, `commands`, or `plugin` for an enabled plugin's directory), `source` (`project`, `user`, or the plugin's id), `store` (`craze` for craze alone, `agents` for the cross-agent folder, `claude` for Claude Code's) and `status` (`read`, `missing`, or `symlink` for a project's folder that is a link, which craze does not follow) |
+| `folders` | Every place craze looked, in order: `path`, `kind` (`skills`, `commands`, or `plugin` for an enabled plugin's directory), `source` (`project`, `user`, or the plugin's id), `store` (`craze` for craze alone, `agents` for the cross-agent folder, `claude` for Claude Code's) and `status` (`read`; `missing`; `symlink` for a project's folder that is a link, which craze does not follow; or `unusable` for a file, or a link of your own that leads nowhere) |
 | `skills` | One object for each skill or command, below |
-| `skipped` | Files found and not used: `path`, `folder`, `reason` and, for the first two reasons, `by`, the file used instead. `reason` is `shadowed` (another of that name came first), `same-file` (reached already by another path), `unusable` (its name or contents), `unreadable` (a link, too large, or no permission), `symlink` (a link in a project's folder) or `file-limit` |
+| `skipped` | Files found and not used: `path`, `folder`, `reason` and, for the first two reasons, `by`, the file used instead. `reason` is `shadowed` (another of that name came first), `same-file` (reached already by another path), `unusable` (its name or contents), `unreadable` (a link, too large, or no permission), `symlink` (a link in a project's folder), `file-limit`, or `plugin-id` (a whole plugin, whose id craze cannot use) |
 | `notRead` | The `SKILL.md` files that only Claude Code's folders hold |
 | `unmatched` | The names in `[skills.overrides]` that match nothing here |
+| `notes` | A line for each skill that is shown nowhere because its name or path holds a provider key |
 
 Each of `skills` has:
 
@@ -3658,7 +3659,8 @@ and a `config.toml` that is a symlink stays one. craze refuses, with exit 1 and
 the file as it was, when the file is not valid TOML or when the table is written
 in a way it cannot edit line by line (an inline table or dotted keys). A name
 that matches nothing here is saved all the same, with a note, since the skill may
-belong to another project.
+belong to another project. A bare name that only a plugin's skill has here is
+refused with exit 2, and the message gives the full name to use.
 
 With `--json`, stdout is one object with `schema`, `name`, `state`, `previous`
 (what the name's own line said, absent when it had none), `changed`, `dryRun`,

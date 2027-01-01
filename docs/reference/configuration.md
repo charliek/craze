@@ -249,8 +249,8 @@ A skill with no line is `"auto"`.
   under its full name. A skill of yours that another of the same name already
   hides (in `.agents/skills` behind `.craze/skills`, say) does not come back.
 - **Typing the name of one that is off** sends your message to the model as
-  plain text, with a line saying that it is off and how to turn it on. A
-  message added to a turn already running gets no such line.
+  plain text, with a line saying that it is off and how to turn it on (on
+  stderr for `craze prompt`). A message added to a turn already running gets no such line.
 - **Files under `.claude/commands`** are switched the same way, by the same
   names.
 - **New sessions only.** A session's skills are settled when it starts or is

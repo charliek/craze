@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -85,6 +84,14 @@ func runSkillSet(cmd *cobra.Command, f skillSetFlags, name, to string) error {
 	if err != nil {
 		return err
 	}
+	compat, _ := tui.ConfigCompatClaude()
+	before, _ := tui.ConfigSkillOverrides()
+	// A plugin's skill is typed by its bare name and turned off by its full
+	// one. A bare name that is only a plugin's would be written, do nothing and
+	// read as done.
+	if plugins := onlyPlugins(agent.NativeSkillReport(ws, "", compat, before), name); len(plugins) > 0 {
+		return usagef("%s: that is a plugin's skill, which is set by its full name: %s", cmd.CommandPath(), strings.Join(plugins, " or "))
+	}
 	ch, err := tui.SetSkillOverride(name, state, f.dryRun)
 	if err != nil {
 		return skillFail(cmd, f.json, err)
@@ -92,12 +99,11 @@ func runSkillSet(cmd *cobra.Command, f skillSetFlags, name, to string) error {
 	out := skillSetJSON{
 		Schema: skillListSchema, Name: name, State: state, Previous: ch.Previous, Changed: ch.Changed, DryRun: f.dryRun, Config: ch.Path,
 	}
-	compat, _ := tui.ConfigCompatClaude()
 	overrides, _ := tui.ConfigSkillOverrides()
 	if f.dryRun {
 		overrides = overrides.With(name, state)
 	}
-	rep := agent.NativeSkillReport(ws, "", compat, overrides, nil)
+	rep := agent.NativeSkillReport(ws, "", compat, overrides)
 	out.Matches, out.Notes = skillSetMatches(rep, name, state)
 
 	ignoreSIGPIPE()
@@ -110,7 +116,7 @@ func runSkillSet(cmd *cobra.Command, f skillSetFlags, name, to string) error {
 		}
 		return nil
 	}
-	if _, err := fmt.Fprintln(w, skillSetWords(out)); err != nil {
+	if _, err := fmt.Fprintln(w, skillSetWords(out, before.For(name))); err != nil {
 		return skillFail(cmd, false, err)
 	}
 	for _, n := range out.Notes {
@@ -119,8 +125,9 @@ func runSkillSet(cmd *cobra.Command, f skillSetFlags, name, to string) error {
 	return nil
 }
 
-func skillSetWords(s skillSetJSON) string {
-	was := cmp.Or(s.Previous, agent.SkillAuto)
+// skillSetWords is the change in a line. was is what the table gave the name
+// before, by its own line or its bare name's.
+func skillSetWords(s skillSetJSON, was agent.SkillState) string {
 	switch {
 	case !s.Changed:
 		return fmt.Sprintf("%s is already %s; nothing to change", s.Name, s.State)
@@ -130,20 +137,31 @@ func skillSetWords(s skillSetJSON) string {
 	return fmt.Sprintf("%s is %s in new sessions (was %s)", s.Name, s.State, was)
 }
 
+// onlyPlugins is the full names of the plugins' skills called name, where name
+// is a bare one and no skill of the project's or the user's has it.
+func onlyPlugins(rep agent.SkillReport, name string) []string {
+	var plugins []string
+	for _, s := range rep.Skills {
+		if agent.SkillOverrideKey(s.Name) != agent.SkillOverrideKey(name) {
+			continue
+		}
+		if s.Source == "project" || s.Source == "user" {
+			return nil
+		}
+		plugins = append(plugins, s.ID)
+	}
+	return plugins
+}
+
 // skillSetMatches is what name covers in rep, and what is worth saying about
 // that: a name that covers nothing here, and a skill the setting does not have
 // the last word on.
 func skillSetMatches(rep agent.SkillReport, name string, state agent.SkillState) ([]skillSetMatch, []string) {
 	matches, notes := []skillSetMatch{}, []string{}
 	key := agent.SkillOverrideKey(name)
-	var plugins []string
 	for _, s := range rep.Skills {
-		own := s.Source == "project" || s.Source == "user"
-		bare := agent.SkillOverrideKey(s.Name) == key
-		if agent.SkillOverrideKey(s.ID) != key && (!own || !bare) {
-			if bare {
-				plugins = append(plugins, s.ID)
-			}
+		bare := (s.Source == "project" || s.Source == "user") && agent.SkillOverrideKey(s.Name) == key
+		if agent.SkillOverrideKey(s.ID) != key && !bare {
 			continue
 		}
 		matches = append(matches, skillSetMatch{ID: s.ID, State: s.State})
@@ -153,18 +171,18 @@ func skillSetMatches(rep agent.SkillReport, name string, state agent.SkillState)
 		switch d := s.DecidedBy; {
 		case d == nil:
 		case d.By == "config":
-			if agent.SkillOverrideKey(d.Key) != key {
+			if agent.SkillOverrideKey(d.Key) == key {
+				// Manual on a skill its file hides from the menu: nobody is left
+				// to start it.
+				notes = append(notes, fmt.Sprintf("%s comes to %s: its own file keeps it out of the menu, so there is no typing it", s.ID, s.State))
+			} else {
 				notes = append(notes, fmt.Sprintf("%s stays %s: config.toml names it in full, as %s", s.ID, s.State, d.Key))
 			}
 		default:
 			notes = append(notes, fmt.Sprintf("%s stays %s: its own file sets %s", s.ID, s.State, d.Key))
 		}
 	}
-	switch {
-	case len(matches) > 0:
-	case len(plugins) > 0:
-		notes = append(notes, fmt.Sprintf("no skill of this project's or your own is called that; a plugin's is named in full: %s", strings.Join(plugins, ", ")))
-	default:
+	if len(matches) == 0 {
 		notes = append(notes, "no skill of that name is found from this directory; the setting is kept for where there is one")
 	}
 	return matches, notes

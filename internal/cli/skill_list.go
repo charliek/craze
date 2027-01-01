@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -38,6 +39,9 @@ type skillListJSON struct {
 	// NotRead is the SKILL.md files only Claude Code's folders hold.
 	NotRead   []string `json:"notRead"`
 	Unmatched []string `json:"unmatched"`
+	// Notes is a line for each entry that can be shown nowhere, for a provider
+	// key in its name or its path.
+	Notes []string `json:"notes"`
 }
 
 type skillListConfig struct {
@@ -78,14 +82,12 @@ func runSkillList(cmd *cobra.Command, f skillListFlags) error {
 	if err := tui.ConfigProblem(); err != nil {
 		problems = append(problems, sanitizeLine(err.Error()))
 	}
-	// What the scan itself has to say (a skill whose name craze could never
-	// offer) is in the skipped list too, so it is not said twice.
-	rep := agent.NativeSkillReport(ws, "", compat, overrides, nil)
+	rep := agent.NativeSkillReport(ws, "", compat, overrides)
 	out := skillListJSON{
 		Schema: skillListSchema, Provider: agent.NativeProvider().Name(), Workspace: ws,
 		Config:  skillListConfig{Path: paths.ConfigPath(), Disabled: orEmpty(disabledSkillClasses(compat)), Problems: orEmpty(problems)},
 		Folders: orEmpty(rep.Folders), Skills: orEmpty(rep.Skills), Skipped: orEmpty(rep.Skipped),
-		NotRead: orEmpty(rep.NotRead), Unmatched: orEmpty(rep.Unmatched),
+		NotRead: orEmpty(rep.NotRead), Unmatched: orEmpty(rep.Unmatched), Notes: orEmpty(rep.Notes),
 	}
 	ignoreSIGPIPE()
 	if f.json {
@@ -143,9 +145,9 @@ func writeSkillList(w io.Writer, l skillListJSON, home string) error {
 		b.WriteString("no skills or commands found\n")
 	} else {
 		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "STATE\tSKILL\tFOLDER\tNOTE")
+		fmt.Fprintln(tw, "STATE\tNAME\tTYPED AS\tFOLDER\tNOTE")
 		for _, s := range l.Skills {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", s.State, sanitizeLine(cmp.Or(s.Command, s.ID)), short(s.Folder), sanitizeLine(skillListNote(s)))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.State, sanitizeLine(s.ID), sanitizeLine(cmp.Or(s.Command, "-")), short(s.Folder), sanitizeLine(skillListNote(s)))
 		}
 		if err := tw.Flush(); err != nil {
 			return err
@@ -160,6 +162,8 @@ func writeSkillList(w io.Writer, l skillListJSON, home string) error {
 				b.WriteString("  (not there)")
 			case agent.FolderSymlink:
 				b.WriteString("  (a link, not followed in a project)")
+			case agent.FolderUnusable:
+				b.WriteString("  (not a folder, or a link that leads nowhere)")
 			}
 			b.WriteString("\n")
 		}
@@ -182,7 +186,7 @@ func writeSkillList(w io.Writer, l skillListJSON, home string) error {
 	if len(l.Unmatched) > 0 {
 		b.WriteString("\nin [skills.overrides] and not found here: " + sanitizeLine(strings.Join(l.Unmatched, ", ")) + "\n")
 	}
-	for _, p := range l.Config.Problems {
+	for _, p := range append(slices.Clone(l.Notes), l.Config.Problems...) {
 		b.WriteString("\n" + sanitizeLine(p) + "\n")
 	}
 	// The padding tabwriter leaves before an empty last cell.
@@ -232,6 +236,8 @@ func skipWords(s agent.SkippedSkill, short func(string) string) string {
 		return "a link, not followed in a project"
 	case agent.SkipFileLimit:
 		return "past the number of files craze reads"
+	case agent.SkipPlugin:
+		return "a plugin whose id craze cannot use"
 	}
 	return s.Reason
 }

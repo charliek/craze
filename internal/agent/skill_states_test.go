@@ -171,7 +171,7 @@ func TestNativeSkillReport(t *testing.T) {
 	f := contentTree(t, ws, home)
 	link(t, f.home+"/.agents/skills/review", f.home+"/.claude/skills/linked")
 	load := loadNativeContent(f.src, ClaudeCompat{}, o, nil, nil)
-	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, o, nil)
+	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, o)
 
 	var menu, model, all []string
 	for _, r := range visibleNativeRows(load.entries, load.rows) {
@@ -232,7 +232,7 @@ func TestNativeSkillReport(t *testing.T) {
 		}
 	}
 
-	if off := NativeSkillReport(f.workspace, f.home, ClaudeCompat{NoSkills: true, NoCommands: true, NoPlugins: true}, nil, nil); len(off.Folders)+len(off.Skills)+len(off.NotRead) != 0 {
+	if off := NativeSkillReport(f.workspace, f.home, ClaudeCompat{NoSkills: true, NoCommands: true, NoPlugins: true}, nil); len(off.Folders)+len(off.Skills)+len(off.NotRead) != 0 {
 		t.Errorf("with every class off the report still has %+v", off)
 	}
 }
@@ -243,7 +243,7 @@ func TestNativeSkillReportPassesOverProjectLinks(t *testing.T) {
 	f := contentTree(t, map[string]string{"elsewhere/one/SKILL.md": skillDoc("one", "d"), ".agents/skills/keep": "", ".craze/keep": ""}, nil)
 	link(t, f.workspace+"/elsewhere/one", f.workspace+"/.agents/skills/one")
 	link(t, f.workspace+"/elsewhere", f.workspace+"/.craze/skills")
-	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, nil, nil)
+	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, nil)
 	if len(rep.Skills) != 0 || len(rep.Skipped) != 1 || rep.Skipped[0].Reason != SkipSymlink {
 		t.Fatalf("skills %v, skipped %+v, want the one link passed over", rep.Skills, rep.Skipped)
 	}
@@ -258,5 +258,22 @@ func link(t *testing.T, to, at string) {
 	t.Helper()
 	if err := os.Symlink(to, at); err != nil {
 		t.Skipf("symlink: %v", err)
+	}
+}
+
+// TestNativeSkillReportAtHome: a home directory asked about as a project finds
+// its linked skills as the user's own, so they are not passed over as well.
+func TestNativeSkillReportAtHome(t *testing.T) {
+	f := contentTree(t, nil, map[string]string{"dotfiles/one/SKILL.md": skillDoc("one", "d"), ".agents/skills/keep": "", ".craze/keep": ""})
+	link(t, f.home+"/dotfiles/one", f.home+"/.agents/skills/one")
+	link(t, f.home+"/moved-away", f.home+"/.craze/skills")
+	rep := NativeSkillReport(f.home, f.home, ClaudeCompat{}, nil)
+	if len(rep.Skills) != 1 || rep.Skills[0].ID != "user:one" || len(rep.Skipped) != 0 {
+		t.Fatalf("skills %+v, skipped %+v", rep.Skills, rep.Skipped)
+	}
+	for _, folder := range rep.Folders {
+		if folder.Store == FolderStoreCraze && folder.Source == nativeUserID && folder.Status != FolderUnusable {
+			t.Errorf("the user's link that leads nowhere is %q", folder.Status)
+		}
 	}
 }

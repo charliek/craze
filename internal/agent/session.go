@@ -177,9 +177,9 @@ const (
 	EventStepRetry EventType = "step_retry"
 	// EventNotice is a notice the agent sent the user (plan 052 § B2):
 	// Event.Notice carries it — a severity, a title and a description — and a
-	// client draws it as a note. Only claude sends one, from Claude Code's
-	// notices (a hook's message, a background task stopped, a model
-	// fallback).
+	// client draws it as a note. claude sends Claude Code's (a hook's message,
+	// a background task stopped, a model fallback), codex a few of its own, and
+	// a native session one for a turned-off skill that was typed.
 	EventNotice EventType = "notice"
 )
 

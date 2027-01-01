@@ -290,10 +290,13 @@ func TestGrokSkillsTurnedOff(t *testing.T) {
 		".agents/skills/kept/SKILL.md":      skillDoc("kept", "stays"),
 		".agents/skills/vendored/SKILL.md":  skillDoc("vendored", "under an ignored path"),
 		".agents/skills/vendored2/SKILL.md": skillDoc("vendored2", "beside one"),
+		".agents/skills/both/SKILL.md":      skillDoc("both", "the user's"),
 	})
 	ws := writeTree(t, filepath.Join(base, "ws"), map[string]string{
 		".agents/skills/off/SKILL.md": skillDoc("off", "the project's"),
 		".grok/skills/mine/SKILL.md":  skillDoc("mine", "an ignored directory's"),
+		".grok/skills/both/SKILL.md":  skillDoc("both", "an ignored copy, which hides nothing"),
+		".agents/skills/rel/SKILL.md": skillDoc("rel", "ignored by a relative path"),
 	})
 	t.Setenv("GROK_HOME", "")
 	names := func() []string {
@@ -303,17 +306,17 @@ func TestGrokSkillsTurnedOff(t *testing.T) {
 		}
 		return out
 	}
-	all := []string{"mine", "off", "Off-Case", "kept", "vendored", "vendored2"}
+	all := []string{"mine", "off", "Off-Case", "kept", "vendored", "vendored2", "both", "rel"}
 	wantStates(t, "the walk with no config", names(), all...)
 
-	config := "[skills]\ndisabled = [\"off\", \"off-case\"]\nignore = [\"~/.agents/skills/vendored\", \"" + filepath.Join(ws, ".grok") + "\"]\n"
+	config := "[skills]\ndisabled = [\"off\", \"off-case\"]\nignore = [\"~/.agents/skills/vendored\", \"" + filepath.Join(ws, ".grok") + "\", \".agents/skills/rel\"]\n"
 	writeTree(t, home, map[string]string{".grok/config.toml": config})
-	wantStates(t, "the walk", names(), "Off-Case", "kept", "vendored2")
+	wantStates(t, "the walk", names(), "Off-Case", "kept", "vendored2", "both")
 
 	writeTree(t, home, map[string]string{".grok/config.toml": "not [ toml"})
 	wantStates(t, "the walk over a broken config", names(), all...)
 
 	moved := writeTree(t, filepath.Join(base, "moved"), map[string]string{"config.toml": config})
 	t.Setenv("GROK_HOME", moved)
-	wantStates(t, "the walk with GROK_HOME", names(), "Off-Case", "kept", "vendored2")
+	wantStates(t, "the walk with GROK_HOME", names(), "Off-Case", "kept", "vendored2", "both")
 }

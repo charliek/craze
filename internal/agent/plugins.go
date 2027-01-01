@@ -161,6 +161,7 @@ func (d *pluginDiscovery) note(format string, args ...any) {
 // because rootEntries offers it first.
 func (d *pluginDiscovery) addPlugin(id, root string) {
 	if !pluginIDOK(id) || (d.skipID != nil && d.skipID(id)) {
+		d.rec.plugin(root)
 		return
 	}
 	d.rec.enter(root, FolderKindPlugin, id, FolderStoreClaude, true)

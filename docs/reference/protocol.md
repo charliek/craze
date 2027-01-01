@@ -2155,8 +2155,10 @@ string**), `title` its headline and `description` the rest; each is absent when
 empty, and never both of `title` and `description`. A client draws it as a note
 in the transcript, `<title>: <description>`, led by the severity for a warning
 or an error. A notice is the session's own, never a sub-agent's, and stamped
-`replayed` inside a replay like any event. Grok and native never send
-one, and a client that does not know the kind ignores it (see [Tolerant
+`replayed` inside a replay like any event. A native session sends one of its
+own, `info`, when a prompt names a skill or command that
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides) turns
+off. Grok never sends one, and a client that does not know the kind ignores it (see [Tolerant
 inbound, strict outbound](#tolerant-inbound-strict-outbound)); no codec version
 bump and no capability.
 

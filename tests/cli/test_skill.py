@@ -239,6 +239,11 @@ def test_skill_overrides_reach_the_prompt_the_model_is_sent(
     assert [n["title"] for n in notices] == ["/gone is turned off"]
     assert "craze skill set gone auto" in notices[0]["description"]
 
+    plain = _run_craze(craze_bin, "prompt", "--provider", "native", "--workspace", str(ws), "/gone")
+    assert plain.returncode == 0, plain.stderr
+    assert "craze: /gone is turned off: " in plain.stderr
+    assert "turned off" not in plain.stdout
+
 
 def test_skill_list_reports_folders_states_and_what_was_passed_over(
     craze_bin: Path, tmp_path: Path
@@ -308,7 +313,7 @@ def test_skill_list_is_empty_lists_and_not_null(craze_bin: Path, tmp_path: Path)
     proc = _run_craze(craze_bin, "skill", "list", "-C", str(tmp_path), "--json")
     assert proc.returncode == 0, proc.stderr
     got = json.loads(proc.stdout)
-    for key in ("skills", "skipped", "notRead", "unmatched"):
+    for key in ("skills", "skipped", "notRead", "unmatched", "notes"):
         assert got[key] == [], key
     assert got["config"]["disabled"] == [] and got["config"]["problems"] == []
 
@@ -369,3 +374,37 @@ def test_skill_set_refuses_a_file_it_cannot_edit(craze_bin: Path) -> None:
         assert proc.returncode == 1
         assert json.loads(proc.stdout)["error"]["message"].startswith("craze skill set: ")
         assert config.read_text(encoding="utf-8") == text
+
+
+def test_skill_set_wants_a_plugins_skill_by_its_full_name(craze_bin: Path, tmp_path: Path) -> None:
+    """A plugin's skill is typed bare and set by its full name, so the bare one
+    is refused with the name to use rather than saved to do nothing."""
+    home = Path(os.environ["HOME"])
+    root = tmp_path / "plugin"
+    _write_skill(root / "skills", "watch")
+    _write_skill(home / ".agents" / "skills", "hidden", "user-invocable: false")
+    plugins = home / ".claude" / "plugins"
+    plugins.mkdir(parents=True)
+    (plugins / "installed_plugins.json").write_text(json.dumps({
+        "version": 2, "plugins": {"pack@mkt": [{"scope": "user", "installPath": str(root)}]},
+    }), encoding="utf-8")
+    (home / ".claude" / "settings.json").write_text('{"enabledPlugins": {"pack@mkt": true}}', encoding="utf-8")
+
+    got = json.loads(_run_craze(craze_bin, "skill", "list", "-C", str(tmp_path), "--json").stdout)
+    watch = next(s for s in got["skills"] if s["name"] == "watch")
+    assert (watch["id"], watch["command"], watch["folder"]) == ("pack:watch", "/watch", str(root))
+    assert {"path": str(root), "kind": "plugin", "source": "pack", "store": "claude", "status": "read"} in got["folders"]
+
+    bare = _run_craze(craze_bin, "skill", "set", "watch", "off", "-C", str(tmp_path))
+    assert bare.returncode == 2
+    assert "pack:watch" in bare.stderr
+    full = _run_craze(craze_bin, "skill", "set", "pack:watch", "off", "-C", str(tmp_path), "--json")
+    assert json.loads(full.stdout)["matches"] == [{"id": "pack:watch", "state": "off"}]
+
+    hidden = _run_craze(craze_bin, "skill", "set", "hidden", "manual", "-C", str(tmp_path))
+    assert hidden.returncode == 0
+    assert "user:hidden comes to off" in hidden.stderr
+
+    _run_craze(craze_bin, "skill", "set", "hidden", "off", "-C", str(tmp_path))
+    was = _run_craze(craze_bin, "skill", "set", "user:hidden", "auto", "-C", str(tmp_path))
+    assert was.stdout == "user:hidden is auto in new sessions (was off)\n"

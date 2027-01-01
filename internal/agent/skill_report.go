@@ -28,6 +28,9 @@ type SkillReport struct {
 	// reached by none of Folders: what somebody who keeps a skill there alone
 	// would look for in Skills.
 	NotRead []string
+	// Notes is what the scan had to say about an entry it cannot show at all,
+	// one line each: a name or a path that holds a provider key.
+	Notes []string
 	// Unmatched is the [skills.overrides] names that are nobody's here, which
 	// is a typo or a skill of another project's.
 	Unmatched []string
@@ -72,22 +75,20 @@ type SkillDecision struct {
 // NativeSkillReport is that report for one workspace. It is a session's own
 // scan, naming and projections, run without a session: contentHome, c and o
 // are Options' fields of those names.
-func NativeSkillReport(workspace, contentHome string, c ClaudeCompat, o SkillOverrides, warn func(string)) SkillReport {
+func NativeSkillReport(workspace, contentHome string, c ClaudeCompat, o SkillOverrides) SkillReport {
 	keys := knownProviderKeys()
 	red := redact.New(keys...)
-	say := func(msg string) {
-		if warn != nil {
-			warn(nativeSafe{red: red.String}.line(msg))
-		}
-	}
 	src := c.sources(nativeSources(workspace, contentHome))
 	// The personas are no part of this, and their files would only be read.
 	src.Personas = false
-	scan := newNativeScan(src, say)
+	scan := newNativeScan(src, nil)
 	scan.d.rec = newContentRecord()
 	entries := redactNativeEntries(scan.run(), red.String)
 	rows := ResolvePluginNames(entries, nativeCommandNames(), false)
-	entries, rows = dropKeyBearing(entries, rows, keys, say)
+	var notes []string
+	entries, rows = dropKeyBearing(entries, rows, keys, func(msg string) {
+		notes = append(notes, nativeSafe{red: red.String}.line(msg))
+	})
 
 	onEntries, onRows, _ := o.apply(entries, rows)
 	command := make(map[string]string, len(onRows))
@@ -106,7 +107,7 @@ func NativeSkillReport(workspace, contentHome string, c ClaudeCompat, o SkillOve
 		display[strings.ToLower(r.Qualified)] = strings.ToLower(r.Display)
 	}
 
-	rep := SkillReport{Folders: scan.d.rec.folders}
+	rep := SkillReport{Folders: scan.d.rec.folders, Notes: notes}
 	matched := map[string]bool{}
 	for _, e := range entries {
 		q := strings.ToLower(e.Plugin + ":" + e.Name)
@@ -140,6 +141,11 @@ func NativeSkillReport(workspace, contentHome string, c ClaudeCompat, o SkillOve
 	}
 	slices.Sort(rep.Unmatched)
 	for _, s := range scan.d.rec.skipped {
+		// A home directory listed as a project passes its links over once and
+		// then follows them as the user's own.
+		if s.Reason == SkipSymlink && readAlready(s.Path, scan.d.files) {
+			continue
+		}
 		if !holdsNativeKey(s.Path+s.By+s.Folder, keys) {
 			rep.Skipped = append(rep.Skipped, s)
 		}
@@ -166,7 +172,7 @@ func claudeOnlySkills(src contentSources, read []os.FileInfo) []string {
 		for _, e := range readDirCapped(dir) {
 			path := filepath.Join(dir, e.Name(), "SKILL.md")
 			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() || slices.ContainsFunc(read, func(r os.FileInfo) bool { return os.SameFile(r, info) }) {
+			if err != nil || !info.Mode().IsRegular() || readAlready(path, read) {
 				continue
 			}
 			read = append(read, info)
@@ -174,6 +180,12 @@ func claudeOnlySkills(src contentSources, read []os.FileInfo) []string {
 		}
 	}
 	return out
+}
+
+// readAlready reports that path is one of the files in read.
+func readAlready(path string, read []os.FileInfo) bool {
+	info, err := os.Stat(path)
+	return err == nil && slices.ContainsFunc(read, func(r os.FileInfo) bool { return os.SameFile(r, info) })
 }
 
 // decide is an entry's state with the table and its own file taken together,

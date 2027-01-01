@@ -50,17 +50,18 @@ func readGrokSkillsOff(cwd, home string) grokSkillsOff {
 		if p == "~" || strings.HasPrefix(p, "~/") {
 			p = filepath.Join(home, strings.TrimPrefix(p, "~"))
 		}
+		if !filepath.IsAbs(p) {
+			// From the agent's working directory, as grok resolves it.
+			p = filepath.Join(cwd, p)
+		}
 		off.ignore = append(off.ignore, canonicalPath(p))
 	}
 	return off
 }
 
-// has is grok's test: a disabled name exactly as written, or a file at or
-// under an ignored path, both of them with their links resolved.
-func (o grokSkillsOff) has(name, path string) bool {
-	if slices.Contains(o.disabled, name) {
-		return true
-	}
+// ignores is grok's test: a file at or under an ignored path, both of them with
+// their links resolved.
+func (o grokSkillsOff) ignores(path string) bool {
 	if len(o.ignore) == 0 {
 		return false
 	}

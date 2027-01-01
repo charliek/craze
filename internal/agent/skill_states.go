@@ -59,6 +59,20 @@ func (o SkillOverrides) With(name string, state SkillState) SkillOverrides {
 	return out
 }
 
+// For is the state the table gives name where nothing else does: its own line's,
+// or for this project's and the user's full names the bare name's.
+func (o SkillOverrides) For(name string) SkillState {
+	source, bare, full := strings.Cut(name, ":")
+	if !full {
+		source, bare = nativeUserID, name
+	}
+	st, _ := o.state(PluginEntry{Plugin: source, Name: bare})
+	if st == "" {
+		return SkillAuto
+	}
+	return st
+}
+
 // state is what the table says about e, and the key that said it: "" and "" for
 // an entry it does not name. The full name is asked first, so a bare name's
 // state can be undone for one source.
