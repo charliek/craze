@@ -42,11 +42,11 @@ func discoverSkills(ctx context.Context, p Provider, cwd, home string) []Skill {
 	// ignored path is no skill at all, so another of its name takes the name,
 	// where a disabled name is off whichever file has it.
 	var off grokSkillsOff
-	if p.name == grokName && home != "" {
+	if p.name == grokName {
 		off = readGrokSkillsOff(cwd, home)
 	}
 	found := walkProviderSkills(ctx, p.SkillScan(), cwd, home, off.ignores)
-	found = slices.DeleteFunc(found, func(s Skill) bool { return slices.Contains(off.disabled, s.Name) })
+	found = slices.DeleteFunc(found, func(s Skill) bool { return slices.Contains(off.disabled, grokSkillName(s.Name)) })
 	if len(found) == 0 {
 		return nil
 	}

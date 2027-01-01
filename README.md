@@ -40,6 +40,10 @@ and want one fast, scriptable front end for several of them.
   once and remembered, or set in `config.toml`; a waiting command's result counts
   each turn's searches and fetches.
   [Native web search](docs/reference/configuration.md#native-web-search)
+- **Skills you can switch one by one**: native reads skills from `.craze/skills`
+  and `.agents/skills`; `craze skill list` shows each one and why it is on or
+  off, and `craze skill set` changes it.
+  [Native skills](docs/reference/configuration.md#native-skills)
 - **One source per maker**: OpenAI's, Meta's, GLM's and DeepSeek's models are
   offered from your first funded source of them, in an order you can change;
   while a ChatGPT sign-in is there but its models are not available, craze

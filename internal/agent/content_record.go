@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +24,7 @@ const (
 	FolderMissing  = "missing"
 	FolderSymlink  = "symlink"
 	FolderUnusable = "unusable"
+	FolderNoAccess = "no-access"
 
 	SkipShadowed   = "shadowed"
 	SkipSameFile   = "same-file"
@@ -47,8 +50,9 @@ type SkillFolder struct {
 	// cross-agent folder, "claude" for Claude Code's.
 	Store string `json:"store"`
 	// Status is "read", "missing", "symlink" for a project's folder that is a
-	// link, which craze does not follow, or "unusable" for what is no folder: a
-	// file, or the user's own link that leads nowhere.
+	// link, which craze does not follow, "unusable" for what is no folder (a
+	// file, or the user's own link that leads nowhere), or "no-access" for one
+	// craze may not look at.
 	Status string `json:"status"`
 }
 
@@ -89,12 +93,21 @@ func (r *contentRecord) enter(dir, kind, source, store string, usable bool) {
 	status := FolderRead
 	if !usable {
 		status = FolderMissing
-		if info, err := os.Lstat(dir); err == nil {
+		info, err := os.Lstat(dir)
+		switch {
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			status = FolderNoAccess
+		case err != nil:
+		case info.Mode()&os.ModeSymlink != 0 && source == nativeProjectID:
+			status = FolderSymlink
+		default:
 			status = FolderUnusable
-			if info.Mode()&os.ModeSymlink != 0 && source == nativeProjectID {
-				status = FolderSymlink
-			}
 		}
+	} else if f, err := os.Open(dir); err != nil {
+		// There, and read as if it were empty.
+		status = FolderNoAccess
+	} else {
+		_ = f.Close()
 	}
 	r.folder = dir
 	r.folders = append(r.folders, SkillFolder{Path: dir, Kind: kind, Source: source, Store: store, Status: status})
@@ -121,7 +134,7 @@ func (r *contentRecord) unread(path string) {
 	if r == nil {
 		return
 	}
-	if _, err := os.Lstat(path); err == nil {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		r.skip(path, SkipUnreadable, "")
 	}
 }

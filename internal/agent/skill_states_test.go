@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -274,6 +275,65 @@ func TestNativeSkillReportAtHome(t *testing.T) {
 	for _, folder := range rep.Folders {
 		if folder.Store == FolderStoreCraze && folder.Source == nativeUserID && folder.Status != FolderUnusable {
 			t.Errorf("the user's link that leads nowhere is %q", folder.Status)
+		}
+	}
+}
+
+func TestSkillOverridesFor(t *testing.T) {
+	o := SkillOverrides{"deploy": SkillManual, "user:deploy": SkillOff, "pack:x": SkillOff, "x": SkillManual}
+	for name, want := range map[string]SkillState{
+		"deploy": SkillManual, "Deploy": SkillManual, "user:deploy": SkillOff, "project:deploy": SkillManual,
+		"pack:x": SkillOff, "other:x": SkillAuto, "nope": SkillAuto,
+	} {
+		if got := o.For(name); got != want {
+			t.Errorf("For(%q) is %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestNativeSkillReportHoldsNoKey: a provider key in the directory's own path
+// is in nothing the report says.
+func TestNativeSkillReportHoldsNoKey(t *testing.T) {
+	key := "sk-ant-api03-0123456789abcdef0123456789abcdef"
+	t.Setenv("ANTHROPIC_API_KEY", key)
+	f := contentTree(t, nil, nil)
+	ws := writeTree(t, f.home+"/"+key, map[string]string{
+		".agents/skills/one/SKILL.md": skillDoc("one", "d"),
+		".agents/skills/a:b/SKILL.md": skillDoc("a:b", "d"),
+		".claude/skills/two/SKILL.md": skillDoc("two", "d"),
+	})
+	rep := NativeSkillReport(ws, f.home, ClaudeCompat{}, nil)
+	if said := fmt.Sprintf("%+v", rep); strings.Contains(said, key) {
+		t.Fatalf("the report says the key: %s", said)
+	}
+	if len(rep.Folders) == 0 || len(rep.Notes) != 1 {
+		t.Fatalf("folders %+v, notes %q", rep.Folders, rep.Notes)
+	}
+}
+
+// TestNativeSkillReportNoAccess: what craze may not look at is there, and said
+// to be. A test run as root may look at everything.
+func TestNativeSkillReportNoAccess(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	f := contentTree(t, nil, map[string]string{
+		".agents/skills/one/SKILL.md": skillDoc("one", "d"),
+		".craze/skills/two/SKILL.md":  skillDoc("two", "d"),
+	})
+	for _, dir := range []string{f.home + "/.agents/skills/one", f.home + "/.craze"} {
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, nil)
+	if len(rep.Skipped) != 1 || rep.Skipped[0].Reason != SkipUnreadable {
+		t.Errorf("skipped is %+v, want the skill in the closed directory", rep.Skipped)
+	}
+	for _, folder := range rep.Folders {
+		if folder.Source == nativeUserID && folder.Store == FolderStoreCraze && folder.Status != FolderNoAccess {
+			t.Errorf("a folder craze may not look at is %q", folder.Status)
 		}
 	}
 }
