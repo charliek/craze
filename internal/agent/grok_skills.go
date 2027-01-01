@@ -1,0 +1,79 @@
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+// grokSkillsOff is what grok's own config.toml turns off under [skills]: names
+// the user disabled, and paths it does not load skills from. craze's disk walk
+// for grok supplements the catalog grok sends, and grok leaves these out of
+// that, so a walk that did not read them would offer the user a skill grok
+// will not run.
+type grokSkillsOff struct {
+	disabled []string
+	ignore   []string
+}
+
+// readGrokSkillsOff reads it from grok's directory, GROK_HOME or ~/.grok under
+// home. No file, and one that does not parse, turn nothing off: grok says so
+// itself.
+func readGrokSkillsOff(cwd, home string) grokSkillsOff {
+	dir := grokHome(func(name string) string {
+		if name == "HOME" {
+			return home
+		}
+		return os.Getenv(name)
+	}, cwd)
+	if dir == "" {
+		return grokSkillsOff{}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		return grokSkillsOff{}
+	}
+	var cfg struct {
+		Skills struct {
+			Disabled []string `toml:"disabled"`
+			Ignore   []string `toml:"ignore"`
+		} `toml:"skills"`
+	}
+	if toml.Unmarshal(b, &cfg) != nil {
+		return grokSkillsOff{}
+	}
+	off := grokSkillsOff{disabled: cfg.Skills.Disabled}
+	for _, p := range cfg.Skills.Ignore {
+		if p == "~" || strings.HasPrefix(p, "~/") {
+			p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+		off.ignore = append(off.ignore, canonicalPath(p))
+	}
+	return off
+}
+
+// has is grok's test: a disabled name exactly as written, or a file at or
+// under an ignored path, both of them with their links resolved.
+func (o grokSkillsOff) has(name, path string) bool {
+	if slices.Contains(o.disabled, name) {
+		return true
+	}
+	if len(o.ignore) == 0 {
+		return false
+	}
+	path = canonicalPath(path)
+	return slices.ContainsFunc(o.ignore, func(dir string) bool {
+		rel, err := filepath.Rel(dir, path)
+		return err == nil && filepath.IsLocal(rel)
+	})
+}
+
+func canonicalPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
+}

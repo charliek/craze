@@ -37,10 +37,32 @@ func DiscoverSkills(p Provider, cwd, home string) []Skill {
 // so a session closing is not left walking a large tree for a result it will
 // drop.
 func discoverSkills(ctx context.Context, p Provider, cwd, home string) []Skill {
-	return walkProviderSkills(ctx, p.SkillScan(), cwd, home)
+	found := walkProviderSkills(ctx, p.SkillScan(), cwd, home)
+	// The provider's own switch, over names the walk has settled: a skill
+	// turned off still hides another of its name, as it does for the agent.
+	var off grokSkillsOff
+	if p.name == grokName && len(found) > 0 && home != "" {
+		off = readGrokSkillsOff(cwd, home)
+	}
+	out := make([]Skill, 0, len(found))
+	for _, s := range found {
+		if !off.has(s.Name, s.path) {
+			out = append(out, s.Skill)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
-func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home string) []Skill {
+// diskSkill is a skill the walk found and the file it is.
+type diskSkill struct {
+	Skill
+	path string
+}
+
+func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home string) []diskSkill {
 	var absHome string
 	var homeInfo os.FileInfo
 	if strings.TrimSpace(home) != "" {
@@ -84,7 +106,7 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 		bases = append(bases, abs)
 		baseInfos = append(baseInfos, fi)
 	}
-	var out []Skill
+	var out []diskSkill
 	seenName := make(map[string]struct{})
 	var seenFiles []os.FileInfo
 	nFiles := 0
@@ -100,7 +122,7 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 	return out
 }
 
-func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
+func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]diskSkill) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return
@@ -153,7 +175,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, s
 		}
 		*seenFiles = append(*seenFiles, fi)
 		seen[key] = struct{}{}
-		*out = append(*out, Skill{Name: name, Description: desc})
+		*out = append(*out, diskSkill{Skill: Skill{Name: name, Description: desc}, path: identityPath})
 	}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

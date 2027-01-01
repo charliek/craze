@@ -2139,7 +2139,10 @@ read their direct `SKILL.md`) and deduplicated by file identity;
 workspace-level symlinks are skipped. A skill on disk is named as Grok names
 it, **after the frontmatter `name`**, falling back to the directory only when
 there is none, and `user-invocable: false` in the frontmatter hides the skill
-from the menu the same way it hides it from the agent's own catalog.
+from the menu the same way it hides it from the agent's own catalog. So does
+turning it off in Grok: a skill named in `disabled`, or under a path in
+`ignore`, in the `[skills]` table of Grok's own `config.toml` (`~/.grok`, or
+`$GROK_HOME`) is not added to the menu.
 
 The menu is drawn from the session's [slash catalog](protocol.md#slash-catalog),
 which the session's host builds and publishes, so every client attached to the

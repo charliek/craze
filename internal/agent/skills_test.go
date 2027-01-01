@@ -279,3 +279,41 @@ func writeSkill(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+// TestGrokSkillsTurnedOff: the walk for grok leaves out what grok's own config
+// turns off, by name and by path, and reads nothing of it for anyone else.
+func TestGrokSkillsTurnedOff(t *testing.T) {
+	base := physical(t, t.TempDir())
+	home := writeTree(t, filepath.Join(base, "home"), map[string]string{
+		".agents/skills/off/SKILL.md":       skillDoc("off", "the user's"),
+		".agents/skills/Off-Case/SKILL.md":  skillDoc("Off-Case", "names match as written"),
+		".agents/skills/kept/SKILL.md":      skillDoc("kept", "stays"),
+		".agents/skills/vendored/SKILL.md":  skillDoc("vendored", "under an ignored path"),
+		".agents/skills/vendored2/SKILL.md": skillDoc("vendored2", "beside one"),
+	})
+	ws := writeTree(t, filepath.Join(base, "ws"), map[string]string{
+		".agents/skills/off/SKILL.md": skillDoc("off", "the project's"),
+		".grok/skills/mine/SKILL.md":  skillDoc("mine", "an ignored directory's"),
+	})
+	t.Setenv("GROK_HOME", "")
+	names := func() []string {
+		var out []string
+		for _, s := range DiscoverSkills(GrokProvider(), ws, home) {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	all := []string{"mine", "off", "Off-Case", "kept", "vendored", "vendored2"}
+	wantStates(t, "the walk with no config", names(), all...)
+
+	config := "[skills]\ndisabled = [\"off\", \"off-case\"]\nignore = [\"~/.agents/skills/vendored\", \"" + filepath.Join(ws, ".grok") + "\"]\n"
+	writeTree(t, home, map[string]string{".grok/config.toml": config})
+	wantStates(t, "the walk", names(), "Off-Case", "kept", "vendored2")
+
+	writeTree(t, home, map[string]string{".grok/config.toml": "not [ toml"})
+	wantStates(t, "the walk over a broken config", names(), all...)
+
+	moved := writeTree(t, filepath.Join(base, "moved"), map[string]string{"config.toml": config})
+	t.Setenv("GROK_HOME", moved)
+	wantStates(t, "the walk with GROK_HOME", names(), "Off-Case", "kept", "vendored2")
+}
