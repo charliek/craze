@@ -29,7 +29,9 @@ func readGrokSkillsOff(cwd, home string) grokSkillsOff {
 		}
 		return os.Getenv(name)
 	}, cwd)
-	if dir == "" {
+	if dir == "" || (home == "" && os.Getenv("GROK_HOME") == "") {
+		// No home asked about is none: grokHome would fall back to the
+		// process's own.
 		return grokSkillsOff{}
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "config.toml"))
@@ -48,6 +50,9 @@ func readGrokSkillsOff(cwd, home string) grokSkillsOff {
 	off := grokSkillsOff{disabled: cfg.Skills.Disabled}
 	for _, p := range cfg.Skills.Ignore {
 		if p == "~" || strings.HasPrefix(p, "~/") {
+			if home == "" {
+				continue
+			}
 			p = filepath.Join(home, strings.TrimPrefix(p, "~"))
 		}
 		if !filepath.IsAbs(p) {
@@ -70,6 +75,16 @@ func (o grokSkillsOff) ignores(path string) bool {
 		rel, err := filepath.Rel(dir, path)
 		return err == nil && filepath.IsLocal(rel)
 	})
+}
+
+// grokSkillName is the name grok gives a skill, which is the one its disabled
+// list is held against: lowercase, every run of anything but a letter, a digit
+// or a hyphen one hyphen, and none at either end.
+func grokSkillName(name string) string {
+	parts := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
+	return strings.Join(parts, "-")
 }
 
 func canonicalPath(path string) string {

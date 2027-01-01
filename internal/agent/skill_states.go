@@ -63,10 +63,10 @@ func (o SkillOverrides) With(name string, state SkillState) SkillOverrides {
 // or for this project's and the user's full names the bare name's.
 func (o SkillOverrides) For(name string) SkillState {
 	source, bare, full := strings.Cut(name, ":")
-	if !full {
-		source, bare = nativeUserID, name
+	st := o[SkillOverrideKey(name)]
+	if full {
+		st, _ = o.state(PluginEntry{Plugin: source, Name: bare})
 	}
-	st, _ := o.state(PluginEntry{Plugin: source, Name: bare})
 	if st == "" {
 		return SkillAuto
 	}

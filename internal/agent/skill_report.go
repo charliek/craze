@@ -19,6 +19,9 @@ const SkillModelOnly SkillState = "model-only"
 // and commands on disk: where it looks, what it finds, what state each is in
 // and what decided it. It is what `craze skill list` prints.
 type SkillReport struct {
+	// Workspace is the directory reported on. A provider key in it, or in a
+	// folder's path, is redacted.
+	Workspace string
 	// Folders is every place looked, in the order read: where two hold one
 	// name for the same source, the earlier wins.
 	Folders []SkillFolder
@@ -107,7 +110,13 @@ func NativeSkillReport(workspace, contentHome string, c ClaudeCompat, o SkillOve
 		display[strings.ToLower(r.Qualified)] = strings.ToLower(r.Display)
 	}
 
-	rep := SkillReport{Folders: scan.d.rec.folders, Notes: notes}
+	rep := SkillReport{Workspace: red.String(workspace), Notes: notes}
+	for _, f := range scan.d.rec.folders {
+		// The place is worth naming whatever it is called; what is in it under
+		// such a path is not shown (dropKeyBearing).
+		f.Path = red.String(f.Path)
+		rep.Folders = append(rep.Folders, f)
+	}
 	matched := map[string]bool{}
 	for _, e := range entries {
 		q := strings.ToLower(e.Plugin + ":" + e.Name)

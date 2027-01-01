@@ -293,7 +293,7 @@ func TestNativeReadsNoClaudeSkills(t *testing.T) {
 		},
 		map[string]string{
 			".claude/skills/user-only/SKILL.md":   skillDoc("user-only", "Claude's alone"),
-			".agents/skills/shared/SKILL.md":      skillDoc("shared", "kept in Claude's folder"),
+			".claude/skills/shared/SKILL.md":      skillDoc("shared", "kept in Claude's folder"),
 			".claude/skills/topic/deep/SKILL.md":  skillDoc("deep", "filed by topic"),
 			".claude/skills/synced/v1/x/SKILL.md": skillDoc("x", "Claude's snapshot"),
 			".claude/commands/mine.md":            commandFile("the user's", "body"),

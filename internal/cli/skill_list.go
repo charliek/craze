@@ -84,7 +84,7 @@ func runSkillList(cmd *cobra.Command, f skillListFlags) error {
 	}
 	rep := agent.NativeSkillReport(ws, "", compat, overrides)
 	out := skillListJSON{
-		Schema: skillListSchema, Provider: agent.NativeProvider().Name(), Workspace: ws,
+		Schema: skillListSchema, Provider: agent.NativeProvider().Name(), Workspace: rep.Workspace,
 		Config:  skillListConfig{Path: paths.ConfigPath(), Disabled: orEmpty(disabledSkillClasses(compat)), Problems: orEmpty(problems)},
 		Folders: orEmpty(rep.Folders), Skills: orEmpty(rep.Skills), Skipped: orEmpty(rep.Skipped),
 		NotRead: orEmpty(rep.NotRead), Unmatched: orEmpty(rep.Unmatched), Notes: orEmpty(rep.Notes),
@@ -164,6 +164,8 @@ func writeSkillList(w io.Writer, l skillListJSON, home string) error {
 				b.WriteString("  (a link, not followed in a project)")
 			case agent.FolderUnusable:
 				b.WriteString("  (not a folder, or a link that leads nowhere)")
+			case agent.FolderNoAccess:
+				b.WriteString("  (craze may not read it)")
 			}
 			b.WriteString("\n")
 		}
