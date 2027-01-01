@@ -318,7 +318,7 @@ func TestCompatToggles(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var lines []string
-			got := loadNativeContent(f.src, tc.compat, nil, func(m string) { lines = append(lines, m) })
+			got := loadNativeContent(f.src, tc.compat, nil, nil, func(m string) { lines = append(lines, m) })
 			wantNoLines(t, lines)
 			if docs := joinDocs(got.extras.Instructions); docs != tc.docs {
 				t.Errorf("documents %q, want %q", docs, tc.docs)
@@ -340,12 +340,12 @@ func TestCompatToggles(t *testing.T) {
 func TestCompatTogglesLeaveTheSourcesAlone(t *testing.T) {
 	f := compatTree(t)
 	before := f.src
-	loadNativeContent(f.src, ClaudeCompat{NoRules: true, NoSkills: true, NoCommands: true, NoPlugins: true}, nil, nil)
+	loadNativeContent(f.src, ClaudeCompat{NoRules: true, NoSkills: true, NoCommands: true, NoPlugins: true}, nil, nil, nil)
 	if f.src.Layout.Commands != before.Layout.Commands || f.src.Layout.Rules != before.Layout.Rules ||
 		len(f.src.Layout.SkillRoots) != len(before.Layout.SkillRoots) || f.src.Plugins != before.Plugins {
 		t.Fatalf("the toggles rewrote the caller's sources: %+v", f.src)
 	}
-	got := loadNativeContent(f.src, ClaudeCompat{}, nil, nil)
+	got := loadNativeContent(f.src, ClaudeCompat{}, nil, nil, nil)
 	if len(got.extras.Catalog) != 5 {
 		t.Fatalf("a second resolution found %d rows, want all five", len(got.extras.Catalog))
 	}

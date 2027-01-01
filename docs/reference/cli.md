@@ -671,7 +671,7 @@ stderr if it is still going after that.
 | `queue` | One change to craze's own message queue |
 | `foreign_turn` | A turn the agent started without a craze prompt, bracketed |
 | `compaction` | One end of a compaction of the session's context (native, or claude); `agent` as on `text` |
-| `notice` | One of Claude Code's notices on a claude session: `severity`, `title`, `description` |
+| `notice` | One of Claude Code's notices on a claude session, or craze's own that a skill you typed is [turned off](configuration.md#skill-switches-skillsoverrides): `severity`, `title`, `description` |
 | `step_retry` | A native step's model request failed and is being sent again; what its failed attempt streamed is not part of the answer ([below](#a-retried-step-in-the-stream)) |
 | `tool` | Tool call create/update, merged by id; `agent` as on `text`; a sub-agent tool also carries `task` |
 | `todos` | Todo list replace or merge |
@@ -753,7 +753,9 @@ reports no sizes: both counts are `0`, and a cancelled one carries
 
 `notice` is `{"type":"notice","severity":"…","title":"…","description":"…"}`:
 one of Claude Code's notices on a claude session — a hook's message, a
-background task it stopped, a model it fell back from. Each key but `type` is
+background task it stopped, a model it fell back from — or craze's own, on a
+native session, that a name you typed is a skill or command [turned
+off](configuration.md#skill-switches-skillsoverrides). Each key but `type` is
 omitted when empty.
 
 #### A retried step in the stream

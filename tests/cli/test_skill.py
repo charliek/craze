@@ -196,3 +196,45 @@ def test_skill_install_discovered_once_by_native_session(
     assert "# Skills and commands" in sent, sent
     assert sent.count("- craze (skill)") == 1, sent
     assert f"  Path: {canon_skill_md}" in sent, sent
+
+
+def _write_skill(root: Path, name: str, *extra: str) -> None:
+    (root / name).mkdir(parents=True)
+    front = "\n".join([f"name: {name}", f"description: about {name}", *extra])
+    (root / name / "SKILL.md").write_text(f"---\n{front}\n---\n\nBODY-OF-{name}\n", encoding="utf-8")
+
+
+def test_skill_overrides_reach_the_prompt_the_model_is_sent(
+    craze_bin: Path, tmp_path: Path, fixture_server: SSEFixture
+) -> None:
+    """[skills.overrides] end to end: what is off or manual is not in the
+    system prompt, a manual skill still runs when it is typed, and typing one
+    that is off sends the text alone and says so."""
+    fixture_server.set_ok(text_parts=["ok"])
+    craze_home = Path(os.environ["CRAZE_HOME"])
+    write_native_config(craze_home / "native", fixture_server.base_url)
+    (craze_home / "config.toml").write_text(
+        '[skills.overrides]\nbyhand = "manual"\ngone = "off"\nodd = "no"\n', encoding="utf-8"
+    )
+    ws = tmp_path / "ws"
+    for name in ("kept", "byhand", "gone", "odd"):
+        _write_skill(ws / ".agents" / "skills", name)
+    _write_skill(ws / ".claude" / "skills", "claudes")
+
+    proc = _run_craze(
+        craze_bin, "prompt", "--json", "--provider", "native", "--workspace", str(ws),
+        "/byhand\n/gone",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert 'skills.overrides."odd" is not' in proc.stderr
+    sent = fixture_server.requests[0]
+    system = _system_text(sent)
+    for name, listed in (("kept", True), ("odd", True), ("byhand", False), ("gone", False), ("claudes", False)):
+        assert (f"- {name} (skill)" in system) is listed, name
+    wire = json.dumps(sent.messages)
+    assert "BODY-OF-byhand" in wire
+    assert "BODY-OF-gone" not in wire
+    events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    notices = [e for e in events if e["type"] == "notice"]
+    assert [n["title"] for n in notices] == ["/gone is turned off"]
+    assert "craze skill set gone auto" in notices[0]["description"]

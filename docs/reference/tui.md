@@ -2179,7 +2179,9 @@ native's own `/compact`, another entry — claims that name, and under
 spelling. The menu's order stays builtins, then the session's own commands,
 then these rows, the same case-insensitive first-name-wins dedupe as
 everywhere else. `user-invocable: false` keeps an entry out of the menu, and
-it does not expand.
+it does not expand; so does turning it off in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides), and
+typing its name then leaves a line saying that it is off.
 
 Typing `:` is how you ask for a plugin's qualified spelling: `/git-c` finds
 `watch-pr` and `merge-pr` through the plugin's own name even when neither

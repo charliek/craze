@@ -214,7 +214,53 @@ there, move or link it into one of the folders above. The other providers
 not apply to them.
 
 `skills = false` under [`[compat.claude]`](#claude-content-compatclaude) turns
-all four folders off.
+all four folders off. To turn one skill off, see the next section.
+
+## Skill switches: `[skills.overrides]`
+
+The `[skills.overrides]` table in `config.toml` turns single skills and
+commands off, or keeps the model from starting them, in native sessions:
+
+```toml
+[skills.overrides]
+deploy             = "manual"   # runs only when you type /deploy
+"craze:craze"      = "off"      # one skill of a plugin
+pdf                = "off"      # your own and this project's pdf
+"project:pdf"      = "auto"     # but this project's stays on
+```
+
+| State | The model can start it | In the slash menu |
+|-------|------------------------|-------------------|
+| `"auto"` | yes | yes |
+| `"manual"` | no | yes |
+| `"off"` | no | no |
+
+A skill with no line is `"auto"`.
+
+- **Names.** A bare name covers this project's entry and your own. The full
+  names `project:<name>`, `user:<name>` and `<plugin>:<name>` cover one source,
+  and a full name's line beats a bare one's. A plugin's skill answers only to
+  its full name. Case does not matter.
+- **The table only takes away.** A skill whose own file says
+  `disable-model-invocation: true` or `user-invocable: false` stays that way
+  under `"auto"`.
+- **Turning one off renames nothing.** Two skills called `deploy` are
+  `/project:deploy` and `/user:deploy`, and turning one off leaves the other
+  under its full name. A skill of yours that another of the same name already
+  hides (in `.agents/skills` behind `.craze/skills`, say) does not come back.
+- **Typing the name of one that is off** sends your message to the model as
+  plain text, with a line saying that it is off and how to turn it on. A
+  message added to a turn already running gets no such line.
+- **Files under `.claude/commands`** are switched the same way, by the same
+  names.
+- **New sessions only.** A session's skills are settled when it starts or is
+  resumed.
+- A value that is none of the three is ignored, with a line on craze's
+  diagnostics, and a name that matches nothing does nothing.
+
+craze does not read Claude Code's own `skillOverrides` setting, and no other
+provider reads this table: grok, claude, antigravity and codex each have their
+own way to turn a skill off.
 
 ## Session index
 

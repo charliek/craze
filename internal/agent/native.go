@@ -203,7 +203,10 @@ type nativeSession struct {
 	// a row mid-session. Keeping the entries is what makes the expansion
 	// possible at all — a row carries a name and a description, the body is
 	// here.
-	plugins     []PluginEntry
+	plugins []PluginEntry
+	// offSkills is what [skills.overrides] turned off, set with plugins and
+	// never changed: a turn that types one says so (noteOffSkills).
+	offSkills   []offSkill
 	snap        Snapshot
 	titlePinned bool
 	// seedOwed says the session was created with a title its stream has not
@@ -799,6 +802,7 @@ func (s *nativeSession) start(context.Context) error {
 	s.efforts = efforts
 	s.recent = opened.recent
 	s.plugins = entries
+	s.offSkills = content.off
 	s.snap.Plugins = rows
 	s.snap.Models = infos
 	// The one command native advertises, /compact (plan 028 §3.12): the
@@ -1400,6 +1404,7 @@ func (s *nativeSession) open() (*harness.Session, nativeOpened, nativeLoad, erro
 	content := loadNativeContent(
 		nativeSources(hopts.Workspace, s.opts.ContentHome),
 		s.opts.Compat,
+		s.opts.SkillOverrides,
 		keys,
 		warn,
 	)
@@ -2354,6 +2359,7 @@ func (s *nativeSession) prompt(ctx context.Context, text string, rel chan struct
 	// entries they were resolved from have to be read together, or a prompt
 	// could expand a body under a name the menu means something else by.
 	refs := s.refsLocked(text)
+	offSkills := s.offSkills
 	sessionID := s.snap.SessionID
 	behindAWake := s.wakeEndingQueued
 	s.mu.Unlock()
@@ -2440,6 +2446,7 @@ func (s *nativeSession) prompt(ctx context.Context, text string, rel chan struct
 				break
 			}
 		}
+		s.noteOffSkills(turnCtx, hs, offSkillsTyped(text, offSkills))
 		res, err = hs.RunWith(turnCtx, sent, images, s.sink)
 	}
 	if seam := s.turnSeam; seam != nil {
@@ -2522,6 +2529,21 @@ func (s *nativeSession) noteRefusal(res harness.Result) {
 		return
 	}
 	s.emit(Event{Type: EventText, Text: refusalNote(res.RefusalCategory, s.textShown.Load())})
+}
+
+// noteOffSkills says, before the turn that typed them runs, which names did
+// nothing because [skills.overrides] turns them off: the user knows the name,
+// and without a word the model's answer to a bare "/deploy" looks like the
+// skill having failed.
+func (s *nativeSession) noteOffSkills(ctx context.Context, hs *harness.Session, typed []offSkill) {
+	safe := nativeSafe{red: hs.Redact}
+	for _, o := range typed {
+		n := o.notice()
+		n.Title, n.Description = safe.line(n.Title), safe.line(n.Description)
+		if !s.emitCtx(ctx, Event{Type: EventNotice, Notice: &n}) {
+			return
+		}
+	}
 }
 
 // refusalNote is noteRefusal's text: a paragraph of its own after shown text,

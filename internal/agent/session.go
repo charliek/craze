@@ -1392,6 +1392,11 @@ type Options struct {
 	// care gets; the CLI fills it from config.toml. Only a native session
 	// reads it — no other provider's content is craze's to turn off.
 	Compat ClaudeCompat
+	// SkillOverrides is craze's [skills.overrides] table: which skills and
+	// commands are off, or run only when typed. The zero value changes
+	// nothing. Only a native session reads it: every other provider's agent
+	// finds its own skills and has a switch of its own.
+	SkillOverrides SkillOverrides
 	// ProviderRetries is `provider_retries`, a native step's retry budget
 	// (harness.Options.ProviderRetries): nil is the harness's default. Only a
 	// native session reads it; an ACP agent keeps its own retries.

@@ -163,6 +163,9 @@ type nativeLoad struct {
 	// the same row, not because two runs of the resolver agree.
 	rows   []PluginCommand
 	extras harness.PromptExtras
+	// off is what the overrides table turned off (SkillOverrides.apply): in
+	// neither list above, and kept only so a turn that names one can say so.
+	off []offSkill
 	// personas are the sub-agent types the scan found, mapped for the harness
 	// (nativePersonas, plan 026 §3.4). They are a list of their own, read by the
 	// same run and never part of entries, rows or extras: the menu and the
@@ -171,13 +174,14 @@ type nativeLoad struct {
 }
 
 // loadNativeContent is that reading: the scan, the names, the instruction
-// documents and the catalog, under the toggles. keys are the provider keys a
+// documents and the catalog, under the toggles and then the per-entry states
+// of o ([skills.overrides]). keys are the provider keys a
 // catalog row's path may not hold; warn is craze's own diagnostics lane.
 //
 // Like everything it calls it is a pure function of src, the toggles and what
 // is on disk: no lock, no session state, no failure. A caller runs it before
 // the session exists.
-func loadNativeContent(src contentSources, c ClaudeCompat, keys []string, warn func(string)) nativeLoad {
+func loadNativeContent(src contentSources, c ClaudeCompat, o SkillOverrides, keys []string, warn func(string)) nativeLoad {
 	src = c.sources(src)
 	content := nativeLoad{}
 	entries, agents := discoverNativeContent(src, warn)
@@ -187,6 +191,9 @@ func loadNativeContent(src contentSources, c ClaudeCompat, keys []string, warn f
 	// false because there is no catalog still to arrive that could rename a
 	// row (§3.2).
 	content.rows = ResolvePluginNames(content.entries, nativeCommandNames(), false)
+	// The table's states, over the names just resolved and never before them
+	// (SkillOverrides.apply).
+	content.entries, content.rows, content.off = o.apply(content.entries, content.rows)
 	// The key gate, once, over the resolved list and before either projection
 	// is taken from it.
 	content.entries, content.rows = dropKeyBearing(content.entries, content.rows, keys, warn)

@@ -122,8 +122,10 @@ func (o *frameOpts) run(cmd *cobra.Command) error {
 		// Spelled out rather than left implicit: the frame runner never reads
 		// config.toml (the theme, above), so every [compat.claude] toggle is
 		// at its default here and a golden cannot depend on a table in the
-		// developer's own config (plan 022 §3.5).
-		Compat: agent.ClaudeCompat{},
+		// developer's own config (plan 022 §3.5). [skills.overrides] is the
+		// same.
+		Compat:         agent.ClaudeCompat{},
+		SkillOverrides: nil,
 	})
 
 	base := tui.Config{
@@ -198,12 +200,13 @@ func (o *frameOpts) seedAndResolve(cmd *cobra.Command, base tui.Config, ws strin
 			Interactive: true,
 			Provider:    &prov,
 			// The default, for the reason the session above spells it out.
-			Compat:        agent.ClaudeCompat{},
-			LoadSessionID: row.SessionID,
-			LoadModel:     row.Model,
-			LoadEffort:    row.Effort,
-			Title:         row.Title,
-			TitlePinned:   row.Pinned,
+			Compat:         agent.ClaudeCompat{},
+			SkillOverrides: nil,
+			LoadSessionID:  row.SessionID,
+			LoadModel:      row.Model,
+			LoadEffort:     row.Effort,
+			Title:          row.Title,
+			TitlePinned:    row.Pinned,
 		})
 	}
 	switch {

@@ -196,6 +196,7 @@ func (o *promptOpts) agentOptions(ws string, approval *agent.ApprovalPolicy, pro
 		Stderr:          o.stderr,
 		Provider:        prov,
 		Compat:          compatClaude(o.stderr),
+		SkillOverrides:  skillOverrides(o.stderr),
 		ProviderRetries: providerRetries(o.stderr),
 		OpenAITransport: openAITransport(o.stderr),
 		WebSearch:       tui.ConfigWebSearch(),
