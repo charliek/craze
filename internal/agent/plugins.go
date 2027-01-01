@@ -128,6 +128,9 @@ type pluginDiscovery struct {
 	seen        map[string]struct{}
 	nFiles      int
 	out         []PluginEntry
+	// rec writes down what this run read and passed over, for a report; nil,
+	// which is every session's, writes nothing (contentRecord).
+	rec *contentRecord
 
 	// agents is the persona list, native's alone (plan 026 §3.4, panel astra 9
 	// and CodeRabbit 2), and the four fields after it are its bookkeeping. It
@@ -160,6 +163,7 @@ func (d *pluginDiscovery) addPlugin(id, root string) {
 	if !pluginIDOK(id) || (d.skipID != nil && d.skipID(id)) {
 		return
 	}
+	d.rec.enter(root, FolderKindPlugin, id, FolderStoreClaude, true)
 	for _, e := range d.rootEntries(id, root) {
 		d.addEntry(e)
 	}
@@ -172,9 +176,11 @@ func (d *pluginDiscovery) addPlugin(id, root string) {
 func (d *pluginDiscovery) addEntry(e PluginEntry) {
 	key := strings.ToLower(e.Plugin + ":" + e.Name)
 	if _, ok := d.seen[key]; ok {
+		d.rec.shadowed(e)
 		return
 	}
 	d.seen[key] = struct{}{}
+	d.rec.kept(e)
 	d.out = append(d.out, e)
 }
 
@@ -422,14 +428,22 @@ func (d *pluginDiscovery) rootEntries(id, root string) []PluginEntry {
 	for _, name := range pluginMarkdownFiles(commands) {
 		path := filepath.Join(commands, name)
 		if data, ok := d.readFile(path); ok {
-			add(parsePluginCommand(path, data, d.parse))
+			e, parsed := parsePluginCommand(path, data, d.parse)
+			if !parsed {
+				d.rec.skip(path, SkipUnusable, "")
+			}
+			add(e, parsed)
 		}
 	}
 	skills := pluginSubdir(root, "skills")
 	for _, dir := range childDirs(skills) {
 		path := filepath.Join(skills, dir, "SKILL.md")
 		if data, ok := d.readFile(path); ok {
-			add(parsePluginSkill(path, data, d.parse))
+			e, parsed := parsePluginSkill(path, data, d.parse)
+			if !parsed {
+				d.rec.skip(path, SkipUnusable, "")
+			}
+			add(e, parsed)
 		}
 	}
 	if d.parse.Native && d.parse.Agents != "" {
@@ -566,17 +580,23 @@ func (d *pluginDiscovery) readFile(path string) ([]byte, bool) {
 }
 
 func (d *pluginDiscovery) readFileInDir(dir, name string) ([]byte, bool) {
+	path := filepath.Join(dir, name)
 	if d.nFiles >= maxPluginFiles {
+		if _, err := os.Lstat(path); err == nil {
+			d.rec.skip(path, SkipFileLimit, "")
+		}
 		return nil, false
 	}
 	f, info, ok := openRegularFilePinned(dir, name, maxPluginBytes)
 	if !ok {
+		d.rec.unread(path)
 		return nil, false
 	}
 	defer f.Close()
 	if d.dedupeFiles {
-		for _, seen := range d.files {
+		for i, seen := range d.files {
 			if os.SameFile(seen, info) {
+				d.rec.same(path, i)
 				return nil, false
 			}
 		}
@@ -584,10 +604,12 @@ func (d *pluginDiscovery) readFileInDir(dir, name string) ([]byte, bool) {
 	d.nFiles++
 	data, err := io.ReadAll(io.LimitReader(f, maxPluginBytes+1))
 	if err != nil || len(data) > maxPluginBytes {
+		d.rec.unread(path)
 		return nil, false
 	}
 	if d.dedupeFiles {
 		d.files = append(d.files, info)
+		d.rec.read(path)
 	}
 	return data, true
 }

@@ -164,12 +164,12 @@ func (n *nativeScan) reservedID(id string) bool {
 func (n *nativeScan) scanChain() {
 	for i := len(n.src.Chain) - 1; i >= 0; i-- {
 		dir := n.src.Chain[i]
-		n.readCommands(nativeSubdir(dir, n.src.Layout.Commands), nativeProjectID, dir)
+		n.readCommands(n.enter(dir, n.src.Layout.Commands, FolderKindCommands, nativeProjectID, FolderStoreClaude), nativeProjectID, dir)
 	}
 	for i := len(n.src.Chain) - 1; i >= 0; i-- {
 		dir := n.src.Chain[i]
 		for _, rel := range n.src.Layout.SkillRoots {
-			n.readSkillDirs(nativeSubdir(dir, rel), nativeProjectID, dir)
+			n.readSkillDirs(n.enter(dir, rel, FolderKindSkills, nativeProjectID, skillStore(rel)), nativeProjectID, dir)
 		}
 	}
 	// The chain's personas, innermost first like everything else it offers, so
@@ -214,14 +214,40 @@ func nativeSubdir(dir, rel string) string {
 // (os.SameFile). Claude's own <home>/.claude/skills is not read.
 func (n *nativeScan) scanUserRoot() {
 	if root := n.src.UserRoot; root != "" {
-		n.readCommands(nativeSubdir(root, n.src.Layout.UserCommands), nativeUserID, root)
+		n.readCommands(n.enter(root, n.src.Layout.UserCommands, FolderKindCommands, nativeUserID, FolderStoreClaude), nativeUserID, root)
 		if n.src.Personas {
 			n.d.readAgentDir(nativeSubdir(root, n.src.Layout.UserAgents), nativeUserID, root)
 		}
 	}
-	for _, root := range []string{n.src.UserCrazeRoot, n.src.UserAgentsRoot} {
-		n.readUserSkills(userSubdir(root, n.src.Layout.UserSkills), root)
+	for _, r := range []struct{ root, store string }{
+		{n.src.UserCrazeRoot, FolderStoreCraze},
+		{n.src.UserAgentsRoot, FolderStoreAgents},
+	} {
+		dir := userSubdir(r.root, n.src.Layout.UserSkills)
+		if r.root != "" && n.src.Layout.UserSkills != "" {
+			n.d.rec.enter(filepath.Join(r.root, n.src.Layout.UserSkills), FolderKindSkills, nativeUserID, r.store, dir != "")
+		}
+		n.readUserSkills(dir, r.root)
 	}
+}
+
+// enter is nativeSubdir, said to the run's record where it has one. A class
+// turned off has no name in the layout (ClaudeCompat.sources), so it is no
+// folder of this run's.
+func (n *nativeScan) enter(dir, rel, kind, source, store string) string {
+	sub := nativeSubdir(dir, rel)
+	if dir != "" && rel != "" {
+		n.d.rec.enter(filepath.Join(dir, rel), kind, source, store, sub != "")
+	}
+	return sub
+}
+
+// skillStore is who reads one of the layout's project skill roots.
+func skillStore(rel string) string {
+	if strings.HasPrefix(filepath.ToSlash(rel), ".craze/") {
+		return FolderStoreCraze
+	}
+	return FolderStoreAgents
 }
 
 // readCommands reads one flat command directory: commands/*.md and nothing
@@ -238,9 +264,12 @@ func (n *nativeScan) readCommands(dir, id, root string) {
 		if !ok {
 			continue
 		}
-		if e, parsed := parsePluginCommand(path, data, n.d.parse); parsed {
-			n.add(e, id, root)
+		e, parsed := parsePluginCommand(path, data, n.d.parse)
+		if !parsed {
+			n.d.rec.skip(path, SkipUnusable, "")
+			continue
 		}
+		n.add(e, id, root)
 	}
 }
 
@@ -251,6 +280,7 @@ func (n *nativeScan) readSkillDirs(dir, id, root string) {
 	if dir == "" {
 		return
 	}
+	n.d.rec.links(dir)
 	for _, sub := range childDirs(dir) {
 		n.readSkill(filepath.Join(dir, sub, "SKILL.md"), id, root)
 	}
@@ -334,9 +364,12 @@ func (n *nativeScan) readSkill(path, id, root string) {
 	if !ok {
 		return
 	}
-	if e, parsed := parsePluginSkill(path, data, n.d.parse); parsed {
-		n.add(e, id, root)
+	e, parsed := parsePluginSkill(path, data, n.d.parse)
+	if !parsed {
+		n.d.rec.skip(path, SkipUnusable, "")
+		return
 	}
+	n.add(e, id, root)
 }
 
 // add finishes one entry: the id and the root it was found under, then the

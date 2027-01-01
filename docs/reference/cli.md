@@ -3571,9 +3571,64 @@ and Hydrogen accept effort levels up to `xhigh`. The adapter’s Claude Opus and
 
 ## craze skill
 
-Manage craze's bundled agent skill (`SKILL.md` and `references/commands.md`).
-Bare `craze skill` prints help; an unknown subcommand exits 2 without echoing
-the argument.
+See which skills craze's own agent finds, and install craze's bundled agent
+skill. Bare `craze skill` prints help; an unknown subcommand exits 2 without
+echoing the argument.
+
+## craze skill list
+
+List the skills and commands a native session started in this directory would
+have, with each one's state, its folder, and what decided the state. It reads
+the disk the way a session does and starts nothing. The folders are in [Native
+skills](configuration.md#native-skills), and the states are set in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides). The
+other providers' agents find their own skills, which this does not show.
+
+```bash
+craze skill list
+craze skill list -C ~/src/app
+craze skill list --json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--dir`, `-C` | the current directory | The directory to list for |
+| `--json` | `false` | Print one JSON object |
+
+After the table come the folders craze looked in, the files it passed over and
+why, the skills that only Claude Code's own folders hold (craze does not read
+those), and the names in `[skills.overrides]` that match nothing here.
+
+With `--json`, stdout is one object. Every list in it is present, and empty
+rather than `null`:
+
+| Key | Holds |
+|-----|-------|
+| `schema` | `1`. New keys and values may appear under the same number |
+| `provider` | `native` |
+| `workspace` | The directory listed for, absolute |
+| `config` | `path` of the `config.toml` read; `disabled`, which of `skills`, `commands` and `plugins` [`[compat.claude]`](configuration.md#claude-content-compatclaude) turns off; `problems`, a line for each setting craze could not use |
+| `folders` | Every place craze looked, in order: `path`, `kind` (`skills`, `commands`, or `plugin` for an enabled plugin's directory), `source` (`project`, `user`, or the plugin's id), `store` (`craze` for craze alone, `agents` for the cross-agent folder, `claude` for Claude Code's) and `status` (`read`, `missing`, or `symlink` for a project's folder that is a link, which craze does not follow) |
+| `skills` | One object for each skill or command, below |
+| `skipped` | Files found and not used: `path`, `folder`, `reason` and, for the first two reasons, `by`, the file used instead. `reason` is `shadowed` (another of that name came first), `same-file` (reached already by another path), `unusable` (its name or contents), `unreadable` (a link, too large, or no permission), `symlink` (a link in a project's folder) or `file-limit` |
+| `notRead` | The `SKILL.md` files that only Claude Code's folders hold |
+| `unmatched` | The names in `[skills.overrides]` that match nothing here |
+
+Each of `skills` has:
+
+| Key | Holds |
+|-----|-------|
+| `id` | Its full name, `<source>:<name>`, which names it alone in `[skills.overrides]` |
+| `command` | What you type for it, such as `/deploy`; absent when typing does nothing |
+| `name`, `kind`, `source` | Its name, `skill` or `command`, and `project`, `user` or the plugin's id |
+| `description` | Its description, when it has one |
+| `path`, `folder` | Its file, and the `path` of the one of `folders` it was found in. A linked skill's file is where the link leads |
+| `state` | `auto`, `manual`, `off`, or `model-only` for a skill whose file hides it from the menu: the setting and the file's own frontmatter together |
+| `decidedBy` | What made the state so: `by` (`config` or `skill`) and `key`, the name in the table or the frontmatter key. Absent when nothing did |
+| `listed`, `described` | Whether the model is told of it, and whether with its description. A description over the size the prompt allows is left out, and so is a skill that has none |
+
+Exit codes: `0` on success, `1` on a failure to write, `2` on invalid flags or
+a directory that does not exist.
 
 ## craze skill install
 

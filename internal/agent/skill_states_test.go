@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -147,5 +148,115 @@ func TestNativeOffSkillTyped(t *testing.T) {
 	}
 	if got := firstUserText(t, f.models["test/a"].requests()[0]); got != draft {
 		t.Fatalf("the model was sent %q, want the draft as typed", got)
+	}
+}
+
+// TestNativeSkillReport holds the report to the session it describes: the same
+// names, the same model's list, and a reason for every file that is in neither.
+func TestNativeSkillReport(t *testing.T) {
+	home := map[string]string{
+		".agents/skills/review/SKILL.md":  skillDoc("review", "shared"),
+		".craze/skills/review/SKILL.md":   skillDoc("review", "craze's own"),
+		".agents/skills/long/SKILL.md":    skillDoc("long", strings.Repeat("word ", 100)),
+		".claude/skills/only/SKILL.md":    skillDoc("only", "Claude's alone"),
+		".agents/skills/a b:c/SKILL.md":   skillDoc("a b:c", "no one could type it"),
+		".agents/skills/noheart/SKILL.md": "---\nname: noheart\n---\n",
+	}
+	ws := map[string]string{
+		".agents/skills/quiet/SKILL.md":  skillDoc("quiet", "the model's", "user-invocable: false"),
+		".agents/skills/never/SKILL.md":  skillDoc("never", "no one's", "user-invocable: false", "disable-model-invocation: true"),
+		".agents/skills/review/SKILL.md": skillDoc("review", "the project's"),
+	}
+	o := SkillOverrides{"review": SkillOff, "project:review": SkillAuto, "quiet": SkillManual, "typo": SkillOff}
+	f := contentTree(t, ws, home)
+	link(t, f.home+"/.agents/skills/review", f.home+"/.claude/skills/linked")
+	load := loadNativeContent(f.src, ClaudeCompat{}, o, nil, nil)
+	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, o, nil)
+
+	var menu, model, all []string
+	for _, r := range visibleNativeRows(load.entries, load.rows) {
+		menu = append(menu, "/"+r.Display)
+	}
+	byID := map[string]ReportedSkill{}
+	var repMenu, repModel []string
+	for _, s := range rep.Skills {
+		byID[s.ID] = s
+		all = append(all, s.ID)
+		if s.Command != "" {
+			repMenu = append(repMenu, s.Command)
+		}
+		if s.Listed {
+			repModel = append(repModel, s.Path)
+		}
+	}
+	for _, r := range load.extras.Catalog {
+		model = append(model, r.Path)
+	}
+	wantStates(t, "the report's menu", repMenu, menu...)
+	wantStates(t, "the report's model list", repModel, model...)
+	wantStates(t, "the report", all, "project:quiet", "project:never", "project:review", "user:review", "user:long", "user:noheart")
+
+	for id, want := range map[string]struct {
+		state SkillState
+		by    string
+	}{
+		"project:review": {SkillAuto, "config project:review"},
+		"user:review":    {SkillOff, "config review"},
+		"project:quiet":  {SkillOff, "config quiet"},
+		"project:never":  {SkillOff, "skill disable-model-invocation"},
+		"user:long":      {SkillAuto, ""},
+	} {
+		got, by := byID[id], ""
+		if got.DecidedBy != nil {
+			by = got.DecidedBy.By + " " + got.DecidedBy.Key
+		}
+		if got.State != want.state || by != want.by {
+			t.Errorf("%s is %q by %q, want %q by %q", id, got.State, by, want.state, want.by)
+		}
+	}
+	if l := byID["user:long"]; !l.Listed || l.Described {
+		t.Errorf("a description over the prompt's size is listed=%t described=%t, want listed without it", l.Listed, l.Described)
+	}
+	reasons := map[string]string{}
+	for _, s := range rep.Skipped {
+		reasons[strings.TrimPrefix(s.Path, f.home+"/")] = s.Reason
+	}
+	if len(reasons) != 2 || reasons[".agents/skills/review/SKILL.md"] != SkipShadowed || reasons[".agents/skills/a b:c/SKILL.md"] != SkipUnusable {
+		t.Errorf("skipped is %v", reasons)
+	}
+	wantStates(t, "what only Claude's folders hold", rep.NotRead, f.home+"/.claude/skills/only/SKILL.md")
+	wantStates(t, "the names that match nothing", rep.Unmatched, "typo")
+	for _, folder := range rep.Folders {
+		if folder.Store == FolderStoreClaude && folder.Kind == FolderKindSkills {
+			t.Errorf("the report says craze reads %s", folder.Path)
+		}
+	}
+
+	if off := NativeSkillReport(f.workspace, f.home, ClaudeCompat{NoSkills: true, NoCommands: true, NoPlugins: true}, nil, nil); len(off.Folders)+len(off.Skills)+len(off.NotRead) != 0 {
+		t.Errorf("with every class off the report still has %+v", off)
+	}
+}
+
+// TestNativeSkillReportPassesOverProjectLinks: a link works in the user's own
+// folder and not in a project's, which is worth a word.
+func TestNativeSkillReportPassesOverProjectLinks(t *testing.T) {
+	f := contentTree(t, map[string]string{"elsewhere/one/SKILL.md": skillDoc("one", "d"), ".agents/skills/keep": "", ".craze/keep": ""}, nil)
+	link(t, f.workspace+"/elsewhere/one", f.workspace+"/.agents/skills/one")
+	link(t, f.workspace+"/elsewhere", f.workspace+"/.craze/skills")
+	rep := NativeSkillReport(f.workspace, f.home, ClaudeCompat{}, nil, nil)
+	if len(rep.Skills) != 0 || len(rep.Skipped) != 1 || rep.Skipped[0].Reason != SkipSymlink {
+		t.Fatalf("skills %v, skipped %+v, want the one link passed over", rep.Skills, rep.Skipped)
+	}
+	for _, folder := range rep.Folders {
+		if folder.Store == FolderStoreCraze && folder.Source == nativeProjectID && folder.Status != FolderSymlink {
+			t.Errorf("a linked folder is reported as %q", folder.Status)
+		}
+	}
+}
+
+func link(t *testing.T, to, at string) {
+	t.Helper()
+	if err := os.Symlink(to, at); err != nil {
+		t.Skipf("symlink: %v", err)
 	}
 }

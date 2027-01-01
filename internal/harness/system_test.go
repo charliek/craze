@@ -681,3 +681,38 @@ func TestFrozenInstructionKeyRefusesASwitch(t *testing.T) {
 		t.Errorf("control: a switch with a key the prompt does not hold = %v", err)
 	}
 }
+
+// TestFitCatalogMatchesTheRenderedCatalog: what FitCatalog says of each row is
+// what renderCatalog wrote, at both of its budgets.
+func TestFitCatalogMatchesTheRenderedCatalog(t *testing.T) {
+	rows := []CatalogRow{
+		{Name: "relative", Kind: "skill", Description: "d", Path: "skills/relative.md"},
+		{Name: "long", Kind: "skill", Description: "LONGTEXT " + strings.Repeat("x", maxRowText), Path: "/s/long.md"},
+	}
+	for i := 0; len(rows) < 400; i++ {
+		rows = append(rows, CatalogRow{Name: fmt.Sprintf("s%03d", i), Kind: "skill", Description: "TEXT" + strings.Repeat("y", 90), Path: fmt.Sprintf("/s/%03d.md", i)})
+	}
+	text := renderCatalog(rows, redact.New())
+	listed := 0
+	for i, fit := range FitCatalog(rows) {
+		if got := strings.Contains(text, "- "+rows[i].Name+" (skill)"); got != fit.Listed {
+			t.Fatalf("%s: listed in the prompt %t, FitCatalog says %t", rows[i].Name, got, fit.Listed)
+		}
+		if fit.Described && !fit.Listed {
+			t.Fatalf("%s is described and not listed", rows[i].Name)
+		}
+		if fit.Listed {
+			listed++
+		}
+	}
+	fits := FitCatalog(rows)
+	if fits[0].Listed || !fits[1].Listed || fits[1].Described || !fits[2].Described {
+		t.Fatalf("the first three rows are %+v", fits[:3])
+	}
+	if listed == 0 || listed >= len(rows)-1 {
+		t.Fatalf("%d of %d rows listed: the budget was not reached", listed, len(rows))
+	}
+	if got := FitCatalog(nil); len(got) != 0 {
+		t.Fatalf("no rows gave %v", got)
+	}
+}

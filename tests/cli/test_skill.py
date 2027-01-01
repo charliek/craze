@@ -238,3 +238,76 @@ def test_skill_overrides_reach_the_prompt_the_model_is_sent(
     notices = [e for e in events if e["type"] == "notice"]
     assert [n["title"] for n in notices] == ["/gone is turned off"]
     assert "craze skill set gone auto" in notices[0]["description"]
+
+
+def test_skill_list_reports_folders_states_and_what_was_passed_over(
+    craze_bin: Path, tmp_path: Path
+) -> None:
+    """`craze skill list --json`: the contract a tool that manages the folders
+    reads, with a file changed by nothing."""
+    home, craze_home = Path(os.environ["HOME"]), Path(os.environ["CRAZE_HOME"])
+    ws = tmp_path / "ws"
+    (ws / ".git").mkdir(parents=True)
+    _write_skill(ws / ".agents" / "skills", "deploy")
+    _write_skill(home / ".agents" / "skills", "deploy")
+    _write_skill(home / ".agents" / "skills", "pdf")
+    _write_skill(craze_home / "skills", "pdf")
+    _write_skill(craze_home / "skills", "shy", "disable-model-invocation: true")
+    _write_skill(home / ".claude" / "skills", "claudes")
+    craze_home.mkdir(exist_ok=True)
+    config = craze_home / "config.toml"
+    config.write_text('[skills.overrides]\n"user:deploy" = "off"\npdf = "manual"\nnope = "off"\nodd = 1\n', encoding="utf-8")
+    before = config.read_bytes()
+
+    proc = _run_craze(craze_bin, "skill", "list", "-C", str(ws), "--json")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr == ""
+    got = json.loads(proc.stdout)
+    assert config.read_bytes() == before
+    assert (got["schema"], got["provider"], got["workspace"]) == (1, "native", str(ws))
+    assert got["config"]["path"] == str(config)
+    assert got["config"]["disabled"] == []
+    assert len(got["config"]["problems"]) == 1
+
+    folders = [(f["kind"], f["source"], f["store"], f["status"], f["path"]) for f in got["folders"]]
+    assert folders == [
+        ("commands", "project", "claude", "missing", str(ws / ".claude" / "commands")),
+        ("skills", "project", "craze", "missing", str(ws / ".craze" / "skills")),
+        ("skills", "project", "agents", "read", str(ws / ".agents" / "skills")),
+        ("commands", "user", "claude", "missing", str(home / ".claude" / "commands")),
+        ("skills", "user", "craze", "read", str(craze_home / "skills")),
+        ("skills", "user", "agents", "read", str(home / ".agents" / "skills")),
+    ]
+    skills = {s["id"]: s for s in got["skills"]}
+    assert {i: (s["state"], s.get("command"), s.get("decidedBy"), s["listed"]) for i, s in skills.items()} == {
+        "project:deploy": ("auto", "/project:deploy", None, True),
+        "user:deploy": ("off", None, {"by": "config", "key": "user:deploy"}, False),
+        "user:pdf": ("manual", "/pdf", {"by": "config", "key": "pdf"}, False),
+        "user:shy": ("manual", "/shy", {"by": "skill", "key": "disable-model-invocation"}, False),
+    }
+    assert {s["folder"] for s in got["skills"]} <= {f["path"] for f in got["folders"]}
+    assert got["skipped"] == [{
+        "path": str(home / ".agents" / "skills" / "pdf" / "SKILL.md"),
+        "folder": str(home / ".agents" / "skills"),
+        "reason": "shadowed",
+        "by": str(craze_home / "skills" / "pdf" / "SKILL.md"),
+    }]
+    assert got["notRead"] == [str(home / ".claude" / "skills" / "claudes" / "SKILL.md")]
+    assert got["unmatched"] == ["nope"]
+
+    words = _run_craze(craze_bin, "skill", "list", "-C", str(ws))
+    assert words.returncode == 0, words.stderr
+    for want in ("manual", "/pdf", "config.toml: pdf", "(not there)", "~/.claude/skills/claudes", "nope"):
+        assert want in words.stdout, want
+
+    missing = _run_craze(craze_bin, "skill", "list", "-C", str(tmp_path / "nowhere"))
+    assert missing.returncode == 2
+
+
+def test_skill_list_is_empty_lists_and_not_null(craze_bin: Path, tmp_path: Path) -> None:
+    proc = _run_craze(craze_bin, "skill", "list", "-C", str(tmp_path), "--json")
+    assert proc.returncode == 0, proc.stderr
+    got = json.loads(proc.stdout)
+    for key in ("skills", "skipped", "notRead", "unmatched"):
+        assert got[key] == [], key
+    assert got["config"]["disabled"] == [] and got["config"]["problems"] == []

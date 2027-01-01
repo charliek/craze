@@ -57,7 +57,9 @@ skills](../reference/configuration.md#native-skills)). It no longer reads
   sessions.** To keep it, move it into `.agents/skills`, where other agents
   find it too, or into `.craze/skills` for craze alone. Under your home
   directory a link works as well:
-  `ln -s ~/.claude/skills/<name> ~/.craze/skills/<name>`.
+  `ln -s ~/.claude/skills/<name> ~/.craze/skills/<name>`. [`craze skill
+  list`](../reference/cli.md#craze-skill-list) names the skills that only
+  Claude's folders hold.
 - Your own skills are read one folder deep: `~/.agents/skills/<name>/SKILL.md`,
   not `~/.agents/skills/<topic>/<name>/SKILL.md`. craze used to walk
   `~/.claude/skills` deeper than that.

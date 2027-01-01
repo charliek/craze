@@ -446,6 +446,14 @@ func ConfigCompatClaude() (agent.ClaudeCompat, []string) {
 	return c, why
 }
 
+// ConfigProblem is why craze cannot read config.toml at all, nil when it can or
+// when there is none. Every setting reads as its default over such a file, so a
+// command that reports what the settings come to says this beside them.
+func ConfigProblem() error {
+	_, err := readConfig()
+	return err
+}
+
 // ConfigSkillOverrides is the [skills.overrides] table — one skill or command
 // name to "auto", "manual" or "off" (agent.SkillState) — and the lines to say
 // about it. An absent table and a config craze cannot read change nothing.

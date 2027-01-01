@@ -255,6 +255,8 @@ A skill with no line is `"auto"`.
   names.
 - **New sessions only.** A session's skills are settled when it starts or is
   resumed.
+- [`craze skill list`](cli.md#craze-skill-list) shows every skill with its
+  state and what decided it.
 - A value that is none of the three is ignored, with a line on craze's
   diagnostics, and a name that matches nothing does nothing.
 
