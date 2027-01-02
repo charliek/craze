@@ -495,6 +495,7 @@ func TestALateEndingDoesNotErrorTheTurnThatFollowedIt(t *testing.T) {
 	failing, second := scriptFailed(errors.New("boom")).held(), scriptHeld()
 	m = startScripted(t, m, sess, "one", failing)
 	sess.Script(second)
+	settled := pumpAwaitEvent(t, m, turnEnded(m.turnID))
 
 	failing.Release()
 	// Stops on the EventError, which is published before the continuation
@@ -504,8 +505,9 @@ func TestALateEndingDoesNotErrorTheTurnThatFollowedIt(t *testing.T) {
 	stale := m.turnID
 
 	// Enter from the error state, before the ending is applied: the engine has
-	// settled by now — it is what freed the prompt slot — but the model has not
-	// heard, so this is precisely the window.
+	// settled — the reader has its ending, which is what freed the prompt slot —
+	// but the model has not heard, so this is precisely the window.
+	awaitBarrier(t, settled, "the engine settling the failed turn")
 	m = pumpEnter(t, m, "two")
 	if m.status != statusWorking {
 		t.Fatalf("the second turn did not start from the error state: %s", m.status)
