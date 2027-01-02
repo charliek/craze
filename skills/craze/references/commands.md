@@ -116,3 +116,7 @@ Craze exits 4 for a review that needs input.
 ## Skills on `native`
 
 `craze skill list` shows the skills and commands a native session in this directory would have, each with its state, its folder and what decided the state; `--json` prints the folders craze reads too, and `-C <dir>` asks about another directory. `craze skill set <name> off` turns one off for new sessions, `manual` keeps it for when the user types its name, and `auto` puts it back; `--dry-run` only says what would change. Change a skill's state only when the user asks for it. Both commands need a craze newer than 0.7.0. The other providers' agents find their own skills.
+
+## This skill's installed copy
+
+`craze skill status` says whether the copy that `craze skill install` wrote was edited or is out of date, and `--json` gives the command that updates it. `craze skill uninstall` removes the copy and its Claude Code link; run it only when the user asks. Both need a craze newer than 0.7.0.

@@ -32,6 +32,8 @@ type skillInstallOpts struct {
 	// testHookBeforeLink runs after canonDir has been swapped into place and
 	// before linkPath is committed, so tests can verify two-destination rollback.
 	testHookBeforeLink func() error
+	// testHookAfterMove runs after an uninstall has moved from to to.
+	testHookAfterMove func(from, to string) error
 }
 
 type skillInstallResult struct {
@@ -83,6 +85,34 @@ func loadEmbeddedSkillFiles(fsys fs.FS, root string) ([]embeddedSkillFile, error
 	return files, nil
 }
 
+// skillPlaces is where one scope keeps a skill and the Claude link to it.
+type skillPlaces struct {
+	base, scope                        string
+	agentsRoot, agentsSkills, canonDir string
+	claudeRoot, claudeSkills, linkPath string
+}
+
+func resolveSkillPlaces(opts skillInstallOpts) (skillPlaces, error) {
+	scope, base := "user", strings.TrimSpace(opts.Home)
+	if opts.Project {
+		scope, base = "project", opts.Cwd
+	}
+	if !filepath.IsAbs(base) {
+		if opts.Project {
+			return skillPlaces{}, errors.New("cannot determine an absolute working directory for --project")
+		}
+		return skillPlaces{}, errors.New("HOME is not set to an absolute path")
+	}
+	base = filepath.Clean(base)
+	agentsRoot, claudeRoot := filepath.Join(base, ".agents"), filepath.Join(base, ".claude")
+	agentsSkills, claudeSkills := filepath.Join(agentsRoot, "skills"), filepath.Join(claudeRoot, "skills")
+	return skillPlaces{
+		base: base, scope: scope,
+		agentsRoot: agentsRoot, agentsSkills: agentsSkills, canonDir: filepath.Join(agentsSkills, opts.SkillName),
+		claudeRoot: claudeRoot, claudeSkills: claudeSkills, linkPath: filepath.Join(claudeSkills, opts.SkillName),
+	}, nil
+}
+
 func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 	skillName := opts.SkillName
 	if skillName == "" {
@@ -96,24 +126,16 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 		return skillInstallResult{}, errors.New("--claude and --no-claude cannot be combined")
 	}
 
-	var base, scope string
-	var wantClaude bool
-	if opts.Project {
-		scope = "project"
-		base = opts.Cwd
-		if base == "" || !filepath.IsAbs(base) {
-			return skillInstallResult{}, errors.New("cannot determine an absolute working directory for --project")
-		}
-		wantClaude = opts.Claude
-	} else {
-		scope = "user"
-		base = strings.TrimSpace(opts.Home)
-		if base == "" || !filepath.IsAbs(base) {
-			return skillInstallResult{}, errors.New("HOME is not set to an absolute path")
-		}
-		wantClaude = !opts.NoClaude
+	opts.SkillName = skillName
+	at, err := resolveSkillPlaces(opts)
+	if err != nil {
+		return skillInstallResult{}, err
 	}
-	base = filepath.Clean(base)
+	base, scope := at.base, at.scope
+	wantClaude := !opts.NoClaude
+	if opts.Project {
+		wantClaude = opts.Claude
+	}
 
 	files, err := loadEmbeddedSkillFiles(opts.FS, skillRoot)
 	if err != nil {
@@ -124,13 +146,8 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 		fileNames[i] = f.Rel
 	}
 
-	agentsRoot := filepath.Join(base, ".agents")
-	agentsSkills := filepath.Join(agentsRoot, "skills")
-	canonDir := filepath.Join(agentsSkills, skillName)
-
-	claudeRoot := filepath.Join(base, ".claude")
-	claudeSkills := filepath.Join(claudeRoot, "skills")
-	linkPath := filepath.Join(claudeSkills, skillName)
+	agentsRoot, agentsSkills, canonDir := at.agentsRoot, at.agentsSkills, at.canonDir
+	claudeRoot, claudeSkills, linkPath := at.claudeRoot, at.claudeSkills, at.linkPath
 
 	// 1. Pre-flight parent checks (all-or-nothing before any write).
 	if err := checkInstallParents(agentsRoot, agentsSkills, opts.Project); err != nil {
@@ -179,7 +196,7 @@ func installSkill(opts skillInstallOpts) (skillInstallResult, error) {
 		}
 		canonState = canonReplaceable
 	default:
-		managed, unchanged, merr := inspectExistingCanonDir(canonDir, files)
+		managed, unchanged, merr := inspectExistingCanonDir(canonDir, files, skillMarkerText(opts.Version, files))
 		if merr != nil {
 			if !opts.Force {
 				return skillInstallResult{}, fmt.Errorf("inspect %s: %w", canonDir, merr)
@@ -566,12 +583,12 @@ func sameResolvedDir(a, b string) bool {
 	return ea == nil && eb == nil && sa.IsDir() && sb.IsDir() && os.SameFile(sa, sb)
 }
 
-func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed bool, unchanged bool, err error) {
+func inspectExistingCanonDir(dir string, files []embeddedSkillFile, marker string) (managed bool, unchanged bool, err error) {
 	expected := make(map[string][]byte, len(files))
 	for _, f := range files {
 		expected[f.Rel] = f.Data
 	}
-	hasMarker := false
+	hasMarker, markerCurrent := false, false
 	hasExtra := false
 	hasAnyEntry := false
 	seen := make(map[string][]byte, len(files))
@@ -602,6 +619,8 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 				return nil
 			}
 			hasMarker = true
+			mark, rerr := readRegularCapped(p, 1<<20)
+			markerCurrent = rerr == nil && string(mark) == marker
 			return nil
 		}
 		if _, ok := expected[rel]; !ok {
@@ -633,7 +652,7 @@ func inspectExistingCanonDir(dir string, files []embeddedSkillFile) (managed boo
 		}
 		return false, false, nil
 	}
-	if len(seen) != len(expected) {
+	if !markerCurrent || len(seen) != len(expected) {
 		return true, false, nil
 	}
 	for rel, want := range expected {
@@ -664,8 +683,8 @@ func stageSkillDir(parentDir string, files []embeddedSkillFile, ver string) (str
 			return "", fmt.Errorf("write %s: %w", f.Rel, err)
 		}
 	}
-	marker := fmt.Sprintf("managed by craze skill install (%s)\n", ver)
-	if err := os.WriteFile(filepath.Join(stage, skillManagedMarker), []byte(marker), 0o644); err != nil {
+	marker := []byte(skillMarkerText(ver, files))
+	if err := os.WriteFile(filepath.Join(stage, skillManagedMarker), marker, 0o644); err != nil {
 		_ = os.RemoveAll(stage)
 		return "", fmt.Errorf("write marker: %w", err)
 	}

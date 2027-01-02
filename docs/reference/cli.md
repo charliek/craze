@@ -3571,8 +3571,8 @@ and Hydrogen accept effort levels up to `xhigh`. The adapter’s Claude Opus and
 
 ## craze skill
 
-See which skills craze's own agent finds, and install craze's bundled agent
-skill. Bare `craze skill` prints help; an unknown subcommand exits 2 without
+See which skills craze's own agent finds, and install, check or remove craze's
+bundled agent skill. Bare `craze skill` prints help; an unknown subcommand exits 2 without
 echoing the argument.
 
 ## craze skill list
@@ -3709,8 +3709,86 @@ Code plugin is also enabled in `~/.claude/settings.json` during a user-scope
 install with a Claude symlink, `note` (and a stderr note in human mode) points
 out `--no-claude`.
 
+The copy's `.craze-managed` marker names the craze version that wrote it and
+holds a SHA-256 of the files beside it, which [`craze skill
+status`](#craze-skill-status) compares them with.
+
 Exit codes: `0` on success, `1` on conflict or filesystem failure, `2` on
 invalid flags or arguments.
+
+## craze skill status
+
+Say whether craze's bundled skill is installed, which version wrote it, and
+whether it was edited or is outdated. It looks where
+[`craze skill install`](#craze-skill-install) writes, and changes nothing.
+
+```bash
+craze skill status
+craze skill status --project
+craze skill status --json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--project` | `false` | Look in the current directory instead of `$HOME`. |
+| `--json` | `false` | Print one JSON object describing what is installed (or the error object). |
+
+With `--json`, stdout is the object that every CLI with a skill prints, so
+another program can read them all the same way:
+
+| Key | Meaning |
+|-----|---------|
+| `cli`, `version` | `craze`, and this craze's version |
+| `scope` | `user` or `project` |
+| `skills` | One object, below |
+| `update` | The command that brings the copy up to date, as an array. It keeps the scope, and for an installed copy it leaves the Claude Code link as it is, made or not |
+| `remove` | The command that removes the copy, as an array |
+
+Its one object in `skills` has:
+
+| Key | Meaning |
+|-----|---------|
+| `skill` | `craze` |
+| `state` | `managed` (it has craze's marker), `missing`, or `unmanaged` (something else is there) |
+| `dir` | Where the skill is, or would be |
+| `link` | The Claude Code link, when it leads to `dir` |
+| `installed_version` | The version that wrote the copy. Only when managed, as are the next two |
+| `edited` | Whether the files differ from what was written. `null` when the marker is from before the SHA-256 and the files differ from this version's, because nothing shows whose change that is |
+| `outdated` | Whether this craze ships other files than were written, or, without the SHA-256, than are there. A new version with the same files is not outdated |
+
+Exit codes: `0` whatever it finds, `1` when it cannot look, `2` on invalid
+flags or arguments.
+
+## craze skill uninstall
+
+Remove the copy that `craze skill install` wrote, and the Claude Code link that
+leads to it or to where it was. A link that leads anywhere else stays, and so
+do your other skills.
+
+```bash
+craze skill uninstall
+craze skill uninstall --project
+craze skill uninstall --force
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--project` | `false` | Remove it from the current directory instead of `$HOME`. |
+| `--force` | `false` | Remove the copy even if it was edited, or may have been. |
+| `--json` | `false` | Print one JSON object describing what was removed (or the error object). |
+
+It never removes a copy that craze did not write, even with `--force`. The copy
+and the link are checked before anything changes, moved out of the folders
+agents read, and checked again before they are deleted. A failure on the way
+puts both back.
+
+With `--json`, stdout has `cli`, `version`, `scope` and `skills`, whose one
+object has `skill`, `status` (`removed`, or `absent` when there was nothing),
+`dir`, and `link` when a link was removed. `note` names anything that could not
+be deleted after the move.
+
+Exit codes: `0` when it is gone, also when it was never there, `1` on a refusal
+or a filesystem failure, `2` on invalid flags or arguments.
 
 ## craze version
 
