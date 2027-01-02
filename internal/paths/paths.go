@@ -95,6 +95,14 @@ func CrazeDir() string {
 	return filepath.Join(home, crazeDirName)
 }
 
+// AbsCrazeDir is CrazeDir made absolute once, for a caller that reads content
+// out of it and must not follow a later change of working directory (the
+// native provider's <craze dir>/skills). "" when CrazeDir is "" or the working
+// directory cannot be read.
+func AbsCrazeDir() string {
+	return absInCrazeDir("")
+}
+
 // ConfigPath is where the persisted settings live, or "" when CrazeDir is "".
 func ConfigPath() string {
 	return inCrazeDir(configName)

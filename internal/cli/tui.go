@@ -346,6 +346,7 @@ func sessionOptions(f *tuiFlags, ws, mode string, stderr, diag io.Writer, env []
 		Interactive:     true,
 		Provider:        &p,
 		Compat:          compatClaude(diag),
+		SkillOverrides:  skillOverrides(diag),
 		ProviderRetries: providerRetries(diag),
 		OpenAITransport: openAITransport(diag),
 		WebSearch:       tui.ConfigWebSearch(),

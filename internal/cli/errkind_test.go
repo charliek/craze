@@ -121,6 +121,7 @@ var internalFailureSites = []string{
 	`sessionflags.go: exitf "craze: %v"`,
 	`skill_cmd.go: exitError msg`,
 	`skill_cmd.go: exitf "%s"`,
+	`skill_list.go: exitf "%s: working directory: %s"`,
 	`tui.go: exitf "%s"`,
 	`tui.go: exitf "%s: %v"`,
 	`turnresult.go: exitf "%s: %s"`,

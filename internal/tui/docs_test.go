@@ -82,7 +82,10 @@ func TestTUIReferenceNamesEveryBuiltinSlashCommand(t *testing.T) {
 //     [compat.claude] table's keys, and AgentBinKeys is [agents]'s;
 //   - in ConfigWebSearch, a string-literal index of any map but the config
 //     map is a [websearch] key: `websearch` is a bool or a table
-//     (boolOrTable), read once from the config map and then as a table.
+//     (boolOrTable), read once from the config map and then as a table;
+//   - in ConfigSkillOverrides, a string-literal index of any map but the
+//     config map is a table under [skills]. Its keys are the user's skills'
+//     names, so only the table itself has to be documented.
 //
 // Any other string-keyed index in the file is not a config key and is
 // ignored. A key the scrape cannot read as a literal (a non-literal index of
@@ -151,6 +154,7 @@ func configKeys(t *testing.T) (top []string, tables map[string][]string) {
 			}
 			inCompat := d.Name.Name == "ConfigCompatClaude"
 			inWeb := d.Name.Name == "ConfigWebSearch"
+			inSkills := d.Name.Name == "ConfigSkillOverrides"
 			// The config map variables of this function.
 			cfgVars := map[string]bool{}
 			ast.Inspect(d.Body, func(n ast.Node) bool {
@@ -175,6 +179,12 @@ func configKeys(t *testing.T) (top []string, tables map[string][]string) {
 							}
 						} else {
 							unseen(x.Pos(), "non-literal [websearch] key")
+						}
+						return true
+					}
+					if ok && !cfgVars[id.Name] && inSkills {
+						if s, ok := str(x.Index); ok {
+							tables["skills."+s] = nil
 						}
 						return true
 					}
@@ -229,6 +239,9 @@ func configKeys(t *testing.T) (top []string, tables map[string][]string) {
 	if len(tables["compat.claude"]) < 6 || len(tables["agents"]) < 2 ||
 		!slices.Equal(tables["websearch"], []string{"provider"}) || !slices.Contains(top, "websearch") {
 		t.Fatalf("config.go scrape lost a table's keys: %v", tables)
+	}
+	if _, ok := tables["skills.overrides"]; !ok {
+		t.Fatalf("config.go scrape lost [skills.overrides]: %v", tables)
 	}
 	return top, tables
 }
@@ -305,7 +318,7 @@ func TestConfigurationReferenceNamesEveryConfigKey(t *testing.T) {
 	doc := readDoc(t, "docs", "reference", "configuration.md")
 	top, tables := configKeys(t)
 	for _, k := range top {
-		if _, isTable := tables[k]; (isTable && !boolOrTable[k]) || k == "compat" {
+		if _, isTable := tables[k]; (isTable && !boolOrTable[k]) || k == "compat" || k == "skills" {
 			continue // a table: checked below, by its own section
 		}
 		if !mentionsKey(doc, k) {

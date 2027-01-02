@@ -273,6 +273,37 @@ func renderCatalog(rows []CatalogRow, red *redact.Replacer) string {
 	return catalogHeading + "\n\n" + catalogPreamble + "\n" + fitRows(blocks, 0, maxCatalogRows)
 }
 
+// CatalogFit is what of one catalog row the budgets let into the prompt.
+type CatalogFit struct {
+	// Listed is the row itself: its name and its path.
+	Listed bool
+	// Described is its description and when-to-use as well. A listed row
+	// without them is over maxRowText.
+	Described bool
+}
+
+// FitCatalog is, for each of rows in order, what renderCatalog would show the
+// model of it, so a report can say what a skill's own text costs it without a
+// session to read the prompt of.
+func FitCatalog(rows []CatalogRow) []CatalogFit {
+	out := make([]CatalogFit, len(rows))
+	red := redact.New()
+	var (
+		blocks []string
+		at     []int
+	)
+	for i, r := range rows {
+		if s := renderRow(r, red); s != "" {
+			blocks, at = append(blocks, s), append(at, i)
+		}
+	}
+	keep, _ := fitCount(blocks, 0, maxCatalogRows)
+	for _, i := range at[:keep] {
+		out[i] = CatalogFit{Listed: true, Described: len(foldLine(rows[i].Description))+len(foldLine(rows[i].WhenToUse)) <= maxRowText}
+	}
+	return out
+}
+
 // renderRow is one row's block of lines, or "" when the row cannot be listed.
 //
 // A row is a pointer: its whole value to the model is that the name can be
@@ -324,6 +355,13 @@ func renderRow(r CatalogRow, red *redact.Replacer) string {
 // with the line that would then be written, not without it. The catalog hides
 // nothing and passes maxCatalogRows.
 func fitRows(blocks []string, hidden, limit int) string {
+	keep, more := fitCount(blocks, hidden, limit)
+	return strings.Join(blocks[:keep], "") + more
+}
+
+// fitCount is fitRows' arithmetic: how many of blocks fit, and the line that
+// counts the rest, "" when nothing was left out.
+func fitCount(blocks []string, hidden, limit int) (int, string) {
 	total := 0
 	for _, b := range blocks {
 		total += len(b)
@@ -337,12 +375,12 @@ func fitRows(blocks []string, hidden, limit int) string {
 			more = fmt.Sprintf("… and %d more\n", n)
 		}
 		if total+len(more) <= limit {
-			return strings.Join(blocks[:keep], "") + more
+			return keep, more
 		}
 	}
 	// Unreachable while the budget is kilobytes and the line is bytes; it is
 	// here so the function has no case that returns more than the budget.
-	return fmt.Sprintf("… and %d more\n", len(blocks)+hidden)
+	return 0, fmt.Sprintf("… and %d more\n", len(blocks)+hidden)
 }
 
 // cutToBudget is text within limit bytes, with truncatedLine in place of what

@@ -53,7 +53,7 @@ func installPack(t *testing.T, home, workspace string, files map[string]string) 
 // would give the harness, with every line it wrote.
 func (f contentFixture) discoverPersonas(c ClaudeCompat, keys ...string) ([]harness.Persona, []string) {
 	var lines []string
-	load := loadNativeContent(f.src, c, keys, func(msg string) { lines = append(lines, msg) })
+	load := loadNativeContent(f.src, c, nil, keys, func(msg string) { lines = append(lines, msg) })
 	return load.personas, lines
 }
 
@@ -188,7 +188,7 @@ func TestNativePersonaSources(t *testing.T) {
 		sub := writeTree(t, filepath.Join(repo, "service"), map[string]string{
 			".claude/agents/dup.md": personaDoc("dup", "from the subdirectory"),
 		})
-		load := loadNativeContent(resolveNativeSources(sub, ""), ClaudeCompat{}, nil, nil)
+		load := loadNativeContent(resolveNativeSources(sub, ""), ClaudeCompat{}, nil, nil, nil)
 		wantPersonas(t, load.personas, "dup", "root")
 		if load.personas[0].Description != "from the subdirectory" {
 			t.Fatalf("dup is %+v, want the subdirectory's", load.personas[0])
@@ -255,11 +255,11 @@ func TestPersonaNamespaceSeparate(t *testing.T) {
 	f := contentTree(t,
 		map[string]string{
 			".claude/commands/review.md":     commandFile("the project's command", "body"),
-			".claude/skills/review/SKILL.md": skillDoc("review", "the project's skill"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "the project's skill"),
 			".claude/agents/review.md":       personaDoc("review", "the project's persona"),
 		},
 		map[string]string{
-			".claude/skills/review/SKILL.md": skillDoc("review", "the user's skill"),
+			".agents/skills/review/SKILL.md": skillDoc("review", "the user's skill"),
 		})
 	installPack(t, f.home, f.workspace, map[string]string{
 		"commands/review.md": commandFile("the plugin's command", "body"),
@@ -267,7 +267,7 @@ func TestPersonaNamespaceSeparate(t *testing.T) {
 	})
 
 	var lines []string
-	load := loadNativeContent(f.src, ClaudeCompat{}, nil, func(msg string) { lines = append(lines, msg) })
+	load := loadNativeContent(f.src, ClaudeCompat{}, nil, nil, func(msg string) { lines = append(lines, msg) })
 	wantNoLines(t, lines)
 	wantNames(t, load.entries, "project:review", "user:review", "pack:review")
 	if load.entries[0].Kind != PluginKindCommand || load.entries[1].Kind != PluginKindSkill || load.entries[2].Kind != PluginKindCommand {
@@ -297,7 +297,7 @@ func TestNativeCatalogUnchangedByAgents(t *testing.T) {
 	ws := writeTree(t, filepath.Join(base, "ws"), map[string]string{
 		"CLAUDE.md":                     "Run make lint.\n",
 		".claude/commands/ship.md":      commandFile("ship it", "Ship $ARGUMENTS."),
-		".claude/skills/build/SKILL.md": skillDoc("build", "build the thing"),
+		".agents/skills/build/SKILL.md": skillDoc("build", "build the thing"),
 	})
 	gitDir(t, ws)
 	home := writeTree(t, filepath.Join(base, "home"), nil)
@@ -317,14 +317,14 @@ func TestNativeCatalogUnchangedByAgents(t *testing.T) {
 		reqs := f.models["test/a"].requests()
 		return reqs[len(reqs)-1]
 	}
-	before := loadNativeContent(src, ClaudeCompat{}, nil, nil)
+	before := loadNativeContent(src, ClaudeCompat{}, nil, nil, nil)
 	first := startTrees(t, f, Options{}, ws, home)
 	firstCall := request(first)
 
 	writeTree(t, install, map[string]string{
 		"agents/review.md": personaDoc("review", "a persona named like the command", "tools: Read"),
 	})
-	after := loadNativeContent(src, ClaudeCompat{}, nil, nil)
+	after := loadNativeContent(src, ClaudeCompat{}, nil, nil, nil)
 	second := startTrees(t, f, Options{}, ws, home)
 	secondCall := request(second)
 
@@ -561,7 +561,7 @@ func TestPersonaToolsFailClosed(t *testing.T) {
 // its own discovery reads them again: the harness keeps them to itself.
 func (c *nativeContent) personasOffered(t *testing.T) map[string]harness.Persona {
 	t.Helper()
-	load := loadNativeContent(resolveNativeSources(c.ws, c.home), c.opts.Compat, nil, nil)
+	load := loadNativeContent(resolveNativeSources(c.ws, c.home), c.opts.Compat, nil, nil, nil)
 	out := make(map[string]harness.Persona, len(load.personas))
 	for _, p := range load.personas {
 		out[p.Name] = p
@@ -586,10 +586,10 @@ func TestCompatAgentsToggle(t *testing.T) {
 		"commands/review.md": commandFile("review", "body"),
 	})
 
-	on := loadNativeContent(f.src, ClaudeCompat{}, nil, nil)
+	on := loadNativeContent(f.src, ClaudeCompat{}, nil, nil, nil)
 	wantPersonas(t, on.personas, "proj", "mine", "pack:rev")
 
-	off := loadNativeContent(f.src, ClaudeCompat{NoAgents: true}, nil, nil)
+	off := loadNativeContent(f.src, ClaudeCompat{NoAgents: true}, nil, nil, nil)
 	if off.personas != nil {
 		t.Fatalf("agents off still found %q", personaNames(off.personas))
 	}
@@ -602,7 +602,7 @@ func TestCompatAgentsToggle(t *testing.T) {
 		t.Fatalf("agents off still read %d persona files (plugin pass %q)", scan.d.nAgentFiles, scan.d.parse.Agents)
 	}
 
-	noPlugins := loadNativeContent(f.src, ClaudeCompat{NoPlugins: true}, nil, nil)
+	noPlugins := loadNativeContent(f.src, ClaudeCompat{NoPlugins: true}, nil, nil, nil)
 	wantPersonas(t, noPlugins.personas, "proj", "mine")
 
 	// Through a session: the agent tool offers the built-ins alone.
@@ -721,7 +721,7 @@ func TestNativePersonaIdentity(t *testing.T) {
 		".claude/agents/long.md":                 personaDoc("long", "d") + long,
 	}, nil)
 	var lines []string
-	load := loadNativeContent(f.src, ClaudeCompat{}, []string{nativeCanary}, func(msg string) { lines = append(lines, msg) })
+	load := loadNativeContent(f.src, ClaudeCompat{}, nil, []string{nativeCanary}, func(msg string) { lines = append(lines, msg) })
 	wantPersonas(t, load.personas, "by-file", "long")
 	role := load.personas[1].Role
 	if len(role) > maxPersonaRole || !strings.HasSuffix(role, "a line of a very long role.") {

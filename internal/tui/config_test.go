@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -653,5 +654,54 @@ candidates = ["sol"]
 		if err != nil || !reflect.DeepEqual(before, after) {
 			t.Fatalf("routing changed: %+v, %v", after, err)
 		}
+	}
+}
+
+// TestConfigSkillOverrides is [skills.overrides]'s parsing rule: only the three
+// states count, names fold case, and whatever craze cannot use is said and
+// leaves that skill alone.
+func TestConfigSkillOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want agent.SkillOverrides
+		why  []string
+	}{
+		{name: "absent table", body: "theme = \"dark\"\n"},
+		{name: "malformed file", body: "this is not toml [[[\n"},
+		{name: "another table under skills", body: "[skills.other]\na = 1\n"},
+		{
+			name: "every state, and every spelling of a name",
+			body: "[skills.overrides]\nDeploy = \"manual\"\n\"craze:craze\" = \"off\"\n\"project:deploy\" = \"auto\"\n",
+			want: agent.SkillOverrides{"deploy": agent.SkillManual, "craze:craze": agent.SkillOff, "project:deploy": agent.SkillAuto},
+		},
+		{
+			name: "values that are not states",
+			body: "[skills.overrides]\na = false\nb = \"Off\"\nc = \"off\"\n",
+			want: agent.SkillOverrides{"c": agent.SkillOff},
+			why: []string{
+				`config.toml skills.overrides."a" is not "auto", "manual" or "off"; ignoring it`,
+				`config.toml skills.overrides."b" is not "auto", "manual" or "off"; ignoring it`,
+			},
+		},
+		{
+			name: "one name in two cases",
+			body: "[skills.overrides]\npdf = \"off\"\nPDF = \"manual\"\n",
+			want: agent.SkillOverrides{"pdf": agent.SkillManual},
+			why:  []string{`config.toml skills.overrides."pdf" names a skill the table already names; ignoring it`},
+		},
+		{name: "skills is not a table", body: "skills = false\n", why: []string{"config.toml skills is not a table; ignoring it"}},
+		{name: "overrides is not a table", body: "[skills]\noverrides = \"off\"\n", why: []string{"config.toml skills.overrides is not a table; ignoring it"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeConfigFile(t, tc.body)
+			got, why := ConfigSkillOverrides()
+			if len(got) != len(tc.want) || (len(got) > 0 && !maps.Equal(got, tc.want)) {
+				t.Errorf("ConfigSkillOverrides() = %v, want %v", got, tc.want)
+			}
+			if strings.Join(why, "|") != strings.Join(tc.why, "|") {
+				t.Errorf("diagnostics %q, want %q", why, tc.why)
+			}
+		})
 	}
 }

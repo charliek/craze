@@ -31,6 +31,20 @@ func compatClaude(diag io.Writer) agent.ClaudeCompat {
 	return c
 }
 
+// skillOverrides is craze's [skills.overrides] table as a session's options
+// carry it: which skills and commands are off or run only when typed. An entry
+// craze cannot use changes nothing and is said on the same lane, since a
+// mistyped "off" otherwise reads as a switch that does not work.
+func skillOverrides(diag io.Writer) agent.SkillOverrides {
+	o, why := tui.ConfigSkillOverrides()
+	for _, line := range why {
+		if diag != nil {
+			fmt.Fprintf(diag, "craze: %s\n", line)
+		}
+	}
+	return o
+}
+
 // providerRetries is `provider_retries` as a session's options carry it, a line
 // on the same lane when craze cannot use the value.
 func providerRetries(diag io.Writer) *int {

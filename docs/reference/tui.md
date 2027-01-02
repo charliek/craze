@@ -2139,7 +2139,10 @@ read their direct `SKILL.md`) and deduplicated by file identity;
 workspace-level symlinks are skipped. A skill on disk is named as Grok names
 it, **after the frontmatter `name`**, falling back to the directory only when
 there is none, and `user-invocable: false` in the frontmatter hides the skill
-from the menu the same way it hides it from the agent's own catalog.
+from the menu the same way it hides it from the agent's own catalog. So does
+turning it off in Grok: a skill named in `disabled`, or under a path in
+`ignore`, in the `[skills]` table of Grok's own `config.toml` (`~/.grok`, or
+`$GROK_HOME`) is not added to the menu.
 
 The menu is drawn from the session's [slash catalog](protocol.md#slash-catalog),
 which the session's host builds and publishes, so every client attached to the
@@ -2165,10 +2168,11 @@ builds itself, as before: the TUI walks the disk when the session comes up,
 when it goes over to its own menu, and each time a bare `/` is typed.
 
 A **native** session has no agent of its own to expand anything, so craze
-does: its menu carries the commands and skills of this project and your own,
-in Claude Code's layout (`.claude/commands`, `.claude/skills`,
-`.agents/skills`, `~/.claude/skills`, `~/.agents/skills` and the rest), and
-what Claude Code's enabled plugins ship
+does: its menu carries the commands of this project and your own, in Claude
+Code's layout (`.claude/commands` and `~/.claude/commands`), the skills in
+`.craze/skills` and `.agents/skills`, this project's and your own
+([Native skills](configuration.md#native-skills)), and what Claude Code's
+enabled plugins ship
 (`~/.claude/plugins/installed_plugins.json`, filtered by the workspace's and
 the user's `.claude/settings.json`), each class under its
 [`[compat.claude]`](configuration.md#claude-content-compatclaude) key. An
@@ -2178,7 +2182,9 @@ native's own `/compact`, another entry — claims that name, and under
 spelling. The menu's order stays builtins, then the session's own commands,
 then these rows, the same case-insensitive first-name-wins dedupe as
 everywhere else. `user-invocable: false` keeps an entry out of the menu, and
-it does not expand.
+it does not expand; so does turning it off in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides), and
+typing its name then leaves a line saying that it is off.
 
 Typing `:` is how you ask for a plugin's qualified spelling: `/git-c` finds
 `watch-pr` and `merge-pr` through the plugin's own name even when neither

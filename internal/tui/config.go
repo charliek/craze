@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -443,6 +444,65 @@ func ConfigCompatClaude() (agent.ClaudeCompat, []string) {
 		*k.to = !on
 	}
 	return c, why
+}
+
+// ConfigProblem is why craze cannot read config.toml at all, nil when it can or
+// when there is none. Every setting reads as its default over such a file, so a
+// command that reports what the settings come to says this beside them.
+func ConfigProblem() error {
+	_, err := readConfig()
+	return err
+}
+
+// ConfigSkillOverrides is the [skills.overrides] table — one skill or command
+// name to "auto", "manual" or "off" (agent.SkillState) — and the lines to say
+// about it. An absent table and a config craze cannot read change nothing.
+//
+// A value that is none of the three leaves that name as it was and is said
+// out loud, as ConfigCompatClaude's is: a mistyped "off" must not read as a
+// switch that does not work. Names are compared without case, so two keys that
+// differ only in it are one name twice; the first, in the table's sorted
+// order, is the one used.
+func ConfigSkillOverrides() (agent.SkillOverrides, []string) {
+	cfg, err := readConfig()
+	if err != nil {
+		return nil, nil
+	}
+	skills, ok := cfg["skills"]
+	if !ok {
+		return nil, nil
+	}
+	skillsTable, ok := skills.(map[string]any)
+	if !ok {
+		return nil, []string{"config.toml skills is not a table; ignoring it"}
+	}
+	raw, ok := skillsTable["overrides"]
+	if !ok {
+		return nil, nil
+	}
+	table, ok := raw.(map[string]any)
+	if !ok {
+		return nil, []string{"config.toml skills.overrides is not a table; ignoring it"}
+	}
+	var (
+		out = make(agent.SkillOverrides, len(table))
+		why []string
+	)
+	for _, name := range slices.Sorted(maps.Keys(table)) {
+		key := agent.SkillOverrideKey(name)
+		s, _ := table[name].(string)
+		state, ok := agent.ParseSkillState(s)
+		if !ok {
+			why = append(why, fmt.Sprintf("config.toml skills.overrides.%q is not \"auto\", \"manual\" or \"off\"; ignoring it", name))
+			continue
+		}
+		if _, dup := out[key]; dup {
+			why = append(why, fmt.Sprintf("config.toml skills.overrides.%q names a skill the table already names; ignoring it", name))
+			continue
+		}
+		out[key] = state
+	}
+	return out, why
 }
 
 // configSwitch reads a default-on bool key: only a literal `key = false` turns

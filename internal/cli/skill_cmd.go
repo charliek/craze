@@ -24,18 +24,21 @@ type skillInstallFlags struct {
 func newSkillCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
-		Short: "Install craze's bundled agent skill",
-		Long: "Manage craze's bundled agent skill (SKILL.md and references/commands.md).\n\n" +
-			"Run `craze skill install` to write the skill to ~/.agents/skills/craze/ and " +
-			"link it into ~/.claude/skills/craze, or pass --project for a repository install.",
+		Short: "List skills, turn them on and off, and install craze's own",
+		Long: "See which skills and commands craze's own agent (--provider native) finds here, " +
+			"turn them on and off one by one, and install the skill that teaches other agents to use craze.\n\n" +
+			"`craze skill list` shows each one with its state and the folder it comes from. " +
+			"`craze skill set <name> off` turns one off. " +
+			"`craze skill install` writes craze's bundled skill to ~/.agents/skills/craze/ and " +
+			"links it into ~/.claude/skills/craze, or pass --project for a repository install.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return usagef("%s: unknown command; want install", cmd.CommandPath())
+			return usagef("%s: unknown command; want list, set or install", cmd.CommandPath())
 		},
 	}
-	cmd.AddCommand(newSkillInstallCmd())
+	cmd.AddCommand(newSkillListCmd(), newSkillSetCmd(), newSkillInstallCmd())
 	return cmd
 }
 
@@ -72,7 +75,7 @@ func runSkillInstall(cmd *cobra.Command, f skillInstallFlags) error {
 	if f.project {
 		cwd, err = os.Getwd()
 		if err != nil {
-			return skillInstallFail(cmd, f.json, fmt.Errorf("working directory: %w", err))
+			return skillFail(cmd, f.json, fmt.Errorf("working directory: %w", err))
 		}
 	} else {
 		home = paths.HomeDir()
@@ -92,7 +95,7 @@ func runSkillInstall(cmd *cobra.Command, f skillInstallFlags) error {
 		CheckPlugin: true,
 	})
 	if err != nil {
-		return skillInstallFail(cmd, f.json, err)
+		return skillFail(cmd, f.json, err)
 	}
 
 	out := cmd.OutOrStdout()
@@ -101,20 +104,20 @@ func runSkillInstall(cmd *cobra.Command, f skillInstallFlags) error {
 		enc := json.NewEncoder(out)
 		enc.SetEscapeHTML(false)
 		if err := enc.Encode(res); err != nil {
-			return skillInstallFail(cmd, false, err)
+			return skillFail(cmd, false, err)
 		}
 		return nil
 	}
 
 	if _, err := fmt.Fprintf(out, "%s craze skill (%s)\n", res.Status, res.Scope); err != nil {
-		return skillInstallFail(cmd, false, err)
+		return skillFail(cmd, false, err)
 	}
 	if _, err := fmt.Fprintf(out, "  dir:  %s (%d files)\n", res.Dir, len(res.Files)); err != nil {
-		return skillInstallFail(cmd, false, err)
+		return skillFail(cmd, false, err)
 	}
 	if res.Link != "" {
 		if _, err := fmt.Fprintf(out, "  link: %s -> %s\n", res.Link, res.Target); err != nil {
-			return skillInstallFail(cmd, false, err)
+			return skillFail(cmd, false, err)
 		}
 	}
 	if res.Note != "" {
@@ -123,8 +126,10 @@ func runSkillInstall(cmd *cobra.Command, f skillInstallFlags) error {
 	return nil
 }
 
-func skillInstallFail(cmd *cobra.Command, asJSON bool, err error) error {
-	msg := "craze skill install: " + sanitizeLine(err.Error())
+// skillFail is a craze skill command's failure: one line on stderr, and under
+// --json the error object on stdout as well.
+func skillFail(cmd *cobra.Command, asJSON bool, err error) error {
+	msg := cmd.CommandPath() + ": " + sanitizeLine(err.Error())
 	if asJSON {
 		b, merr := json.Marshal(failureBody{Error: kindError(msg, errkind.Internal)})
 		if merr == nil {

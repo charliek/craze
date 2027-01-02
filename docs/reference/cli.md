@@ -671,7 +671,7 @@ stderr if it is still going after that.
 | `queue` | One change to craze's own message queue |
 | `foreign_turn` | A turn the agent started without a craze prompt, bracketed |
 | `compaction` | One end of a compaction of the session's context (native, or claude); `agent` as on `text` |
-| `notice` | One of Claude Code's notices on a claude session: `severity`, `title`, `description` |
+| `notice` | One of Claude Code's notices on a claude session, or craze's own that a skill you typed is [turned off](configuration.md#skill-switches-skillsoverrides): `severity`, `title`, `description` |
 | `step_retry` | A native step's model request failed and is being sent again; what its failed attempt streamed is not part of the answer ([below](#a-retried-step-in-the-stream)) |
 | `tool` | Tool call create/update, merged by id; `agent` as on `text`; a sub-agent tool also carries `task` |
 | `todos` | Todo list replace or merge |
@@ -753,7 +753,9 @@ reports no sizes: both counts are `0`, and a cancelled one carries
 
 `notice` is `{"type":"notice","severity":"…","title":"…","description":"…"}`:
 one of Claude Code's notices on a claude session — a hook's message, a
-background task it stopped, a model it fell back from. Each key but `type` is
+background task it stopped, a model it fell back from — or craze's own, on a
+native session, that a name you typed is a skill or command [turned
+off](configuration.md#skill-switches-skillsoverrides). Each key but `type` is
 omitted when empty.
 
 #### A retried step in the stream
@@ -3569,9 +3571,104 @@ and Hydrogen accept effort levels up to `xhigh`. The adapter’s Claude Opus and
 
 ## craze skill
 
-Manage craze's bundled agent skill (`SKILL.md` and `references/commands.md`).
-Bare `craze skill` prints help; an unknown subcommand exits 2 without echoing
-the argument.
+See which skills craze's own agent finds, and install craze's bundled agent
+skill. Bare `craze skill` prints help; an unknown subcommand exits 2 without
+echoing the argument.
+
+## craze skill list
+
+List the skills and commands a native session started in this directory would
+have, with each one's state, its folder, and what decided the state. It reads
+the disk the way a session does and starts nothing. The folders are in [Native
+skills](configuration.md#native-skills), and the states are set in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides). The
+other providers' agents find their own skills, which this does not show.
+
+```bash
+craze skill list
+craze skill list -C ~/src/app
+craze skill list --json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--dir`, `-C` | the current directory | The directory to list for |
+| `--json` | `false` | Print one JSON object |
+
+After the table come the folders craze looked in, the files it passed over and
+why, the skills that only Claude Code's own folders hold (craze does not read
+those), and the names in `[skills.overrides]` that match nothing here.
+
+With `--json`, stdout is one object. Every list in it is present, and empty
+rather than `null`:
+
+| Key | Holds |
+|-----|-------|
+| `schema` | `1`. New keys and values may appear under the same number |
+| `provider` | `native` |
+| `workspace` | The directory listed for, absolute |
+| `config` | `path` of the `config.toml` read; `disabled`, which of `skills`, `commands` and `plugins` [`[compat.claude]`](configuration.md#claude-content-compatclaude) turns off; `problems`, a line for each setting craze could not use |
+| `folders` | Every place craze looked, in order: `path`, `kind` (`skills`, `commands`, or `plugin` for an enabled plugin's directory), `source` (`project`, `user`, or the plugin's id), `store` (`craze` for craze alone, `agents` for the cross-agent folder, `claude` for Claude Code's) and `status` (`read`; `missing`; `symlink` for a project's folder that is a link, which craze does not follow; `unusable` for a file, or a link of your own that leads nowhere; or `no-access`) |
+| `skills` | One object for each skill or command, below |
+| `skipped` | Files found and not used: `path`, `folder`, `reason` and, for the first two reasons, `by`, the file used instead. `reason` is `shadowed` (another of that name came first), `same-file` (reached already by another path), `unusable` (its name or contents), `unreadable` (a link, too large, or no permission), `symlink` (a link in a project's folder), `file-limit`, or `plugin-id` (a whole plugin, whose id craze cannot use) |
+| `notRead` | The `SKILL.md` files that only Claude Code's folders hold |
+| `unmatched` | The names in `[skills.overrides]` that match nothing here |
+| `notes` | A line for each skill that is shown nowhere because its name or path holds a provider key |
+
+Each of `skills` has:
+
+| Key | Holds |
+|-----|-------|
+| `id` | Its full name, `<source>:<name>`, which names it alone in `[skills.overrides]` |
+| `command` | What you type for it, such as `/deploy`; absent when typing does nothing |
+| `name`, `kind`, `source` | Its name, `skill` or `command`, and `project`, `user` or the plugin's id |
+| `description` | Its description, when it has one |
+| `path`, `folder` | Its file, and the `path` of the one of `folders` it was found in. A linked skill's file is where the link leads |
+| `state` | `auto`, `manual`, `off`, or `model-only` for a skill whose file hides it from the menu: the setting and the file's own frontmatter together |
+| `decidedBy` | What made the state so: `by` (`config` or `skill`) and `key`, the name in the table or the frontmatter key. Absent when nothing did |
+| `listed`, `described` | Whether the model is told of it, and whether with its description. A description over the size the prompt allows is left out, and so is a skill that has none |
+
+Exit codes: `0` on success, `1` on a failure to write, `2` on invalid flags or
+a directory that does not exist.
+
+## craze skill set
+
+Set one skill or command's state for new native sessions, in
+[`[skills.overrides]`](configuration.md#skill-switches-skillsoverrides) in
+`config.toml`.
+
+```bash
+craze skill set deploy manual        # only when you type /deploy
+craze skill set craze:craze off      # one skill of a plugin
+craze skill set deploy auto          # back to normal
+```
+
+The state is `auto`, `manual` or `off`. A bare name covers this project's skill
+and your own; `project:<name>`, `user:<name>` and `<plugin>:<name>` cover one.
+`auto` takes the name's line out of the table, and writes `"auto"` only for a
+full name whose bare name is set to something else.
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--dry-run` | `false` | Say what would change and write nothing |
+| `--dir`, `-C` | the current directory | Where to look for what the name covers. The setting itself applies everywhere |
+| `--json` | `false` | Print one JSON object |
+
+Only the lines involved change: your comments and the order of the file stay,
+and a `config.toml` that is a symlink stays one. craze refuses, with exit 1 and
+the file as it was, when the file is not valid TOML or when the table is written
+in a way it cannot edit line by line (an inline table or dotted keys). A name
+that matches nothing here is saved all the same, with a note, since the skill may
+belong to another project. A bare name that only a plugin's skill has here is
+refused with exit 2, and the message gives the full name to use.
+
+With `--json`, stdout is one object with `schema`, `name`, `state`, `previous`
+(what the name's own line said, absent when it had none), `changed`, `dryRun`,
+`config` (the file's path), `matches` (`id` and resulting `state` of each skill
+the name covers here) and `notes`.
+
+Exit codes: `0` on success, also when there was nothing to change, `1` when the
+file cannot be changed, `2` on invalid flags or arguments.
 
 ## craze skill install
 

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -37,10 +38,24 @@ func DiscoverSkills(p Provider, cwd, home string) []Skill {
 // so a session closing is not left walking a large tree for a result it will
 // drop.
 func discoverSkills(ctx context.Context, p Provider, cwd, home string) []Skill {
-	return walkProviderSkills(ctx, p.SkillScan(), cwd, home)
+	// The provider's own switches, in the provider's own order: a file under an
+	// ignored path is no skill at all, so another of its name takes the name,
+	// where a disabled name is off whichever file has it.
+	var off grokSkillsOff
+	if p.name == grokName {
+		off = readGrokSkillsOff(cwd, home)
+	}
+	found := walkProviderSkills(ctx, p.SkillScan(), cwd, home, off.ignores)
+	found = slices.DeleteFunc(found, func(s Skill) bool { return slices.Contains(off.disabled, grokSkillName(s.Name)) })
+	if len(found) == 0 {
+		return nil
+	}
+	return found
 }
 
-func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home string) []Skill {
+// walkProviderSkills is the walk. ignored is asked about each file before it is
+// read, and one it answers true for takes no name and no budget.
+func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home string, ignored func(path string) bool) []Skill {
 	var absHome string
 	var homeInfo os.FileInfo
 	if strings.TrimSpace(home) != "" {
@@ -94,13 +109,13 @@ func walkProviderSkills(ctx context.Context, scan SkillScan, workspace, home str
 			if nFiles >= maxSkillFiles || ctx.Err() != nil {
 				return out
 			}
-			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, &nFiles, seenName, &seenFiles, &out)
+			walkSkillRoot(ctx, filepath.Join(base, rel), isUser, &nFiles, seenName, &seenFiles, ignored, &out)
 		}
 	}
 	return out
 }
 
-func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, out *[]Skill) {
+func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, seen map[string]struct{}, seenFiles *[]os.FileInfo, ignored func(path string) bool, out *[]Skill) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return
@@ -122,7 +137,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, s
 		return
 	}
 	readAndAdd := func(dir, identityPath string) {
-		if *nFiles >= maxSkillFiles || ctx.Err() != nil {
+		if *nFiles >= maxSkillFiles || ctx.Err() != nil || ignored(identityPath) {
 			return
 		}
 		f, fi, ok := openRegularFilePinned(dir, "SKILL.md", maxSkillBytes)
@@ -173,7 +188,7 @@ func walkSkillRoot(ctx context.Context, root string, isUser bool, nFiles *int, s
 			if !isUser || relDepth(rel) != 1 {
 				return nil
 			}
-			resolved, ok := resolveTopLevelSkillDir(path, nil)
+			resolved, ok := resolveTopLevelSkillDir(path)
 			if !ok {
 				return nil
 			}

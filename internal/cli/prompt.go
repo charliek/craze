@@ -53,13 +53,15 @@ type promptOpts struct {
 	noWebSearch bool
 	agentBin    string
 	provider    string
-	followUps   []string
-	decisions   []string
-	force       bool
-	noForce     bool
-	ask         bool
-	plan        bool
-	json        bool
+	// native is set once the provider is settled: the run is craze's own agent.
+	native    bool
+	followUps []string
+	decisions []string
+	force     bool
+	noForce   bool
+	ask       bool
+	plan      bool
+	json      bool
 	// attachProbePath is --attach-probe's value, hidden (plan 024 §5 row C4):
 	// "" is the flag's own off state, which newAttachProbe turns into a nil
 	// *attachProbe so every other call site is a no-op.
@@ -196,6 +198,7 @@ func (o *promptOpts) agentOptions(ws string, approval *agent.ApprovalPolicy, pro
 		Stderr:          o.stderr,
 		Provider:        prov,
 		Compat:          compatClaude(o.stderr),
+		SkillOverrides:  skillOverrides(o.stderr),
 		ProviderRetries: providerRetries(o.stderr),
 		OpenAITransport: openAITransport(o.stderr),
 		WebSearch:       tui.ConfigWebSearch(),
@@ -266,6 +269,7 @@ func (o *promptOpts) run() (retErr error) {
 	defer stop()
 
 	prov := resolved.Provider
+	o.native = prov.Name() == agent.NativeProvider().Name()
 	opts := o.agentOptions(ws, headlessApproval(o.force), &prov)
 	// Its one session is its launch's own (plan 032 §3.11, P7): --agent-bin,
 	// else CRAZE_AGENT_BIN — read by the agent's own lookup, as it always
@@ -926,6 +930,11 @@ func (o *promptOpts) writeEvent(ev agent.Event) error {
 		// Plain output is written as it comes and cannot be taken back: the
 		// step's next attempt follows it, so stderr says what it is.
 		fmt.Fprintf(o.stderr, "craze: the model's stream failed (%s); retrying: the text just printed is not part of the answer\n", r.Reason)
+	}
+	if n := ev.Notice; n != nil && o.native {
+		// A native session's notices are craze's own, about the prompt just
+		// given. Another agent's are left to --json, as they were.
+		fmt.Fprintf(o.stderr, "craze: %s: %s\n", sanitizeLine(n.Title), sanitizeLine(n.Description))
 	}
 	if ev.Type == agent.EventText && ev.Agent == "" {
 		_, err := io.WriteString(o.stdout, o.plain.text(ev.Text))

@@ -46,6 +46,30 @@ end `it exits when idle`.
 
 ## Since v0.7.0
 
+### Native sessions no longer read Claude's skill folders
+
+A native session reads skills from `.craze/skills` and `.agents/skills`, in the
+project and in your home directory ([Native
+skills](../reference/configuration.md#native-skills)). It no longer reads
+`.claude/skills` or `~/.claude/skills`.
+
+- **A skill that is only in a Claude folder stops appearing in native
+  sessions.** To keep it, move it into `.agents/skills`, where other agents
+  find it too, or into `.craze/skills` for craze alone. Under your home
+  directory a link works as well:
+  `mkdir -p ~/.craze/skills && ln -s ~/.claude/skills/<name> ~/.craze/skills/<name>`. [`craze skill
+  list`](../reference/cli.md#craze-skill-list) names the skills that only
+  Claude's folders hold.
+- Your own skills are read one folder deep: `~/.agents/skills/<name>/SKILL.md`,
+  not `~/.agents/skills/<topic>/<name>/SKILL.md`. craze used to walk
+  `~/.claude/skills` deeper than that.
+- When `~/.craze/skills` and `~/.agents/skills` hold different skills of one
+  name, `~/.craze/skills` wins, as `~/.claude/skills` used to.
+- Skills from plugins enabled in Claude Code, `.claude/commands`, rules,
+  personas and `CLAUDE.md` are read as before. `[compat.claude] skills = false`
+  still turns off all of the project's and your own skills.
+- Sessions on grok, claude, antigravity and codex are unaffected.
+
 ### A native step cancelled while its tools run
 
 craze's native agent is built on Fantasy v0.48.4 (it was v0.45.0), which ends a
