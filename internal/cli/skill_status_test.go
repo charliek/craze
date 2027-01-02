@@ -98,12 +98,12 @@ func TestSkillFingerprintVector(t *testing.T) {
 		t.Fatalf("marker = %q, want %q", mark, want)
 	}
 	writeTestFile(t, filepath.Join(res.Dir, "references", ".DS_Store"), "")
-	got, err := skillTreeFingerprint(res.Dir)
+	got, _, err := readSkillTree(res.Dir)
 	if err != nil || got != vectorFingerprint {
 		t.Fatalf("fingerprint = %q, %v", got, err)
 	}
 	mustNot(t, os.Symlink("SKILL.md", filepath.Join(res.Dir, "link")))
-	if got, err = skillTreeFingerprint(res.Dir); err != nil || got != "" {
+	if got, _, err = readSkillTree(res.Dir); err != nil || got != "" {
 		t.Fatalf("fingerprint with a link = %q, %v", got, err)
 	}
 }
@@ -317,6 +317,12 @@ func TestSkillUninstall(t *testing.T) {
 	refuses("may have been edited")
 	gone("removed", link, "--force")
 
+	// With --force, a file that can't be read is no reason to keep the copy.
+	install()
+	mustNot(t, os.WriteFile(filepath.Join(dir, "locked"), nil, 0))
+	refuses("")
+	gone("removed", link, "--force")
+
 	writeTestFile(t, file, "theirs")
 	refuses("not written by craze")
 	refuses("not written by craze", "--force")
@@ -370,5 +376,42 @@ func TestSkillUninstallRollsBack(t *testing.T) {
 	}
 	if text, err := os.ReadFile(res.Dir); err != nil || string(text) != "new" {
 		t.Fatalf("the new file = %q, %v", text, err)
+	}
+}
+
+// A program with the folder open can add a file after the last look at it.
+func TestSkillUninstallKeepsWhatCameLate(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		home := t.TempDir()
+		opts := vectorSkillOpts(home)
+		res, err := installSkill(opts)
+		mustNot(t, err)
+		// Neither counts as an edit, so both go with the copy.
+		writeTestFile(t, filepath.Join(res.Dir, "references", ".DS_Store"), "")
+		mustNot(t, os.Mkdir(filepath.Join(res.Dir, "empty"), 0o755))
+		var aside, notes string
+		opts.testHookAfterMove = func(from, to string) error {
+			if from == res.Dir {
+				aside, notes = to, filepath.Join(to, "references", "notes")
+			} else if late { // the link moves after the last look at the copy
+				return os.WriteFile(notes, []byte("keep"), 0o644)
+			}
+			return nil
+		}
+		gone, err := uninstallSkill(opts)
+		mustNot(t, err)
+		if !late {
+			if gone.Note != "" {
+				t.Fatalf("note = %q", gone.Note)
+			}
+			onlySkillsIn(t, home)
+			continue
+		}
+		if text, err := os.ReadFile(notes); err != nil || string(text) != "keep" {
+			t.Fatalf("the late file = %q, %v", text, err)
+		}
+		if !strings.Contains(gone.Note, aside) {
+			t.Fatalf("note = %q, want it to name %s", gone.Note, aside)
+		}
 	}
 }
