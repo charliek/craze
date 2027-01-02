@@ -2,6 +2,52 @@
 
 Each release gets its own section headed `## vX.Y.Z — YYYY-MM-DD`, newest first.
 
+## v0.7.1 — 2027-01-01
+
+craze's native agent reads skills from its own folders and the shared
+`.agents/skills`, and no longer from Claude Code's. Each skill can be turned
+off or kept for when you type its name, and craze's own installed skill can be
+checked and removed. [Upgrading, since
+v0.7.0](docs/getting-started/upgrading.md#since-v070) has the details.
+
+### Breaking changes
+
+- **Native sessions no longer read `.claude/skills` or `~/.claude/skills`**
+  (#172). They read `.craze/skills` and `.agents/skills`, in the project and in
+  your home directory. A skill that is only in a Claude folder stops appearing.
+  To keep it, move it into `.agents/skills`, where other agents find it too, or
+  link it: `mkdir -p ~/.craze/skills && ln -s ~/.claude/skills/<name>
+  ~/.craze/skills/<name>`. `craze skill list` names the skills that only
+  Claude's folders hold. Your own skills are read one folder deep. Sessions on
+  grok, claude, antigravity and codex are unaffected.
+
+### Skills
+
+- **A switch for each skill and command** (#172). `[skills.overrides]` in
+  `config.toml` sets one to `auto`, `manual` or `off` for native sessions.
+  `craze skill list` shows each with its state, its folder and what decided it,
+  and `craze skill set <name> <state>` changes that one line.
+- **Skills turned off in Grok's own config stay out of craze's menu** (#172).
+- **`craze skill status`** (#173) says whether the copy that `craze skill
+  install` wrote was edited, and whether it is behind this craze. `--json` adds
+  the commands that update and remove it.
+- **`craze skill uninstall`** (#173, #175) removes that copy and its Claude Code
+  link. An edited copy needs `--force`, which also removes one with files it
+  can't read; a copy craze didn't write always stays. Without `--force` it
+  deletes only what it checked, so a file added meanwhile is kept.
+- The `.craze-managed` marker gains a SHA-256 over the skill's files (#173).
+  `craze skill install` adds it to an older copy, which then reads as updated.
+
+### The native agent
+
+- **Fantasy v0.48.4** (#170). A step cancelled while its tools run ends at
+  once. Its usage is reported, and a steer it had answered is kept.
+
+### Tests
+
+- Load-sensitive tests wait on events, not timing (#169, #171), and Dependabot
+  covers `tests/cli` (#171).
+
 ## v0.7.0 — 2026-12-12
 
 grok on Cursor's unified build is now the default provider, and the `cursor`
