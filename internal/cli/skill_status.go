@@ -102,13 +102,14 @@ func skillStatus(opts skillInstallOpts) (skillStatusResult, error) {
 
 // uninstallSkill removes craze's copy and the Claude link to it. It looks at
 // both before it changes either, moves both out of the folders agents read,
-// looks again, and only then deletes. It never removes what craze didn't write.
+// looks again, and only then deletes what that last look found. It never
+// removes what craze didn't write.
 func uninstallSkill(opts skillInstallOpts) (skillUninstallResult, error) {
 	at, files, err := lookForSkill(opts)
 	if err != nil {
 		return skillUninstallResult{}, err
 	}
-	state, found, err := inspectSkillCopy(at.canonDir, files)
+	state, _, err := readSkillMarker(at.canonDir)
 	if err != nil {
 		return skillUninstallResult{}, err
 	}
@@ -123,12 +124,15 @@ func uninstallSkill(opts skillInstallOpts) (skillUninstallResult, error) {
 	}
 	if state != skillMissing {
 		gone.Status = "removed"
-		if err := checkSkillRemovable(at.canonDir, state, found, opts.Force); err != nil {
+		if _, err := checkSkillRemovable(at.canonDir, at.canonDir, files, opts.Force); err != nil {
 			return res, err
 		}
 	}
 
-	type moved struct{ from, to string }
+	type moved struct {
+		from, to string
+		checked  []string // all that may be deleted there; nil means everything
+	}
 	var aside []moved
 	move := func(from, skills, prefix string) (string, error) {
 		real, err := filepath.EvalSymlinks(skills)
@@ -142,7 +146,7 @@ func uninstallSkill(opts skillInstallOpts) (skillUninstallResult, error) {
 		if err := os.Rename(from, to); err != nil {
 			return "", fmt.Errorf("move %s aside: %w", from, err)
 		}
-		aside = append(aside, moved{from, to})
+		aside = append(aside, moved{from: from, to: to})
 		if opts.testHookAfterMove != nil {
 			return to, opts.testHookAfterMove(from, to)
 		}
@@ -155,11 +159,8 @@ func uninstallSkill(opts skillInstallOpts) (skillUninstallResult, error) {
 				return err
 			}
 			// An edit can land between the first look and the move.
-			state, found, err := inspectSkillCopy(to, files)
+			aside[0].checked, err = checkSkillRemovable(to, at.canonDir, files, opts.Force)
 			if err != nil {
-				return err
-			}
-			if err := checkSkillRemovable(at.canonDir, state, found, opts.Force); err != nil {
 				return err
 			}
 		}
@@ -194,12 +195,33 @@ func uninstallSkill(opts skillInstallOpts) (skillUninstallResult, error) {
 
 	var notes []string
 	for _, m := range aside {
-		if err := os.RemoveAll(m.to); err != nil {
+		if err := removeAside(m.to, m.checked); err != nil {
 			notes = append(notes, fmt.Sprintf("what was at %s remains at %s (%v)", m.from, m.to, err))
 		}
 	}
 	res.Skills, res.Note = []skillUninstalled{gone}, strings.Join(notes, "; ")
 	return res, nil
+}
+
+// removeAside deletes what was moved to path. A program that still has the
+// copy open can add a file to it after the last look. Deleting only checked,
+// which is what that look found, then leaves the file, because its directory
+// isn't empty.
+func removeAside(path string, checked []string) error {
+	if checked == nil {
+		return os.RemoveAll(path)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, name := range slices.Backward(checked) {
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Remove(path)
 }
 
 // lookForSkill resolves where a skill would be and what this binary ships.
@@ -232,23 +254,51 @@ func (at skillPlaces) linked(project bool) bool {
 	return sameResolvedDir(at.linkPath, at.canonDir)
 }
 
-func checkSkillRemovable(dir, state string, found *skillCopy, force bool) error {
-	switch {
-	case state != skillManaged:
-		return fmt.Errorf("%s was not written by craze, so it stays", dir)
-	case force:
-		return nil
-	case found.Edited == nil:
-		return fmt.Errorf("%s may have been edited since craze wrote it; re-run with --force to remove it", dir)
-	case *found.Edited:
-		return fmt.Errorf("%s was edited since craze wrote it; re-run with --force to remove it", dir)
+// checkSkillRemovable returns an error unless the copy at dir may be removed.
+// shown is where it was installed. Without force it returns what is in the
+// copy, so that nothing more than that goes. With force the marker alone
+// decides and everything goes, files that can't be read too.
+func checkSkillRemovable(dir, shown string, files []embeddedSkillFile, force bool) ([]string, error) {
+	state, mark, err := readSkillMarker(dir)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if state != skillManaged {
+		return nil, fmt.Errorf("%s was not written by craze, so it stays", shown)
+	}
+	if force {
+		return nil, nil
+	}
+	now, paths, err := readSkillTree(dir)
+	if err != nil {
+		return nil, err
+	}
+	switch found := compareSkillCopy(mark, now, files); {
+	case found.Edited == nil:
+		return nil, fmt.Errorf("%s may have been edited since craze wrote it; re-run with --force to remove it", shown)
+	case *found.Edited:
+		return nil, fmt.Errorf("%s was edited since craze wrote it; re-run with --force to remove it", shown)
+	}
+	return paths, nil
 }
 
 // inspectSkillCopy says what is at dir, and how it compares with its marker
 // and with files, which this binary would write.
 func inspectSkillCopy(dir string, files []embeddedSkillFile) (string, *skillCopy, error) {
+	state, mark, err := readSkillMarker(dir)
+	if err != nil || state != skillManaged {
+		return state, nil, err
+	}
+	now, _, err := readSkillTree(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	return state, compareSkillCopy(mark, now, files), nil
+}
+
+// readSkillMarker says what is at dir, and returns its marker when craze
+// manages it.
+func readSkillMarker(dir string) (state string, mark []byte, err error) {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return skillMissing, nil, nil
@@ -259,20 +309,21 @@ func inspectSkillCopy(dir string, files []embeddedSkillFile) (string, *skillCopy
 	if !info.IsDir() {
 		return skillUnmanaged, nil, nil
 	}
-	mark, err := readRegularCapped(filepath.Join(dir, skillManagedMarker), 1<<20)
+	mark, err = readRegularCapped(filepath.Join(dir, skillManagedMarker), 1<<20)
 	if errors.Is(err, fs.ErrPermission) {
 		return "", nil, err
 	}
-	m := skillMarkerRE.FindSubmatch(mark)
-	if err != nil || m == nil {
+	if err != nil || !skillMarkerRE.Match(mark) {
 		return skillUnmanaged, nil, nil
 	}
-	now, err := skillTreeFingerprint(dir)
-	if err != nil {
-		return "", nil, err
-	}
+	return skillManaged, mark, nil
+}
+
+// compareSkillCopy compares a copy, which has the fingerprint now, with its
+// marker and with files.
+func compareSkillCopy(mark []byte, now string, files []embeddedSkillFile) *skillCopy {
 	ours := embeddedFingerprint(files)
-	found := &skillCopy{InstalledVersion: string(m[1])}
+	found := &skillCopy{InstalledVersion: string(skillMarkerRE.FindSubmatch(mark)[1])}
 	wrote := skillFingerprintRE.FindSubmatch(mark)
 	switch {
 	case wrote != nil:
@@ -283,7 +334,7 @@ func inspectSkillCopy(dir string, files []embeddedSkillFile) (string, *skillCopy
 	default:
 		found.Outdated = true
 	}
-	return skillManaged, found, nil
+	return found
 }
 
 var (
@@ -316,20 +367,22 @@ func skillFingerprint(sums map[string][sha256.Size]byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(lines.String())))
 }
 
-// skillTreeFingerprint is the fingerprint of the files under root, or "" when
-// something there is not a plain file that craze could have written.
-func skillTreeFingerprint(root string) (string, error) {
+// readSkillTree returns the fingerprint of the files under root, or "" when
+// something there is not a plain file that craze could have written. paths is
+// everything it found under root, each directory before what it holds.
+func readSkillTree(root string) (sum string, paths []string, err error) {
 	sums := make(map[string][sha256.Size]byte)
 	foreign := errors.New("not a plain file")
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == root {
 			return err
 		}
 		name, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
 		}
-		if name == skillManagedMarker || (d.Name() == ".DS_Store" && d.Type().IsRegular()) {
+		paths = append(paths, name)
+		if d.IsDir() || name == skillManagedMarker || (d.Name() == ".DS_Store" && d.Type().IsRegular()) {
 			return nil
 		}
 		data, err := readRegularCapped(p, 4<<20)
@@ -343,10 +396,10 @@ func skillTreeFingerprint(root string) (string, error) {
 		return nil
 	})
 	if errors.Is(err, foreign) {
-		return "", nil
+		return "", nil, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", root, err)
+		return "", nil, fmt.Errorf("read %s: %w", root, err)
 	}
-	return skillFingerprint(sums), nil
+	return skillFingerprint(sums), paths, nil
 }

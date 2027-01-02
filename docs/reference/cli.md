@@ -3774,13 +3774,16 @@ craze skill uninstall --force
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--project` | `false` | Remove it from the current directory instead of `$HOME`. |
-| `--force` | `false` | Remove the copy even if it was edited, or may have been. |
+| `--force` | `false` | Remove the copy even if it was edited, or may have been, or holds files that can't be read. |
 | `--json` | `false` | Print one JSON object describing what was removed (or the error object). |
 
 It never removes a copy that craze did not write, even with `--force`. The copy
 and the link are checked before anything changes, moved out of the folders
 agents read, and checked again before they are deleted. A failure on the way
-puts both back.
+puts both back. What can't go back, because something else took its place,
+stays where it was moved to, and the error says where. Without `--force` only
+what the last check found is deleted, so a file that another program adds after
+it stays, and `note` says where.
 
 With `--json`, stdout has `cli`, `version`, `scope` and `skills`, whose one
 object has `skill`, `status` (`removed`, or `absent` when there was nothing),
