@@ -56,7 +56,7 @@ func newSkillSetCmd() *cobra.Command {
 			"off:    it is gone from the slash menu and from the model's list\n\n" +
 			"A bare name covers this project's skill and your own. project:<name>, user:<name> and " +
 			"<plugin>:<name> cover one, and `craze skill list` shows each one's.",
-		Example: "craze skill set deploy manual\ncraze skill set craze:craze off\ncraze skill set deploy auto",
+		Example: "  craze skill set deploy manual\n  craze skill set craze:craze off\n  craze skill set deploy auto",
 		// Counted in RunE, which runs after the root's check of the environment.
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
